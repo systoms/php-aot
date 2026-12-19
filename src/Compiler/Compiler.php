@@ -7247,25 +7247,42 @@ final class Compiler
                 $asm->addImm(X64::RSP, 32);
                 continue;
             }
-            if ($item->key === null) {
+            // A by-reference array item must store the shared TYPE_REF box,
+            // not the variable's current value. Otherwise later writes through
+            // either alias are invisible to the array (and COW copies).
+            if (!empty($item->byRef)) {
+                if (!($item->value instanceof Expr\\Variable) || !is_string($item->value->name)) {
+                    throw new \\RuntimeException('By-reference array items currently require a simple variable');
+                }
+                $refName = $item->value->name;
+                $this->scope->setConstString($refName, null);
+                $this->emitBoxVar($refName);
+                $this->emitLoadVarRawIntoRax($refName);
+            } elseif ($item->key === null) {
                 // No explicit key: PHP picks max integer key + 1.
                 $this->compileExpr($item->value);
+            } else {
+                $this->compileExpr($item->key);
+                $asm->movToBp($keySlot, X64::RAX);
+                $this->compileExpr($item->value);
+            }
+
+            if ($item->key === null) {
                 $asm->movRR(X64::RDX, X64::RAX);
                 $asm->movRFromBp(X64::RCX, $arrSlot);
                 $asm->subImm(X64::RSP, 32);
-                $asm->call('rt_array_append');
+                $asm->call('rt_array_append_arr');
                 $asm->addImm(X64::RSP, 32);
+                $asm->movToBp($arrSlot, X64::RAX);
                 continue;
             }
-            $this->compileExpr($item->key);
-            $asm->movToBp($keySlot, X64::RAX);
-            $this->compileExpr($item->value);
             $asm->movRR(X64::R8, X64::RAX);
             $asm->movRFromBp(X64::RCX, $arrSlot);
             $asm->movRFromBp(X64::RDX, $keySlot);
             $asm->subImm(X64::RSP, 32);
-            $asm->call('rt_array_set');
+            $asm->call(!empty($item->byRef) ? 'rt_array_bind_ref' : 'rt_array_set');
             $asm->addImm(X64::RSP, 32);
+            $asm->movToBp($arrSlot, X64::RAX);
         }
         $this->arrayBuildDepth--;
         $asm->movRFromBp(X64::RAX, $arrSlot);
