@@ -2109,6 +2109,12 @@ SRC, '11011111', 0],,
 
     'reference_byref_argument_reuses_existing_array_box' =>
         ['<?php function setRef(&$x) { $x = 17; } $v = 2; $a = [&$v]; setRef($a[0]); echo $v . "|" . $a[0];', '17|17', 0],
+    'reference_bind_array_element_to_array_element' =>
+        ['<?php $a = [10, 20]; $a[0] =& $a[1]; $a[1] = 31; echo $a[0] . "|" . $a[1];', '31|31', 0],
+    'reference_bind_array_elements_across_cow_arrays' =>
+        ['<?php $a = [10, 20]; $b = $a; $a[0] =& $b[1]; $b[1] = 42; echo $a[0] . "|" . $a[1] . "|" . $b[1];', '42|20|42', 0],
+    'reference_bind_missing_array_element_as_source' =>
+        ['<?php $a = []; $b = [1]; $b[0] =& $a[4]; $b[0] = 9; echo $a[4] . "|" . $b[0];', '9|9', 0],
 
 ];
 
