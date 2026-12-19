@@ -2106,6 +2106,10 @@ SRC, '11011111', 0],,
     'reference_bind_nested_array_element_updates_only_detached_path' =>
         ['<?php $v = 6; $a = ["n" => [1, 2]]; $b = $a; $a["n"][0] =& $v; $v = 12; echo $a["n"][0] . "|" . $b["n"][0] . "|" . $a["n"][1];', '12|1|2', 0],
 
+
+    'reference_byref_argument_reuses_existing_array_box' =>
+        ['<?php function setRef(&$x) { $x = 17; } $v = 2; $a = [&$v]; setRef($a[0]); echo $v . "|" . $a[0];', '17|17', 0],
+
 ];
 
 // Optional --target=linux runs the suite against the ELF64 backend (inside
