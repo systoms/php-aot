@@ -843,6 +843,17 @@ final class Runtime
         $asm->movRR(X64::RAX, X64::R11);
         $asm->shlImm(X64::RAX, 4);
         $asm->addRR(X64::RCX, X64::RAX);
+        // A copied string key is another owner just like its value. Integer
+        // keys are immediate tagged values, so rt_share leaves them alone.
+        $asm->movRFromMem0(X64::RCX, X64::RCX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_share');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::RCX, -32);
+        $asm->movRR(X64::R9, X64::R11);
+        $asm->shlImm(X64::R9, 4);
+        $asm->addRR(X64::RCX, X64::R9);
+        $asm->movMem0FromR(X64::RCX, X64::RAX);
         $asm->movRFromMem32(X64::RCX, X64::RCX, 8);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_share');
@@ -2729,6 +2740,13 @@ final class Runtime
         $asm->movMem32FromR(X64::R10, 16, X64::R11);   // update capacity
 
         $asm->label('rt_array_set_no_grow');
+        // A newly inserted string key is owned by the array independently
+        // of the caller's temporary key value. Tagged integer keys are no-op.
+        $asm->movRFromBp(X64::RCX, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_share');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-16, X64::RAX);
         // entry = entries + count*16; store key/value; count++.
         $asm->movRFromBp(X64::RAX, -8);
         $asm->movRFromMem32(X64::RAX, X64::RAX, 24);
