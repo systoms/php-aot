@@ -6001,9 +6001,11 @@ final class Compiler
         // Named arguments: map each Arg to its parameter index.
         $slots = [];
         $pos = 0;
+        $sawNamed = false;
         foreach ($args as $a) {
             if (!$a instanceof Node\Arg) continue;
             if ($a->name !== null) {
+                $sawNamed = true;
                 if ($paramNames === null) {
                     throw new \\RuntimeException(
                         "Cannot resolve named argument $" . $a->name->toString() . " for this callable"
@@ -6023,6 +6025,9 @@ final class Compiler
                 $slots[$idx] = $a;
                 $pos = max($pos, $idx + 1);
             } else {
+                if ($sawNamed) {
+                    throw new \\RuntimeException('Cannot use positional argument after named argument');
+                }
                 while (isset($slots[$pos])) $pos++;
                 $slots[$pos] = $a;
                 $pos++;
