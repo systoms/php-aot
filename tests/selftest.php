@@ -1990,6 +1990,8 @@ SRC, '11011111', 0],,
 
     'nested_write_through_array_reference_updates_original' =>
         ['<?php $value = ["k" => 1]; $args = [&$value]; $args[0]["k"] = 2; echo $value["k"] . "|" . $args[0]["k"];', '2|2', 0],
+    'boxed_array_reference_detach_preserves_copy' =>
+        ['<?php $value = ["k" => 1]; $other = $value; $args = [&$value]; $args[0]["k"] = 2; echo $value["k"] . "|" . $other["k"];', '2|1', 0],
     'nested_write_through_copied_array_reference_updates_original' =>
         ['<?php $value = ["k" => 1]; $args = [&$value]; $copy = $args; $copy[0]["k"] = 3; echo $value["k"] . "|" . $args[0]["k"] . "|" . $copy[0]["k"];', '3|3|3', 0],
     'array_reference_survives_unpack_array_extension' =>
