@@ -54,10 +54,14 @@ if ($cmd === 'compile' || $cmd === 'run') {
     $target = 'pe';
     for ($i = 3; $i < count($argv); $i++) {
         if ($argv[$i] === '--target' && isset($argv[$i + 1])) {
-            $t = strtolower($argv[$i + 1]);
-            if ($t === 'linux' || $t === 'elf') $target = 'elf';
-            elseif ($t === 'pe' || $t === 'windows' || $t === 'win') $target = 'pe';
+            $t = strtolower($argv[++$i]);
+        } elseif (strncmp($argv[$i], '--target=', 9) === 0) {
+            $t = strtolower(substr($argv[$i], 9));
+        } else {
+            continue;
         }
+        if ($t === 'linux' || $t === 'elf') $target = 'elf';
+        elseif ($t === 'pe' || $t === 'windows' || $t === 'win') $target = 'pe';
     }
     $compiler = new Compiler($asm, $data, $target);
     $realInput = realpath($input);
