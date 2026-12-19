@@ -2035,7 +2035,7 @@ echo enum_exists('\Foo\Bar\E') ? '1' : '0';
 echo function_exists('\Foo\Bar\myfn') ? '1' : '0';
 echo function_exists('\strlen') ? '1' : '0';
 }
-SRC, '11011111', 0],,
+SRC, '11011111', 0],
 
     'array_reference_read_dereferences_box' =>
         ['<?php $value = "before"; $args = [&$value]; echo $args[0];', 'before', 0],
