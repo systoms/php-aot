@@ -2128,6 +2128,15 @@ SRC, '11011111', 0],,
     'reference_unset_bucket_cow_copy_retains_alias' =>
         ['<?php $a = [1]; $v =& $a[0]; $b = $a; unset($a[0]); $v = 9; echo count($a) . "|" . $b[0] . "|" . $v;', '0|9|9', 0],
 
+    'reference_array_pop_keeps_external_alias_alive' =>
+        ['<?php $a = [1]; $v =& $a[0]; $p = array_pop($a); $v = 9; echo $p . "|" . $v . "|" . count($a);', '1|9|0', 0],
+    'reference_array_pop_then_append_is_independent' =>
+        ['<?php $a = [1]; $v =& $a[0]; array_pop($a); $a[] = 5; $v = 9; echo $a[0] . "|" . $v;', '5|9', 0],
+    'reference_nested_unset_keeps_alias_and_sibling' =>
+        ['<?php $a = ["n" => [1, 2]]; $v =& $a["n"][0]; unset($a["n"][0]); $v = 9; echo $v . "|" . $a["n"][1] . "|" . count($a["n"]);', '9|2|1', 0],
+    'reference_array_pop_cow_copy_preserves_other_bucket' =>
+        ['<?php $a = [1]; $v =& $a[0]; $b = $a; $p = array_pop($a); $v = 9; echo $p . "|" . $b[0] . "|" . count($a);', '1|9|0', 0],
+
 ];
 
 // Optional --target=linux runs the suite against the ELF64 backend (inside
