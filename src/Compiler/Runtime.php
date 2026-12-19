@@ -69,6 +69,11 @@ final class Runtime
         // Linux mmap bump arena (unused on PE).
         $data->add(str_repeat("\0", 8), '__aot_linux_cur');
         $data->add(str_repeat("\0", 8), '__aot_linux_end');
+        // Linux argv (argc + pointer to the kernel argv array), saved at entry.
+        if (self::$target === 'elf') {
+            $data->add(str_repeat("\0", 8), '__aot_argc');
+            $data->add(str_repeat("\0", 8), '__aot_argv');
+        }
 
         self::emitExitCode($asm);
         self::emitExit($asm);
@@ -3879,31 +3884,208 @@ final class Runtime
     // RSP 16-byte aligned at each CALL (entry RSP==8, push rbp -> 0, sub 96 -> 0).
     // Tagged strings store bytes at obj+16, NUL-terminated -> usable as char*.
     // ---------------------------------------------------------------------
+    /** Linux syscall implementations of file I/O, argv reconstruction and getcwd. */
+    private static function emitFileIOLinux(X64 $asm): void
+    {
+        // ---- rt_cstrlen(RCX=char*) -> RAX=length ----
+        $asm->label('rt_cstrlen');
+        $asm->push(X64::RBP); $asm->movRR(X64::RBP, X64::RSP); $asm->subImm(X64::RSP, 16);
+        $asm->movToBp(-8, X64::RCX);
+        $asm->zero(X64::RAX);
+        $asm->label('rt_cstrlen_loop');
+        $asm->movRFromBp(X64::R11, -8);
+        $asm->addRR(X64::R11, X64::RAX);
+        $asm->movzxByteFromMem(X64::R10, X64::R11, 0);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->je('rt_cstrlen_done');
+        $asm->addImm(X64::RAX, 1);
+        $asm->jmp('rt_cstrlen_loop');
+        $asm->label('rt_cstrlen_done');
+        $asm->movRR(X64::RSP, X64::RBP); $asm->pop(X64::RBP); $asm->ret();
+
+        // ---- rt_cmdline() -> tagged string joined from saved argv ----
+        $asm->label('rt_cmdline');
+        $asm->push(X64::RBP); $asm->movRR(X64::RBP, X64::RSP); $asm->subImm(X64::RSP, 96);
+        $asm->leaRip(X64::R10, '__aot_argc'); $asm->movRFromMem0(X64::R10, X64::R10); $asm->movToBp(-8, X64::R10);
+        $asm->leaRip(X64::R10, '__aot_argv'); $asm->movRFromMem0(X64::R10, X64::R10); $asm->movToBp(-16, X64::R10);
+        $asm->zero(X64::R10); $asm->movToBp(-24, X64::R10);   // total
+        $asm->zero(X64::R10); $asm->movToBp(-32, X64::R10);   // i
+        $asm->label('rt_cmdline_len');
+        $asm->movRFromBp(X64::R10, -32);
+        $asm->movRFromBp(X64::R11, -8);
+        $asm->cmpRR(X64::R10, X64::R11);
+        $asm->jae('rt_cmdline_len_done');
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->je('rt_cmdline_no_space');
+        $asm->movRFromBp(X64::R10, -24); $asm->addImm(X64::R10, 1); $asm->movToBp(-24, X64::R10);
+        $asm->label('rt_cmdline_no_space');
+        $asm->movRFromBp(X64::R10, -16);
+        $asm->movRFromBp(X64::R11, -32);
+        $asm->shlImm(X64::R11, 3);
+        $asm->addRR(X64::R10, X64::R11);
+        $asm->movRFromMem0(X64::RCX, X64::R10);        // argv[i]
+        $asm->subImm(X64::RSP, 32); $asm->call('rt_cstrlen'); $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::R10, -24); $asm->addRR(X64::R10, X64::RAX); $asm->movToBp(-24, X64::R10);
+        $asm->movRFromBp(X64::R10, -32); $asm->addImm(X64::R10, 1); $asm->movToBp(-32, X64::R10);
+        $asm->jmp('rt_cmdline_len');
+        $asm->label('rt_cmdline_len_done');
+        $asm->movRFromBp(X64::RCX, -24); $asm->addImm(X64::RCX, 1);
+        $asm->subImm(X64::RSP, 32); $asm->call('rt_alloc'); $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-40, X64::RAX);                   // buffer
+        $asm->zero(X64::R10); $asm->movToBp(-32, X64::R10);   // i = 0
+        $asm->zero(X64::R10); $asm->movToBp(-48, X64::R10);   // pos = 0
+        $asm->label('rt_cmdline_copy');
+        $asm->movRFromBp(X64::R10, -32);
+        $asm->movRFromBp(X64::R11, -8);
+        $asm->cmpRR(X64::R10, X64::R11);
+        $asm->jae('rt_cmdline_copy_done');
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->je('rt_cmdline_c_no_space');
+        $asm->movRFromBp(X64::R10, -40);
+        $asm->movRFromBp(X64::R11, -48);
+        $asm->addRR(X64::R10, X64::R11);
+        $asm->movByteImm(X64::R10, 0, 32);
+        $asm->movRFromBp(X64::R10, -48); $asm->addImm(X64::R10, 1); $asm->movToBp(-48, X64::R10);
+        $asm->label('rt_cmdline_c_no_space');
+        $asm->movRFromBp(X64::R10, -16);
+        $asm->movRFromBp(X64::R11, -32);
+        $asm->shlImm(X64::R11, 3);
+        $asm->addRR(X64::R10, X64::R11);
+        $asm->movRFromMem0(X64::R10, X64::R10);          // argv[i]
+        $asm->movToBp(-56, X64::R10);                    // src
+        $asm->label('rt_cmdline_ch');
+        $asm->movRFromBp(X64::R10, -56);
+        $asm->movzxByteFromMem(X64::R11, X64::R10, 0);
+        $asm->testRR(X64::R11, X64::R11);
+        $asm->je('rt_cmdline_ch_done');
+        $asm->movRR(X64::RAX, X64::R11);
+        $asm->movRFromBp(X64::R10, -40);
+        $asm->movRFromBp(X64::R9, -48);
+        $asm->addRR(X64::R10, X64::R9);
+        $asm->movByteFromAl(X64::R10, 0);
+        $asm->movRFromBp(X64::R10, -48); $asm->addImm(X64::R10, 1); $asm->movToBp(-48, X64::R10);
+        $asm->movRFromBp(X64::R10, -56); $asm->addImm(X64::R10, 1); $asm->movToBp(-56, X64::R10);
+        $asm->jmp('rt_cmdline_ch');
+        $asm->label('rt_cmdline_ch_done');
+        $asm->movRFromBp(X64::R10, -32); $asm->addImm(X64::R10, 1); $asm->movToBp(-32, X64::R10);
+        $asm->jmp('rt_cmdline_copy');
+        $asm->label('rt_cmdline_copy_done');
+        $asm->movRFromBp(X64::R10, -40);
+        $asm->movRFromBp(X64::R11, -24);
+        $asm->addRR(X64::R10, X64::R11);
+        $asm->movByteImm(X64::R10, 0, 0);
+        $asm->movRFromBp(X64::RCX, -40);
+        $asm->movRFromBp(X64::RDX, -24);
+        $asm->subImm(X64::RSP, 32); $asm->call('rt_new_string'); $asm->addImm(X64::RSP, 32);
+        $asm->movRR(X64::RSP, X64::RBP); $asm->pop(X64::RBP); $asm->ret();
+
+        // ---- rt_file_read(RCX=path) -> tagged string | FALSE_ ----
+        $asm->label('rt_file_read');
+        $asm->push(X64::RBP); $asm->movRR(X64::RBP, X64::RSP); $asm->subImm(X64::RSP, 96);
+        $asm->movToBp(-8, X64::RCX);
+        $asm->movImm(X64::RAX, 257); $asm->movImm(X64::RDI, -100);
+        $asm->movRR(X64::RSI, X64::RCX); $asm->addImm(X64::RSI, 16);
+        $asm->zero(X64::RDX); $asm->zero(X64::R10);
+        $asm->syscall();
+        $asm->movToBp(-16, X64::RAX);
+        $asm->testRR(X64::RAX, X64::RAX); $asm->jl('rt_file_read_fail');
+        $asm->movRR(X64::RDI, X64::RAX); $asm->zero(X64::RSI); $asm->movImm(X64::RDX, 2); $asm->movImm(X64::RAX, 8); $asm->syscall();
+        $asm->movToBp(-24, X64::RAX);
+        $asm->movRFromBp(X64::RDI, -16); $asm->zero(X64::RSI); $asm->zero(X64::RDX); $asm->movImm(X64::RAX, 8); $asm->syscall();
+        $asm->movRFromBp(X64::RCX, -24); $asm->addImm(X64::RCX, 1);
+        $asm->subImm(X64::RSP, 32); $asm->call('rt_alloc'); $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-32, X64::RAX);
+        $asm->movRFromBp(X64::RDI, -16); $asm->movRR(X64::RSI, X64::RAX); $asm->movRFromBp(X64::RDX, -24); $asm->movImm(X64::RAX, 0); $asm->syscall();
+        $asm->movRFromBp(X64::RDI, -16); $asm->movImm(X64::RAX, 3); $asm->syscall();
+        $asm->movRFromBp(X64::R10, -32); $asm->movRFromBp(X64::R11, -24); $asm->addRR(X64::R10, X64::R11); $asm->movByteImm(X64::R10, 0, 0);
+        $asm->movRFromBp(X64::RCX, -32); $asm->movRFromBp(X64::RDX, -24);
+        $asm->subImm(X64::RSP, 32); $asm->call('rt_new_string'); $asm->addImm(X64::RSP, 32);
+        $asm->movRR(X64::RSP, X64::RBP); $asm->pop(X64::RBP); $asm->ret();
+        $asm->label('rt_file_read_fail');
+        $asm->movImm(X64::RAX, Value::FALSE_);
+        $asm->movRR(X64::RSP, X64::RBP); $asm->pop(X64::RBP); $asm->ret();
+
+        // ---- rt_file_write(RCX=path, RDX=data) -> tagged bytes | FALSE_ ----
+        $asm->label('rt_file_write');
+        $asm->push(X64::RBP); $asm->movRR(X64::RBP, X64::RSP); $asm->subImm(X64::RSP, 96);
+        $asm->movToBp(-8, X64::RCX); $asm->movToBp(-16, X64::RDX);
+        $asm->movImm(X64::RAX, 257); $asm->movImm(X64::RDI, -100);
+        $asm->movRR(X64::RSI, X64::RCX); $asm->addImm(X64::RSI, 16);
+        $asm->movImm(X64::RDX, 0x241); $asm->movImm(X64::R10, 0x1A4);
+        $asm->syscall();
+        $asm->movToBp(-24, X64::RAX);
+        $asm->testRR(X64::RAX, X64::RAX); $asm->jl('rt_file_write_fail');
+        $asm->movRR(X64::RDI, X64::RAX);
+        $asm->movRFromBp(X64::RSI, -16); $asm->addImm(X64::RSI, 16);
+        $asm->movRFromBp(X64::R10, -16); $asm->movRFromMem32(X64::RDX, X64::R10, 8);
+        $asm->movImm(X64::RAX, 1); $asm->syscall();
+        $asm->movToBp(-32, X64::RAX);
+        $asm->movRFromBp(X64::RDI, -24); $asm->movImm(X64::RAX, 3); $asm->syscall();
+        $asm->movRFromBp(X64::RAX, -32); $asm->shlImm(X64::RAX, 1); $asm->orImm(X64::RAX, 1);
+        $asm->movRR(X64::RSP, X64::RBP); $asm->pop(X64::RBP); $asm->ret();
+        $asm->label('rt_file_write_fail');
+        $asm->movImm(X64::RAX, Value::FALSE_);
+        $asm->movRR(X64::RSP, X64::RBP); $asm->pop(X64::RBP); $asm->ret();
+
+        // ---- rt_file_exists(RCX=path) -> tagged bool ----
+        $asm->label('rt_file_exists');
+        $asm->push(X64::RBP); $asm->movRR(X64::RBP, X64::RSP); $asm->subImm(X64::RSP, 48);
+        $asm->movImm(X64::RAX, 257); $asm->movImm(X64::RDI, -100);
+        $asm->movRR(X64::RSI, X64::RCX); $asm->addImm(X64::RSI, 16);
+        $asm->zero(X64::RDX); $asm->zero(X64::R10);
+        $asm->syscall();
+        $asm->testRR(X64::RAX, X64::RAX); $asm->jl('rt_file_exists_not');
+        $asm->movRR(X64::RDI, X64::RAX); $asm->movImm(X64::RAX, 3); $asm->syscall();
+        $asm->movImm(X64::RAX, Value::TRUE_);
+        $asm->movRR(X64::RSP, X64::RBP); $asm->pop(X64::RBP); $asm->ret();
+        $asm->label('rt_file_exists_not');
+        $asm->movImm(X64::RAX, Value::FALSE_);
+        $asm->movRR(X64::RSP, X64::RBP); $asm->pop(X64::RBP); $asm->ret();
+
+        // ---- rt_file_size(RCX=path) -> tagged int | FALSE_ ----
+        $asm->label('rt_file_size');
+        $asm->push(X64::RBP); $asm->movRR(X64::RBP, X64::RSP); $asm->subImm(X64::RSP, 48);
+        $asm->movImm(X64::RAX, 257); $asm->movImm(X64::RDI, -100);
+        $asm->movRR(X64::RSI, X64::RCX); $asm->addImm(X64::RSI, 16);
+        $asm->zero(X64::RDX); $asm->zero(X64::R10);
+        $asm->syscall();
+        $asm->movToBp(-8, X64::RAX);
+        $asm->testRR(X64::RAX, X64::RAX); $asm->jl('rt_file_size_fail');
+        $asm->movRR(X64::RDI, X64::RAX); $asm->zero(X64::RSI); $asm->movImm(X64::RDX, 2); $asm->movImm(X64::RAX, 8); $asm->syscall();
+        $asm->movToBp(-16, X64::RAX);
+        $asm->movRFromBp(X64::RDI, -8); $asm->movImm(X64::RAX, 3); $asm->syscall();
+        $asm->movRFromBp(X64::RAX, -16); $asm->shlImm(X64::RAX, 1); $asm->orImm(X64::RAX, 1);
+        $asm->movRR(X64::RSP, X64::RBP); $asm->pop(X64::RBP); $asm->ret();
+        $asm->label('rt_file_size_fail');
+        $asm->movImm(X64::RAX, Value::FALSE_);
+        $asm->movRR(X64::RSP, X64::RBP); $asm->pop(X64::RBP); $asm->ret();
+
+        // ---- rt_cwd() -> tagged string | FALSE_ ----
+        $asm->label('rt_cwd');
+        $asm->push(X64::RBP); $asm->movRR(X64::RBP, X64::RSP); $asm->subImm(X64::RSP, 4128);
+        $asm->movRR(X64::RDI, X64::RBP); $asm->subImm(X64::RDI, 4096);
+        $asm->movImm(X64::RSI, 4096);
+        $asm->movImm(X64::RAX, 79);
+        $asm->syscall();
+        $asm->testRR(X64::RAX, X64::RAX); $asm->jl('rt_cwd_fail');
+        $asm->movRR(X64::RDX, X64::RAX);
+        $asm->movRR(X64::RCX, X64::RBP); $asm->subImm(X64::RCX, 4096);
+        $asm->subImm(X64::RSP, 32); $asm->call('rt_new_string'); $asm->addImm(X64::RSP, 32);
+        $asm->movRR(X64::RSP, X64::RBP); $asm->pop(X64::RBP); $asm->ret();
+        $asm->label('rt_cwd_fail');
+        $asm->movImm(X64::RAX, Value::FALSE_);
+        $asm->movRR(X64::RSP, X64::RBP); $asm->pop(X64::RBP); $asm->ret();
+
+        // ---- rt_realpath(RCX=path) -> identity for now ----
+        $asm->label('rt_realpath');
+        $asm->movRR(X64::RAX, X64::RCX);
+        $asm->ret();
+    }
+
     private static function emitFileIO(X64 $asm): void
     {
         if (self::$target === 'elf') {
-            // Linux file/argv/cwd/realpath are not wired to syscalls yet; emit
-            // safe stubs so pure compute/echo programs still run. file_get/
-            // put/exists/size return false, argv()/getcwd() return empty,
-            // realpath() is the identity. TODO: openat/read/write/lseek/close
-            // + argv from the entry stack + getcwd.
-            $asm->label('rt_file_read');   $asm->movImm(X64::RAX, Value::FALSE_); $asm->ret();
-            $asm->label('rt_file_write');  $asm->movImm(X64::RAX, Value::FALSE_); $asm->ret();
-            $asm->label('rt_file_exists'); $asm->movImm(X64::RAX, Value::FALSE_); $asm->ret();
-            $asm->label('rt_file_size');   $asm->movImm(X64::RAX, Value::FALSE_); $asm->ret();
-            $asm->label('rt_cmdline');
-            $asm->zero(X64::RCX);
-            $asm->zero(X64::RDX);
-            $asm->subImm(X64::RSP, 32); $asm->call('rt_new_string'); $asm->addImm(X64::RSP, 32);
-            $asm->ret();
-            $asm->label('rt_cwd');
-            $asm->zero(X64::RCX);
-            $asm->zero(X64::RDX);
-            $asm->subImm(X64::RSP, 32); $asm->call('rt_new_string'); $asm->addImm(X64::RSP, 32);
-            $asm->ret();
-            $asm->label('rt_realpath');
-            $asm->movRR(X64::RAX, X64::RCX);
-            $asm->ret();
+            self::emitFileIOLinux($asm);
             return;
         }
         // rt_file_read(tagged path in RCX) -> tagged string | FALSE_

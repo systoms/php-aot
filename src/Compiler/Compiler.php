@@ -1949,8 +1949,20 @@ final class Compiler
         // 8-byte slot normalises the Linux stack to the same pre-call state.
         if ($this->target === 'elf') {
             $asm->subImm(X64::RSP, 8);
+            // Linux passes argc at [rsp] and argv at [rsp+8]; after the two
+            // sub's above, argc = [rsp+48], argv = [rsp+56]. Save both into
+            // globals for rt_cmdline/argv().
+            $asm->subImm(X64::RSP, 40);
+            $asm->movRFromMem32(X64::RAX, X64::RSP, 48);   // argc
+            $asm->leaRip(X64::R10, '__aot_argc');
+            $asm->movMem0FromR(X64::R10, X64::RAX);
+            $asm->movRR(X64::RAX, X64::RSP);
+            $asm->addImm(X64::RAX, 56);                     // &argv[0]
+            $asm->leaRip(X64::R10, '__aot_argv');
+            $asm->movMem0FromR(X64::R10, X64::RAX);
+        } else {
+            $asm->subImm(X64::RSP, 40);
         }
-        $asm->subImm(X64::RSP, 40);
         if (!empty($this->enumCaseGlobals)) $asm->call('__aot_enum_init');
         if (!empty($this->staticPropDefaults) || !empty($this->globalConstDefaults)
             || !empty($this->staticLocalDefaults) || !empty($this->globalVars)) $asm->call('__aot_static_init');
