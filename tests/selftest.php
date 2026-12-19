@@ -2146,6 +2146,13 @@ SRC, '11011111', 0],,
         ['<?php $a = [1, 2, 3]; $v =& $a[1]; $removed = array_splice($a, 1, 1); $v = 9; echo $v . "|" . count($a) . "|" . $a[1];', '9|2|3', 0],
     'reference_array_splice_keeps_shifted_alias' =>
         ['<?php $a = [1, 2, 3]; $v =& $a[2]; array_splice($a, 0, 1); $v = 9; echo $a[1] . "|" . $v;', '9|9', 0],
+    'reference_array_values_preserves_bucket_alias' =>
+        ['<?php $a = [1, 2]; $v =& $a[0]; $b = array_values($a); $v = 9; echo $b[0] . "|" . $a[0];', '9|9', 0],
+    'reference_array_shift_cow_copy_preserves_alias' =>
+        ['<?php $a = [1, 2]; $v =& $a[1]; $b = $a; array_shift($a); $v = 9; echo $a[0] . "|" . $b[1] . "|" . $v;', '9|9|9', 0],
+    'reference_array_unshift_cow_copy_isolated_plain_values' =>
+        ['<?php $a = [1, 2]; $b = $a; array_unshift($a, 0); $a[1] = 8; echo $b[0] . "|" . $a[1];', '1|8', 0],
+
 
 ];
 
