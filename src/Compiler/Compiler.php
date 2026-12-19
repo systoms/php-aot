@@ -3882,9 +3882,13 @@ final class Compiler
             && $node->valueVar instanceof Expr\Variable
             && is_string($node->valueVar->name);
         $wb = $byRef ? $s->label('fe_wb') : null;
-        $keySlot = $byRef ? $s->scratch(12) : 0;
-        $nextKeySlot = $byRef ? $s->scratch(12) : 0;
-        $prevKeySlot = $byRef ? $s->scratch(12) : 0;
+        // Nested by-reference foreach loops must not share their saved
+        // cursor keys: an inner loop otherwise overwrites the outer loop's
+        // current/next/previous key and can skip buckets or corrupt aliases.
+        $keyBase = 128 + $depth * 3;
+        $keySlot = $byRef ? $s->scratch($keyBase) : 0;
+        $nextKeySlot = $byRef ? $s->scratch($keyBase + 1) : 0;
+        $prevKeySlot = $byRef ? $s->scratch($keyBase + 2) : 0;
         $deletedCurrent = $byRef ? $s->label('fe_inc_deleted_current') : null;
         $incDone = $byRef ? $s->label('fe_inc_done') : null;
         $breakWb = $byRef ? $s->label('fe_break_wb') : null;
