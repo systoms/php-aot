@@ -103,8 +103,12 @@ final class Runtime
         self::emitArrayAppend($asm);
         self::emitArrayAppendArr($asm);
         self::emitArrayExtend($asm, $data);
-        self::emitApplyFn($asm, $data);
-        self::emitApplyMeth($asm, $data);
+        $namedArgError = $data->addCString(
+            'Named arguments from unpacked arrays are not supported by dynamic calls',
+            'err_dynamic_unpack_named'
+        );
+        self::emitApplyFn($asm, $data, $namedArgError);
+        self::emitApplyMeth($asm, $data, $namedArgError);
         self::emitEq($asm);
         self::emitEqv($asm);
         self::emitIdentical($asm);
@@ -3287,22 +3291,18 @@ final class Runtime
      * extra trailing UNDEF terminator is always supplied so the callee can
      * find the end of the argument list on the stack.
      */
-    private static function emitApplyFn(X64 $asm, DataSection $data): void
+    private static function emitApplyFn(X64 $asm, DataSection $data, string $namedArgError): void
     {
-        self::emitApplyBody($asm, $data, 'rt_apply_fn', [X64::RCX, X64::RDX, X64::R8, X64::R9], false);
+        self::emitApplyBody($asm, $data, 'rt_apply_fn', [X64::RCX, X64::RDX, X64::R8, X64::R9], false, $namedArgError);
     }
 
-    private static function emitApplyMeth(X64 $asm, DataSection $data): void
+    private static function emitApplyMeth(X64 $asm, DataSection $data, string $namedArgError): void
     {
-        self::emitApplyBody($asm, $data, 'rt_apply_meth', [X64::RDX, X64::R8, X64::R9], true);
+        self::emitApplyBody($asm, $data, 'rt_apply_meth', [X64::RDX, X64::R8, X64::R9], true, $namedArgError);
     }
 
-    private static function emitApplyBody(X64 $asm, DataSection $data, string $label, array $argRegs, bool $hasThis): void
+    private static function emitApplyBody(X64 $asm, DataSection $data, string $label, array $argRegs, bool $hasThis, string $namedArgError): void
     {
-        $namedArgError = $data->addCString(
-            'Named arguments from unpacked arrays are not supported by dynamic calls',
-            'err_dynamic_unpack_named'
-        );
         $regCount = count($argRegs);
         $asm->label($label);
         $asm->push(X64::RBP);
