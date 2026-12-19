@@ -2789,7 +2789,21 @@ final class Compiler
             if ($this->scope->isBoxed($name)) {
                 $this->emitLoadVarRawIntoRax($name);  // box ptr
                 $asm->movRR(X64::R10, X64::RAX);
+                // The box owns its current payload. A detached COW value is
+                // transferred into the box, so release the previous payload
+                // only when rt_array_cow produced a different array pointer.
+                $asm->movRFromMem32(X64::RCX, X64::R10, 8);
                 $asm->movRFromBp(X64::R11, $valSlot);
+                $sameValue = $this->scope->label('boxed_raw_store_same');
+                $asm->cmpRR(X64::RCX, X64::R11);
+                $asm->je($sameValue);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_release');
+                $asm->addImm(X64::RSP, 32);
+                $asm->label($sameValue);
+                $asm->movRFromBp(X64::R11, $valSlot);
+                $asm->movRFromBp(X64::R10, $this->scope->slot($name));
+                $asm->movRFromMem32(X64::R10, X64::R10, 8);
                 $asm->movMem32FromR(X64::R10, 8, X64::R11);
                 return;
             }
