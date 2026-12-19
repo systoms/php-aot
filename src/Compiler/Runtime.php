@@ -3000,7 +3000,9 @@ final class Runtime
         $asm->call('rt_array_cow');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-8, X64::RAX);
-
+        // rt_array_cow is a normal Win64 call and may clobber every volatile
+        // register, including RDX. Reload the source header before reading it.
+        $asm->movRFromBp(X64::RDX, -16);
         $asm->movRFromMem32(X64::RAX, X64::RDX, 8);
         $asm->movToBp(-24, X64::RAX);             // src count
         $asm->movImm(X64::RAX, 0);
