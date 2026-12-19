@@ -7884,11 +7884,11 @@ final class Compiler
     private function validateKnownTypedArguments(string $callable, array $params, array $args): void
     {
         foreach ($args as $index => $arg) {
-            if (!($arg instanceof Node\\Arg) || $arg->name !== null || $arg->unpack) return;
+            if (!($arg instanceof Node\Arg) || $arg->name !== null || $arg->unpack) return;
             $param = $params[$index] ?? null;
-            $declared = $param instanceof Node\\Param ? $param->type : null;
-            if ($declared instanceof Node\\NullableType) $declared = $declared->type;
-            if (!($declared instanceof Node\\Name)) continue;
+            $declared = $param instanceof Node\Param ? $param->type : null;
+            if ($declared instanceof Node\NullableType) $declared = $declared->type;
+            if (!($declared instanceof Node\Name)) continue;
             $expected = $declared->toString();
             if (!isset($this->classes[$expected])) continue;
             $actual = $this->inferClass($arg->value);
@@ -7896,7 +7896,7 @@ final class Compiler
             if (isset($this->classes[$actual])
                 && in_array($expected, $this->classes[$actual]['ancestors'] ?? [], true)) continue;
             if ($this->implementsInterface($actual, $expected)) continue;
-            throw new \\RuntimeException(
+            throw new \RuntimeException(
                 "Argument " . ($index + 1) . " passed to " . $callable
                 . " must be an instance of " . $expected . ", " . $actual . " given"
             );
