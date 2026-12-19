@@ -6417,7 +6417,8 @@ final class Compiler
                 $asm->movRR(X64::RDX, X64::RAX);
                 $asm->movRFromBp(X64::RCX, $arrSlot);
                 $asm->subImm(X64::RSP, 32);
-                $asm->call($arg->unpack ? 'rt_array_extend' : 'rt_array_append');
+                // rt_array_append returns the element; this builder needs the updated array pointer.
+                $asm->call($arg->unpack ? 'rt_array_extend' : 'rt_array_append_arr');
                 $asm->addImm(X64::RSP, 32);
             }
             // Helpers return the current destination pointer after COW.
