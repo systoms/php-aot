@@ -2266,7 +2266,7 @@ foreach ($tests as $name => [$src, $expectOut, $expectCode]) {
             $fail++;
         }
     } catch (\Throwable $e) {
-        echo "ERROR {$name}: " . $e->getMessage() . "\n";
+        echo "ERROR {$name}: " . $e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine() . "\n";
         $fail++;
     }
     @unlink($php);
