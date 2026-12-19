@@ -9171,6 +9171,62 @@ final class Compiler
             $this->tempTop = $tempBase;
             return;
         }
+        // Bind two array buckets to the same reference box. Promote the source
+        // bucket in its detached container first, then install that exact box
+        // in the detached target container. This preserves aliases and COW.
+        if ($node->var instanceof Expr\ArrayDimFetch
+            && $node->expr instanceof Expr\ArrayDimFetch) {
+            $tempBase = $this->tempTop;
+            $sourceBase = $this->emitDetachContainerValue($node->expr->var);
+            $sourceKey = $this->allocTemps(1)[0];
+            if ($node->expr->dim !== null) $this->compileExpr($node->expr->dim);
+            else $asm->movImm(X64::RAX, Value::encodeInt(0));
+            $asm->movToBp($sourceKey, X64::RAX);
+            $asm->movRFromBp(X64::RCX, $sourceBase);
+            $asm->movRFromBp(X64::RDX, $sourceKey);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_array_find_key');
+            $asm->addImm(X64::RSP, 32);
+            $sourceFound = $this->scope->label('assign_ref_source_found');
+            $sourceReady = $this->scope->label('assign_ref_source_ready');
+            $asm->testRR(X64::RAX, X64::RAX);
+            $asm->jne($sourceFound);
+            $asm->movRFromBp(X64::RCX, $sourceBase);
+            $asm->movRFromBp(X64::RDX, $sourceKey);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_dim_get');
+            $asm->addImm(X64::RSP, 32);
+            $sourceBox = $this->allocTemps(1)[0];
+            $this->emitMakeBoxFromRax($sourceBox);
+            $asm->jmp($sourceReady);
+            $asm->label($sourceFound);
+            $asm->movRR(X64::RDX, X64::RAX);
+            $asm->movRFromBp(X64::RCX, $sourceBase);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_array_ref_at');
+            $asm->addImm(X64::RSP, 32);
+            $sourceBox = $this->allocTemps(1)[0];
+            $asm->movToBp($sourceBox, X64::RAX);
+            $asm->label($sourceReady);
+            $this->emitLValueRawStore($node->expr->var, $sourceBase);
+
+            $targetBase = $this->emitDetachContainerValue($node->var->var);
+            $targetKey = $this->allocTemps(1)[0];
+            if ($node->var->dim !== null) $this->compileExpr($node->var->dim);
+            else $asm->movImm(X64::RAX, Value::encodeInt(0));
+            $asm->movToBp($targetKey, X64::RAX);
+            $asm->movRFromBp(X64::RCX, $targetBase);
+            $asm->movRFromBp(X64::RDX, $targetKey);
+            $asm->movRFromBp(X64::R8, $sourceBox);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_array_bind_ref');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movToBp($targetBase, X64::RAX);
+            $this->emitLValueRawStore($node->var->var, $targetBase);
+            $asm->movRFromBp(X64::RAX, $sourceBox);
+            $this->tempTop = $tempBase;
+            return;
+        }
         if (!($node->var instanceof Expr\Variable) || !is_string($node->var->name)
             || !($node->expr instanceof Expr\Variable) || !is_string($node->expr->name)) {
             $this->unsupported($node);
