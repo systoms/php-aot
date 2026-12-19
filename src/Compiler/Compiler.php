@@ -6401,9 +6401,18 @@ final class Compiler
     private function validateKnownFunctionArgumentTypes(string $name, array $args): void
     {
         $types = $this->functionParamTypes[$name] ?? [];
+        $names = $this->functionParams[$name] ?? [];
         if (empty($types)) return;
-        foreach ($args as $index => $arg) {
-            if (!($arg instanceof Node\Arg) || $arg->name !== null || $arg->unpack) return;
+        $positional = 0;
+        foreach ($args as $arg) {
+            if (!($arg instanceof Node\Arg)) continue;
+            if ($arg->unpack) return;
+            if ($arg->name !== null) {
+                $index = array_search($arg->name->toString(), $names, true);
+                if ($index === false) continue;
+            } else {
+                $index = $positional++;
+            }
             $declared = $types[$index] ?? null;
             if ($declared instanceof Node\NullableType) $declared = $declared->type;
             if (!($declared instanceof Node\Name)) continue;
