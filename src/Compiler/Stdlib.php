@@ -2369,7 +2369,7 @@ function rsort(&$array, $flags = 0) {
         }
     }
     foreach ($keys as $k) unset($array[$k]);
-    for ($i = 0; $i < $n; $i = $i + 1) $array[$i] = $vals[$i];
+    for ($i = 0; $i < $n; $i = $i + 1) $array[$i] = __aot_array_raw_at($vals, $i);
     return true;
 }
 
@@ -2415,7 +2415,7 @@ function arsort(&$array, $flags = 0) {
     }
     $oldKeys = array_keys($array);
     foreach ($oldKeys as $k) unset($array[$k]);
-    for ($i = 0; $i < $n; $i = $i + 1) $array[$keys[$i]] = $vals[$i];
+    for ($i = 0; $i < $n; $i = $i + 1) $array[$keys[$i]] = __aot_array_raw_at($vals, $i);
     return true;
 }
 
@@ -2438,7 +2438,7 @@ function ksort(&$array, $flags = 0) {
     }
     $oldKeys = array_keys($array);
     foreach ($oldKeys as $k) unset($array[$k]);
-    for ($i = 0; $i < $n; $i = $i + 1) $array[$keys[$i]] = $vals[$i];
+    for ($i = 0; $i < $n; $i = $i + 1) $array[$keys[$i]] = __aot_array_raw_at($vals, $i);
     return true;
 }
 
@@ -2461,7 +2461,7 @@ function krsort(&$array, $flags = 0) {
     }
     $oldKeys = array_keys($array);
     foreach ($oldKeys as $k) unset($array[$k]);
-    for ($i = 0; $i < $n; $i = $i + 1) $array[$keys[$i]] = $vals[$i];
+    for ($i = 0; $i < $n; $i = $i + 1) $array[$keys[$i]] = __aot_array_raw_at($vals, $i);
     return true;
 }
 
@@ -2480,7 +2480,7 @@ function usort(&$array, $callback) {
         }
     }
     foreach ($keys as $k) unset($array[$k]);
-    for ($i = 0; $i < $n; $i = $i + 1) $array[$i] = $vals[$i];
+    for ($i = 0; $i < $n; $i = $i + 1) $array[$i] = __aot_array_raw_at($vals, $i);
     return true;
 }
 
@@ -2655,7 +2655,7 @@ function _aot_nat_sort(&$array, $fold) {
     }
     $oldKeys = array_keys($array);
     foreach ($oldKeys as $k) unset($array[$k]);
-    for ($i = 0; $i < $n; $i = $i + 1) $array[$keys[$i]] = $vals[$i];
+    for ($i = 0; $i < $n; $i = $i + 1) $array[$keys[$i]] = __aot_array_raw_at($vals, $i);
     return true;
 }
 
@@ -2686,7 +2686,7 @@ function uasort(&$array, $callback) {
     }
     $oldKeys = array_keys($array);
     foreach ($oldKeys as $k) unset($array[$k]);
-    for ($i = 0; $i < $n; $i = $i + 1) $array[$keys[$i]] = $vals[$i];
+    for ($i = 0; $i < $n; $i = $i + 1) $array[$keys[$i]] = __aot_array_raw_at($vals, $i);
     return true;
 }
 
@@ -2709,7 +2709,7 @@ function uksort(&$array, $callback) {
     }
     $oldKeys = array_keys($array);
     foreach ($oldKeys as $k) unset($array[$k]);
-    for ($i = 0; $i < $n; $i = $i + 1) $array[$keys[$i]] = $vals[$i];
+    for ($i = 0; $i < $n; $i = $i + 1) $array[$keys[$i]] = __aot_array_raw_at($vals, $i);
     return true;
 }
 
