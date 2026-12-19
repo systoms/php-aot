@@ -243,6 +243,18 @@ SRC, 'H|blocked', 0],
     'foreach_by_reference_unset_next_element_skips_deleted_element' => ['<?php $items = [1, 2, 3]; $seen = []; foreach ($items as &$value) { $seen[] = $value; if ($value === 1) unset($items[1]); } unset($value); echo implode(",", $seen) . "|" . implode(",", $items);', '1,3|1,3', 0],
     'foreach_by_reference_last_value_remains_bound_after_loop' => ['<?php $items = [1, 2]; foreach ($items as &$value) {} $value = 9; echo implode(",", $items);', '1,9', 0],
         'foreach_by_reference_aliases_preserve_array_cow_separation' => ['<?php $items = [1, 2, 3]; $copy = $items; $refs = []; foreach ($items as &$value) { $refs[] =& $value; } $refs[1] = 8; echo implode(",", $items) . "|" . implode(",", $copy) . "|" . implode(",", $refs);', '1,8,3|1,2,3|1,8,3', 0],
+    'foreach_reference_bucket_survives_array_copy' => [
+        '<?php $items = [1, 2]; $refs = []; foreach ($items as &$value) { $refs[] =& $value; } $copy = $items; $copy[0] = 7; echo implode(",", $items) . "|" . implode(",", $copy) . "|" . implode(",", $refs);',
+        '7,2|7,2|7,2', 0
+    ],
+    'foreach_reference_bucket_assignment_updates_exported_alias' => [
+        '<?php $items = [1, 2]; $refs = []; foreach ($items as &$value) { $refs[] =& $value; } $items[1] = 9; echo implode(",", $items) . "|" . implode(",", $refs);',
+        '1,9|1,9', 0
+    ],
+    'unset_reference_bucket_keeps_exported_alias_alive' => [
+        '<?php $items = [1, 2]; $refs = []; foreach ($items as &$value) { $refs[] =& $value; } unset($items[0]); $refs[0] = 7; echo implode(",", $items) . "|" . implode(",", $refs);',
+        '2|7,2', 0
+    ],
     'foreach_by_reference_unset_loop_variable_does_not_clear_bucket' => ['<?php $items = [1, 2, 3]; foreach ($items as &$value) { if ($value === 2) unset($value); } echo implode(",", $items);', '1,2,3', 0],
     'foreach_reference_box_is_shared_by_array_cow_copy' => ['<?php $items = [1, 2]; foreach ($items as &$value) { if ($value === 1) $alias =& $value; } $copy = $items; $alias = 9; echo implode(",", $items) . "|" . implode(",", $copy);', '9,2|9,2', 0],
     'foreach_reference_box_survives_unset_from_cow_array_copy' => ['<?php $items = [1, 2]; foreach ($items as &$value) { if ($value === 1) $alias =& $value; } $copy = $items; unset($items[0]); $alias = 9; echo implode(",", $items) . "|" . implode(",", $copy);', '2|9,2', 0],
