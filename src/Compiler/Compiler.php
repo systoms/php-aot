@@ -180,14 +180,14 @@ final class Compiler
             if ($node instanceof Stmt\\Function_ || $node instanceof Stmt\\ClassMethod
                 || $node instanceof Expr\\Closure || $node instanceof Expr\\ArrowFunction) {
                 $type = $node->returnType;
-                if ($type instanceof Node\\Identifier || $type instanceof Node\\Name) {
+                if ($type instanceof Node\Identifier || $type instanceof Node\Name) {
                     $kind = strtolower($type->toString());
                     $label = $node instanceof Stmt\\ClassMethod
                         ? 'method ' . $node->name->toString()
                         : ($node instanceof Stmt\\Function_
                             ? 'function ' . $node->name->toString() : 'closure');
                     if ($kind === 'never') {
-                        throw new \\RuntimeException(
+                        throw new \RuntimeException(
                             "Return type never on {$label} is not supported until all exit paths are verified"
                         );
                     }
@@ -204,7 +204,7 @@ final class Compiler
                                 continue;
                             }
                             if ($stmt instanceof Stmt\\Return_ && $stmt->expr !== null) {
-                                throw new \\RuntimeException(
+                                throw new \RuntimeException(
                                     "A void {$label} must not return a value"
                                 );
                             }
@@ -7502,11 +7502,11 @@ final class Compiler
         $asm->movRFromMem0(X64::RAX, X64::R10);
     }
 
-    private function validateKnownStaticPropertyClassAssignment(Expr\\StaticPropertyFetch $target, ?Node $valueExpr): void
+    private function validateKnownStaticPropertyClassAssignment(Expr\StaticPropertyFetch $target, ?Node $valueExpr): void
     {
-        if ($valueExpr === null || !($target->class instanceof Node\\Name)
-            || !($target->name instanceof Node\\VarLikeIdentifier
-                || $target->name instanceof Node\\Identifier)) return;
+        if ($valueExpr === null || !($target->class instanceof Node\Name)
+            || !($target->name instanceof Node\VarLikeIdentifier
+                || $target->name instanceof Node\Identifier)) return;
         $className = $this->resolveClassName($target->class);
         if ($className === null || !isset($this->classes[$className])) return;
         $propertyName = $target->name->toString();
@@ -7517,7 +7517,7 @@ final class Compiler
         if (isset($this->classes[$actual])
             && in_array($expected, $this->classes[$actual]['ancestors'] ?? [], true)) return;
         if ($this->implementsInterface($actual, $expected)) return;
-        throw new \\RuntimeException(
+        throw new \RuntimeException(
             "Cannot assign " . $actual . " to static property " . $className . "::$" . $propertyName
             . " of type " . $expected
         );
@@ -7659,7 +7659,7 @@ final class Compiler
         if (isset($this->classes[$actual])
             && in_array($expected, $this->classes[$actual]['ancestors'] ?? [], true)) return;
         if ($this->implementsInterface($actual, $expected)) return;
-        throw new \\RuntimeException(
+        throw new \RuntimeException(
             "Cannot assign " . $actual . " to property " . $className . "::$" . $propertyName
             . " of type " . $expected
         );
