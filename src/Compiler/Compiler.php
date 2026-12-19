@@ -8481,9 +8481,6 @@ final class Compiler
         $asm->movRFromBp(X64::RAX, $this->scope->slot('this'));
         $asm->movToBp($slot, X64::RAX);
         if ($spread) {
-            if (!empty($byRef)) {
-                throw new \RuntimeException('Argument unpacking for by-reference parameters is not supported');
-            }
             $arrSlot = $this->buildArgsArray($node->args);
             $metaVal = count($meta['params']) | ($variadic ? (1 << 20) : 0);
             $asm->leaRip(X64::RCX, $meta['label']);
