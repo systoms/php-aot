@@ -3941,6 +3941,11 @@ final class Runtime
         $asm->movRR(X64::RSP, X64::RBP); $asm->pop(X64::RBP); $asm->ret();
 
         // ---- rt_cmdline() -> tagged string joined from saved argv ----
+        // Each argv[i] that contains a space, tab or quote is wrapped in
+        // double quotes before joining, so the Stdlib argv() re-parser (the
+        // Windows GetCommandLineA-style tokenizer) reconstructs the original
+        // argument verbatim instead of splitting a space-containing path into
+        // two bogus arguments.
         $asm->label('rt_cmdline');
         $asm->push(X64::RBP); $asm->movRR(X64::RBP, X64::RSP); $asm->subImm(X64::RSP, 96);
         $asm->leaRip(X64::R10, '__aot_argc'); $asm->movRFromMem0(X64::R10, X64::R10); $asm->movToBp(-8, X64::R10);
@@ -3953,16 +3958,30 @@ final class Runtime
         $asm->cmpRR(X64::R10, X64::R11);
         $asm->jae('rt_cmdline_len_done');
         $asm->testRR(X64::R10, X64::R10);
-        $asm->je('rt_cmdline_no_space');
+        $asm->je('rt_cmdline_len_nosep');
         $asm->movRFromBp(X64::R10, -24); $asm->addImm(X64::R10, 1); $asm->movToBp(-24, X64::R10);
-        $asm->label('rt_cmdline_no_space');
+        $asm->label('rt_cmdline_len_nosep');
         $asm->movRFromBp(X64::R10, -16);
         $asm->movRFromBp(X64::R11, -32);
         $asm->shlImm(X64::R11, 3);
         $asm->addRR(X64::R10, X64::R11);
         $asm->movRFromMem0(X64::RCX, X64::R10);        // argv[i]
         $asm->subImm(X64::RSP, 32); $asm->call('rt_cstrlen'); $asm->addImm(X64::RSP, 32);
-        $asm->movRFromBp(X64::R10, -24); $asm->addRR(X64::R10, X64::RAX); $asm->movToBp(-24, X64::R10);
+        $asm->movToBp(-88, X64::RAX);                   // arglen
+        $asm->movRFromBp(X64::R10, -16);
+        $asm->movRFromBp(X64::R11, -32);
+        $asm->shlImm(X64::R11, 3);
+        $asm->addRR(X64::R10, X64::R11);
+        $asm->movRFromMem0(X64::RCX, X64::R10);        // argv[i]
+        $asm->subImm(X64::RSP, 32); $asm->call('rt_cmdline_needq'); $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-96, X64::RAX);                   // needq (0/1)
+        $asm->movRFromBp(X64::R10, -24);                // total
+        $asm->movRFromBp(X64::R11, -88);                // arglen
+        $asm->addRR(X64::R10, X64::R11);
+        $asm->movRFromBp(X64::R11, -96);                // needq
+        $asm->shlImm(X64::R11, 1);                      // needq*2
+        $asm->addRR(X64::R10, X64::R11);
+        $asm->movToBp(-24, X64::R10);
         $asm->movRFromBp(X64::R10, -32); $asm->addImm(X64::R10, 1); $asm->movToBp(-32, X64::R10);
         $asm->jmp('rt_cmdline_len');
         $asm->label('rt_cmdline_len_done');
@@ -3977,13 +3996,28 @@ final class Runtime
         $asm->cmpRR(X64::R10, X64::R11);
         $asm->jae('rt_cmdline_copy_done');
         $asm->testRR(X64::R10, X64::R10);
-        $asm->je('rt_cmdline_c_no_space');
+        $asm->je('rt_cmdline_c_nosep');
         $asm->movRFromBp(X64::R10, -40);
         $asm->movRFromBp(X64::R11, -48);
         $asm->addRR(X64::R10, X64::R11);
         $asm->movByteImm(X64::R10, 0, 32);
         $asm->movRFromBp(X64::R10, -48); $asm->addImm(X64::R10, 1); $asm->movToBp(-48, X64::R10);
-        $asm->label('rt_cmdline_c_no_space');
+        $asm->label('rt_cmdline_c_nosep');
+        $asm->movRFromBp(X64::R10, -16);
+        $asm->movRFromBp(X64::R11, -32);
+        $asm->shlImm(X64::R11, 3);
+        $asm->addRR(X64::R10, X64::R11);
+        $asm->movRFromMem0(X64::RCX, X64::R10);        // argv[i]
+        $asm->subImm(X64::RSP, 32); $asm->call('rt_cmdline_needq'); $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-96, X64::RAX);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_cmdline_c_noq');
+        $asm->movRFromBp(X64::R10, -40);
+        $asm->movRFromBp(X64::R11, -48);
+        $asm->addRR(X64::R10, X64::R11);
+        $asm->movByteImm(X64::R10, 0, 0x22);           // opening quote
+        $asm->movRFromBp(X64::R10, -48); $asm->addImm(X64::R10, 1); $asm->movToBp(-48, X64::R10);
+        $asm->label('rt_cmdline_c_noq');
         $asm->movRFromBp(X64::R10, -16);
         $asm->movRFromBp(X64::R11, -32);
         $asm->shlImm(X64::R11, 3);
@@ -4004,6 +4038,15 @@ final class Runtime
         $asm->movRFromBp(X64::R10, -56); $asm->addImm(X64::R10, 1); $asm->movToBp(-56, X64::R10);
         $asm->jmp('rt_cmdline_ch');
         $asm->label('rt_cmdline_ch_done');
+        $asm->movRFromBp(X64::R10, -96);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->je('rt_cmdline_c_next');
+        $asm->movRFromBp(X64::R10, -40);
+        $asm->movRFromBp(X64::R11, -48);
+        $asm->addRR(X64::R10, X64::R11);
+        $asm->movByteImm(X64::R10, 0, 0x22);           // closing quote
+        $asm->movRFromBp(X64::R10, -48); $asm->addImm(X64::R10, 1); $asm->movToBp(-48, X64::R10);
+        $asm->label('rt_cmdline_c_next');
         $asm->movRFromBp(X64::R10, -32); $asm->addImm(X64::R10, 1); $asm->movToBp(-32, X64::R10);
         $asm->jmp('rt_cmdline_copy');
         $asm->label('rt_cmdline_copy_done');
@@ -4015,6 +4058,30 @@ final class Runtime
         $asm->movRFromBp(X64::RDX, -24);
         $asm->subImm(X64::RSP, 32); $asm->call('rt_new_string'); $asm->addImm(X64::RSP, 32);
         $asm->movRR(X64::RSP, X64::RBP); $asm->pop(X64::RBP); $asm->ret();
+
+        // ---- rt_cmdline_needq(RCX=char*) -> RAX = 1 if arg needs quoting ----
+        // True when the argument contains a space, tab or double quote, which
+        // the Stdlib argv() tokenizer would otherwise treat as a separator.
+        $asm->label('rt_cmdline_needq');
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->label('rt_cmdline_needq_loop');
+        $asm->movzxByteFromMem(X64::RAX, X64::R10, 0);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_cmdline_needq_no');
+        $asm->cmpImm(X64::RAX, 0x20);
+        $asm->je('rt_cmdline_needq_yes');
+        $asm->cmpImm(X64::RAX, 0x09);
+        $asm->je('rt_cmdline_needq_yes');
+        $asm->cmpImm(X64::RAX, 0x22);
+        $asm->je('rt_cmdline_needq_yes');
+        $asm->addImm(X64::R10, 1);
+        $asm->jmp('rt_cmdline_needq_loop');
+        $asm->label('rt_cmdline_needq_no');
+        $asm->zero(X64::RAX);
+        $asm->ret();
+        $asm->label('rt_cmdline_needq_yes');
+        $asm->movImm(X64::RAX, 1);
+        $asm->ret();
 
         // ---- rt_file_read(RCX=path) -> tagged string | FALSE_ ----
         $asm->label('rt_file_read');
