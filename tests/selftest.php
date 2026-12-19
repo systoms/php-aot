@@ -1923,9 +1923,20 @@ $fail = 0;
 foreach ($tests as $name => [$src, $expectOut, $expectCode]) {
     $php = $dir . '/st_' . $name . '.php';
     $exe = $dir . '/st_' . $name . ($selftestTarget === 'elf' ? '' : '.exe');
-    file_put_contents($php, $src);
+    // Remove stale outputs before compiling so a failed write/compile can
+    // never accidentally execute an artifact left by an earlier run.
+    @unlink($exe);
+    @unlink($exe . '.out');
+    if (file_put_contents($php, $src) === false) {
+        echo "ERROR {$name}: could not write fixture {$php}\\n";
+        $fail++;
+        continue;
+    }
     try {
-        file_put_contents($exe, compileSource($src, $dir, $selftestTarget));
+        $binary = compileSource($src, $dir, $selftestTarget);
+        if (file_put_contents($exe, $binary) !== strlen($binary)) {
+            throw new \\RuntimeException("could not write executable {$exe}");
+        }
         $r = runExe($exe, $selftestTarget);
         if ($r['out'] === $expectOut && $r['code'] === $expectCode) {
             echo "PASS  {$name}\n";
