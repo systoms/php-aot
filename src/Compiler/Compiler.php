@@ -4455,6 +4455,22 @@ final class Compiler
                     || ($node->expr instanceof Expr\Variable && is_string($node->expr->name)
                         && $this->scope->isClosureVar($node->expr->name));
                 $this->scope->setClosureVar($targetName, $holdsClosure);
+                // Preserve the callable's by-reference parameter contract for
+                // direct closure assignments and copies. Dynamic closure calls
+                // otherwise cannot know which arguments must be boxed.
+                $callableByRef = null;
+                if ($node->expr instanceof Expr\\Closure || $node->expr instanceof Expr\\ArrowFunction) {
+                    $callableByRef = [];
+                    foreach ($node->expr->params as $paramIndex => $param) {
+                        if (!empty($param->byRef)) $callableByRef[$paramIndex] = true;
+                        if (!empty($param->variadic) && !empty($param->byRef)) {
+                            $callableByRef['variadic_from'] = $paramIndex;
+                        }
+                    }
+                } elseif ($node->expr instanceof Expr\\Variable && is_string($node->expr->name)) {
+                    $callableByRef = $this->scope->getCallableByRef($node->expr->name);
+                }
+                $this->scope->setCallableByRef($targetName, $holdsClosure ? $callableByRef : null);
                 // Propagate inferred class for `new` / variable copies.
                 if ($this->isFirstClassCallableExpr($node->expr)) {
                     $this->scope->setType($targetName, null);
@@ -6885,7 +6901,12 @@ final class Compiler
                 $this->freeTemps(2);
                 $asm->jmp($done);
             } else {
-                $frame = $this->emitCallArgs($node->args, [X64::RDX, X64::R8, X64::R9], 8, null, true);
+                $byRef = ($node->name instanceof Expr\\Variable && is_string($node->name->name))
+                    ? $this->scope->getCallableByRef($node->name->name)
+                    : null;
+                $frame = $this->emitCallArgs(
+                    $node->args, [X64::RDX, X64::R8, X64::R9], 8, null, true, $byRef
+                );
                 $asm->movRFromBp(X64::R11, $slot);
                 $asm->movRFromMem32(X64::R10, X64::R11, 8); // codeptr at [obj+8]
                 $asm->movRR(X64::RCX, X64::R11);           // $this = closure obj
