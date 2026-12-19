@@ -7383,14 +7383,24 @@ final class Compiler
             // PHP rejects constructor arguments when the class has no
             // constructor. Preserve argument evaluation before raising Error.
             if ($this->hasSpreadArgs($node->args)) {
+                // An unpack expression may expand to zero arguments. PHP
+                // permits that for a class without a constructor, so decide
+                // from the expanded argument count at runtime.
                 $arrSlot = $this->buildArgsArray($node->args);
+                $skipError = $this->scope->label('new_no_ctor_empty_args');
+                $asm->movRFromBp(X64::R10, $arrSlot);
+                $asm->movRFromMem32(X64::R11, X64::R10, 8);
+                $asm->testRR(X64::R11, X64::R11);
+                $asm->je($skipError);
+                $this->emitThrowBuiltinError('Cannot pass constructor arguments to a class without a constructor');
+                $asm->label($skipError);
                 $this->freeTemps(1);
             } else {
                 foreach ($node->args as $arg) {
                     if ($arg instanceof Node\Arg) $this->compileExpr($arg->value);
                 }
+                $this->emitThrowBuiltinError('Cannot pass constructor arguments to a class without a constructor');
             }
-            $this->emitThrowBuiltinError('Cannot pass constructor arguments to a class without a constructor');
         }
 
         $asm->movRFromBp(X64::RAX, $objSlot);
