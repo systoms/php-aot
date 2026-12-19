@@ -6159,12 +6159,13 @@ final class Compiler
         $fixups = [];
         $asm->subImm(X64::RSP, $area);
         $regBase = 32 + $extra * 8;
-        // PHP evaluates call arguments from left to right. Store each result
-        // immediately in its final ABI slot so nested calls cannot reorder them.
-        for ($i = 0; $i < $total; $i++) {
-            $arg = $args[$i] ?? null;
-            if ($arg instanceof Node\Arg) {
-                if (!empty($byRef[$i]) && $arg->value instanceof Expr\Variable && is_string($arg->value->name)) {
+        // Evaluate in source order (the insertion order of $args), not
+        // parameter-slot order: named arguments may arrive out of order.
+        $written = [];
+        foreach ($args as $i => $arg) {
+            if (!is_int($i) || $i < 0 || $i >= $total) continue;
+            if ($arg instanceof Node\\Arg) {
+                if (!empty($byRef[$i]) && $arg->value instanceof Expr\\Variable && is_string($arg->value->name)) {
                     // Pass the shared box pointer so callee writes propagate.
                     $vname = $arg->value->name;
                     $this->emitBoxVar($vname);
@@ -6182,6 +6183,13 @@ final class Compiler
                 $asm->movImm(X64::RAX, Value::UNDEF_);
             }
             $off = $i >= $regCount ? 32 + ($i - $regCount) * 8 : $regBase + $i * 8;
+            $asm->movToRsp32($off, X64::RAX);
+            $written[$i] = true;
+        }
+        for ($i = 0; $i < $total; $i++) {
+            if (isset($written[$i])) continue;
+            $off = $i >= $regCount ? 32 + ($i - $regCount) * 8 : $regBase + $i * 8;
+            $asm->movImm(X64::RAX, Value::UNDEF_);
             $asm->movToRsp32($off, X64::RAX);
         }
         for ($i = $total; $i < $regCount; $i++) $asm->movImm($regs[$i], Value::UNDEF_);
