@@ -52,10 +52,19 @@ final class Runtime
         $data->add(str_repeat("\0", 8), '__aot_mem_total');
         $data->add(str_repeat("\0", 8), '__aot_cow_bytes');
         $data->add(str_repeat("\0", 8), '__aot_cow_count');
+        // Bump arena for fixed-size heap blocks (array headers+inline entries,
+        // objects, closures, boxes). These blocks are never HeapReAlloc'ed, so
+        // carving them from large chunks removes the per-allocation allocator
+        // header/rounding and the HeapAlloc call on the hot allocation path.
+        // Reallocatable buffers (strings, standalone array entries) keep using
+        // rt_alloc (HeapAlloc).
+        $data->add(str_repeat("\0", 8), '__aot_bump_cur');
+        $data->add(str_repeat("\0", 8), '__aot_bump_end');
 
         self::emitExitCode($asm);
         self::emitExit($asm);
         self::emitAlloc($asm);
+        self::emitAllocBump($asm);
         self::emitMemTotal($asm);
         self::emitPrint($asm, $data);
         self::emitNewString($asm);
@@ -88,6 +97,7 @@ final class Runtime
         self::emitDimGet($asm);
         self::emitStrSlice($asm);
         self::emitOrd($asm);
+        self::emitByte($asm);
         self::emitChr($asm);
         self::emitStrPos($asm);
         self::emitStrEqCStr($asm);
@@ -172,7 +182,7 @@ final class Runtime
 
         $asm->movImm(X64::RCX, 88);             // 11 qwords
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_alloc');
+        $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-32, X64::RAX);           // node
 
@@ -463,7 +473,7 @@ final class Runtime
         $asm->shlImm(X64::R10, 3);
         $asm->movRR(X64::RCX, X64::R10);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_alloc');
+        $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-16, X64::RAX);           // obj
 
@@ -581,7 +591,7 @@ final class Runtime
         $asm->label('rt_box_arg_alloc');
         $asm->movImm(X64::RCX, 16);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_alloc');
+        $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-16, X64::RAX);           // box ptr
         $asm->movImm(X64::R10, Value::TYPE_REF);
@@ -626,7 +636,7 @@ final class Runtime
         $asm->label('rt_box_ensure_new');
         $asm->movImm(X64::RCX, 16);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_alloc');
+        $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
         $asm->movImm(X64::R10, Value::TYPE_REF);
         $asm->movMem0FromR(X64::RAX, X64::R10);
@@ -648,6 +658,11 @@ final class Runtime
     {
         $asm->label('rt_share');
         $asm->movRR(X64::RAX, X64::RCX);
+        // Tagged integers (low bit 1) can never own heap payloads; check that
+        // first so the overwhelmingly common integer store exits in 3 insns.
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->andImm(X64::R10, 1);
+        $asm->jne('rt_share_done');
         $asm->movImm(X64::R10, 16);
         $asm->cmpRR(X64::RCX, X64::R10);
         $asm->jb('rt_share_done');
@@ -684,6 +699,9 @@ final class Runtime
     private static function emitRelease(X64 $asm): void
     {
         $asm->label('rt_release');
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->andImm(X64::R10, 1);
+        $asm->jne('rt_release_done');
         $asm->movImm(X64::R10, 16);
         $asm->cmpRR(X64::RCX, X64::R10);
         $asm->jb('rt_release_done');
@@ -747,7 +765,7 @@ final class Runtime
         // Allocate the copy's header (64 bytes).
         $asm->movImm(X64::RCX, 64);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_alloc');
+        $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-24, X64::RAX);             // new header
 
@@ -987,7 +1005,7 @@ final class Runtime
         $asm->shlImm(X64::R10, 3);
         $asm->movRR(X64::RCX, X64::R10);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_alloc');
+        $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-16, X64::RAX);           // obj
 
@@ -1093,6 +1111,90 @@ final class Runtime
         $asm->movRR(X64::R8, X64::R10);
         $asm->callIndirectRip('HeapAlloc');
         $asm->addImm(X64::RSP, 40);
+        $asm->pop(X64::R11);
+        $asm->pop(X64::R9);
+        $asm->ret();
+    }
+
+    /**
+     * rt_alloc_bump(size in RCX) -> 16-byte aligned pointer from a bump arena.
+     * Same ABI as rt_alloc (clobbers RCX,RDX,R8,R10,RAX; preserves R9,R11).
+     * Only for blocks that are never passed to HeapReAlloc: array headers
+     * (with inline entries), objects, closures, reference boxes.
+     * Small allocations are carved from 256 KiB chunks; allocations >= 16 KiB
+     * get their own HeapAlloc block so large arrays do not strand chunk tails.
+     */
+    private static function emitAllocBump(X64 $asm): void
+    {
+        $asm->label('rt_alloc_bump');
+        $asm->push(X64::R9);
+        $asm->push(X64::R11);
+        // __aot_mem_total += requested size
+        $asm->leaRip(X64::R9, '__aot_mem_total');
+        $asm->movRFromMem0(X64::R11, X64::R9);
+        $asm->addRR(X64::R11, X64::RCX);
+        $asm->movMem0FromR(X64::R9, X64::R11);
+        // aligned size = (size + 15) & ~15
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->addImm(X64::R10, 15);
+        $asm->andImm(X64::R10, -16);
+        // fast path: cur + size <= end
+        $asm->leaRip(X64::R9, '__aot_bump_cur');
+        $asm->movRFromMem0(X64::RAX, X64::R9);
+        $asm->movRR(X64::RDX, X64::RAX);
+        $asm->addRR(X64::RDX, X64::R10);
+        $asm->leaRip(X64::R8, '__aot_bump_end');
+        $asm->movRFromMem0(X64::R11, X64::R8);
+        $asm->cmpRR(X64::RDX, X64::R11);
+        $asm->ja('rt_alloc_bump_slow');
+        $asm->movMem0FromR(X64::R9, X64::RDX);
+        $asm->pop(X64::R11);
+        $asm->pop(X64::R9);
+        $asm->ret();
+
+        $asm->label('rt_alloc_bump_slow');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 80);
+        $asm->movToBp(-8, X64::R10);             // aligned size
+        $asm->movImm(X64::R8, 16384);
+        $asm->cmpRR(X64::R10, X64::R8);
+        $asm->jae('rt_alloc_bump_big');
+        $asm->movImm(X64::R11, 262144);          // chunk size
+        $asm->movToBp(-16, X64::R11);
+        $asm->callIndirectRip('GetProcessHeap');
+        $asm->movRR(X64::RCX, X64::RAX);
+        $asm->zero(X64::RDX);
+        $asm->movRFromBp(X64::R8, -16);
+        $asm->callIndirectRip('HeapAlloc');
+        $asm->movToBp(-24, X64::RAX);            // block
+        // cur = block + aligned_size
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRR(X64::RDX, X64::RAX);
+        $asm->addRR(X64::RDX, X64::R10);
+        $asm->leaRip(X64::R9, '__aot_bump_cur');
+        $asm->movMem0FromR(X64::R9, X64::RDX);
+        // end = block + chunk_size
+        $asm->movRFromBp(X64::R11, -16);
+        $asm->movRR(X64::RDX, X64::RAX);
+        $asm->addRR(X64::RDX, X64::R11);
+        $asm->leaRip(X64::R9, '__aot_bump_end');
+        $asm->movMem0FromR(X64::R9, X64::RDX);
+        $asm->movRFromBp(X64::RAX, -24);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->pop(X64::R11);
+        $asm->pop(X64::R9);
+        $asm->ret();
+
+        $asm->label('rt_alloc_bump_big');
+        $asm->callIndirectRip('GetProcessHeap');
+        $asm->movRR(X64::RCX, X64::RAX);
+        $asm->zero(X64::RDX);
+        $asm->movRFromBp(X64::R8, -8);
+        $asm->callIndirectRip('HeapAlloc');
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
         $asm->pop(X64::R11);
         $asm->pop(X64::R9);
         $asm->ret();
@@ -1707,15 +1809,16 @@ final class Runtime
         $asm->movRR(X64::RBP, X64::RSP);
         $asm->subImm(X64::RSP, 64);
 
-        // Decode capacity hint (tagged count) and round up to a power of 2 >= 8.
+        // Decode capacity hint (tagged count). Literal arrays with 1-2 items
+        // get an exact 1/2-slot inline block (80/96 bytes instead of 128);
+        // empty arrays keep 4 slots because `$a = []; $a[] = ...` patterns
+        // would otherwise pay two extra migrations. Larger counts round up
+        // to the next power of two as before.
         $asm->sarImm(X64::RCX, 1);
-        $asm->movRR(X64::RAX, X64::RCX);
-        $asm->movImm(X64::R10, 4);
-        $asm->label('rt_array_new_caploop');
-        $asm->cmpRR(X64::R10, X64::RAX);
-        $asm->jge('rt_array_new_capdone');
-        $asm->shlImm(X64::R10, 1);
-        $asm->jmp('rt_array_new_caploop');
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne('rt_array_new_capdone');
+        $asm->movImm(X64::R10, 1);
         $asm->label('rt_array_new_capdone');
         $asm->movToBp(-16, X64::R10);            // capacity
 
@@ -1741,7 +1844,7 @@ final class Runtime
         $asm->shlImm(X64::RCX, 4);
         $asm->addImm(X64::RCX, 64);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_alloc');
+        $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-24, X64::RAX);            // header
         $asm->addImm(X64::RAX, 64);
@@ -2012,11 +2115,19 @@ final class Runtime
         $asm->movToBp(-40, X64::RAX);
         $asm->movRFromMem0(X64::RCX, X64::RAX);
         $asm->movRFromBp(X64::RDX, -16);
+        // Inline fast path: identical tagged key, or a non-matching tagged
+        // integer (cannot equal a string key) skips the rt_key_eq call.
+        $asm->cmpRR(X64::RCX, X64::RDX);
+        $asm->je('rt_array_get_found');
+        $asm->movRR(X64::RAX, X64::RDX);
+        $asm->andImm(X64::RAX, 1);
+        $asm->jne('rt_array_get_next');
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_key_eq');
         $asm->addImm(X64::RSP, 32);
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->jne('rt_array_get_found');
+        $asm->label('rt_array_get_next');
         $asm->movRFromBp(X64::RAX, -32);
         $asm->addImm(X64::RAX, 1);
         $asm->movToBp(-32, X64::RAX);
@@ -2112,11 +2223,17 @@ final class Runtime
         $asm->movToBp(-48, X64::RAX);            // entry ptr
         $asm->movRFromMem0(X64::RCX, X64::RAX);
         $asm->movRFromBp(X64::RDX, -16);
+        $asm->cmpRR(X64::RCX, X64::RDX);
+        $asm->je('rt_array_set_found');
+        $asm->movRR(X64::RAX, X64::RDX);
+        $asm->andImm(X64::RAX, 1);
+        $asm->jne('rt_array_set_next');
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_key_eq');
         $asm->addImm(X64::RSP, 32);
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->jne('rt_array_set_found');
+        $asm->label('rt_array_set_next');
         $asm->movRFromBp(X64::RAX, -40);
         $asm->addImm(X64::RAX, 1);
         $asm->movToBp(-40, X64::RAX);
@@ -3277,6 +3394,42 @@ final class Runtime
     }
 
     /** rt_ord(str in RCX) -> tagged int of first byte (0 for empty). */
+    /**
+     * rt_byte(RCX=string, RDX=tagged index) -> tagged int byte value (0..255),
+     * or 0 when out of range / non-string. Avoids the rt_dim_get + ord()
+     * two-call path (which interned a 1-byte string object per character)
+     * for byte-oriented scanners such as the native tokenizer.
+     */
+    private static function emitByte(X64 $asm): void
+    {
+        $asm->label('rt_byte');
+        $asm->movImm(X64::R10, 16);
+        $asm->cmpRR(X64::RCX, X64::R10);
+        $asm->jb('rt_byte_zero');
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->andImm(X64::R10, 0xF);
+        $asm->jne('rt_byte_zero');
+        $asm->movRFromMem0(X64::R10, X64::RCX);
+        $asm->cmpImm(X64::R10, Value::TYPE_STRING);
+        $asm->jne('rt_byte_zero');
+        $asm->movRR(X64::R10, X64::RDX);
+        $asm->sarImm(X64::R10, 1);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jl('rt_byte_zero');
+        $asm->movRFromMem32(X64::R11, X64::RCX, 8);
+        $asm->cmpRR(X64::R10, X64::R11);
+        $asm->jge('rt_byte_zero');
+        $asm->lea(X64::R11, X64::RCX, 16);
+        $asm->addRR(X64::R11, X64::R10);
+        $asm->movzxByteFromMem(X64::RAX, X64::R11, 0);
+        $asm->shlImm(X64::RAX, 1);
+        $asm->orImm(X64::RAX, 1);
+        $asm->ret();
+        $asm->label('rt_byte_zero');
+        $asm->movImm(X64::RAX, Value::encodeInt(0));
+        $asm->ret();
+    }
+
     private static function emitOrd(X64 $asm): void
     {
         $asm->label('rt_ord');
@@ -4069,6 +4222,29 @@ final class Runtime
 
         $asm->movRFromMem32(X64::RAX, X64::RAX, 8);
         $asm->movToBp(-24, X64::RAX);             // count
+        // Fast path: removing the last entry (the array_pop() pattern) only
+        // has to decrement count instead of scanning + shifting the whole list.
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_array_unset_done');
+        $asm->subImm(X64::RAX, 1);
+        $asm->movToBp(-56, X64::RAX);             // last idx
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromMem32(X64::R10, X64::R10, 24);
+        $asm->movRR(X64::R11, X64::RAX);
+        $asm->shlImm(X64::R11, 4);
+        $asm->addRR(X64::R10, X64::R11);          // &last entry
+        $asm->movRFromMem0(X64::RCX, X64::R10);
+        $asm->movRFromBp(X64::RDX, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_key_eq');
+        $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_array_unset_slow');
+        $asm->movRFromBp(X64::R10, -56);
+        $asm->movRFromBp(X64::R11, -8);
+        $asm->movMem32FromR(X64::R11, 8, X64::R10); // count = last idx
+        $asm->jmp('rt_array_unset_done');
+        $asm->label('rt_array_unset_slow');
         $asm->movImm(X64::RAX, 0);
         $asm->movToBp(-32, X64::RAX);             // idx
 
@@ -4086,11 +4262,17 @@ final class Runtime
         $asm->movToBp(-40, X64::RAX);
         $asm->movRFromMem0(X64::RCX, X64::RAX);
         $asm->movRFromBp(X64::RDX, -16);
+        $asm->cmpRR(X64::RCX, X64::RDX);
+        $asm->je('rt_array_unset_found');
+        $asm->movRR(X64::RAX, X64::RDX);
+        $asm->andImm(X64::RAX, 1);
+        $asm->jne('rt_array_unset_next');
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_key_eq');
         $asm->addImm(X64::RSP, 32);
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->jne('rt_array_unset_found');
+        $asm->label('rt_array_unset_next');
         $asm->movRFromBp(X64::RAX, -32);
         $asm->addImm(X64::RAX, 1);
         $asm->movToBp(-32, X64::RAX);

@@ -3948,15 +3948,15 @@ function token_get_all($code, $flags = 0) {
     $inPhp = false;
 
     while ($i < $n) {
-        $c1 = ord($code[$i]);
+        $c1 = __aot_byte($code, $i);
 
         // ---- not in PHP mode: inline HTML until open tag ----
         if (!$inPhp) {
             $openLen = 0;
             $openId = 0;
-            if ($c1 === 60 && $i + 1 < $n && $code[$i + 1] === '?') {
+            if ($c1 === 60 && $i + 1 < $n && __aot_byte($code, $i + 1) === 63) {
                 if ($i + 4 < $n && substr($code, $i, 5) === '<?php'
-                    && (ord($code[$i + 5]) === 32 || ord($code[$i + 5]) === 9 || ord($code[$i + 5]) === 10 || ord($code[$i + 5]) === 13)) {
+                    && (__aot_byte($code, $i + 5) === 32 || __aot_byte($code, $i + 5) === 9 || __aot_byte($code, $i + 5) === 10 || __aot_byte($code, $i + 5) === 13)) {
                     $openLen = 5; $openId = 382;
                 } elseif ($i + 1 < $n && substr($code, $i, 2) === '<?=') {
                     $openLen = 2; $openId = 383;
@@ -3967,8 +3967,8 @@ function token_get_all($code, $flags = 0) {
             if ($openId === 0) {
                 // gather inline HTML until next '<?'
                 $start = $i;
-                while ($i < $n && !(ord($code[$i]) === 60 && $i + 1 < $n && $code[$i + 1] === '?')) {
-                    if (ord($code[$i]) === 10) $line = $line + 1;
+                while ($i < $n && !(__aot_byte($code, $i) === 60 && $i + 1 < $n && __aot_byte($code, $i + 1) === 63)) {
+                    if (__aot_byte($code, $i) === 10) $line = $line + 1;
                     $i = $i + 1;
                 }
                 if ($i > $start) $tokens[] = [313, substr($code, $start, $i - $start), $line];
@@ -3980,8 +3980,8 @@ function token_get_all($code, $flags = 0) {
             $openStartLine = $line;
             $openText = substr($code, $i, $openLen);
             if ($openId === 382 && $openLen === 5 && $i + 5 < $n) {
-                $nw = ord($code[$i + 5]);
-                if ($nw === 13 && $i + 6 < $n && ord($code[$i + 6]) === 10) {
+                $nw = __aot_byte($code, $i + 5);
+                if ($nw === 13 && $i + 6 < $n && __aot_byte($code, $i + 6) === 10) {
                     $openText = $openText . "\r\n"; $openLen = $openLen + 2; $line = $line + 1;
                 } elseif ($nw === 10 || $nw === 13) {
                     $openText = $openText . $code[$i + 5]; $openLen = $openLen + 1; $line = $line + 1;
@@ -3996,7 +3996,7 @@ function token_get_all($code, $flags = 0) {
         }
 
         // ---- close tag ----
-        if ($c1 === 63 && $i + 1 < $n && $code[$i + 1] === '>') {
+        if ($c1 === 63 && $i + 1 < $n && __aot_byte($code, $i + 1) === 62) {
             $tokens[] = [384, '?>', $line];
             $i = $i + 2;
             $inPhp = false;
@@ -4007,8 +4007,8 @@ function token_get_all($code, $flags = 0) {
         if (_tk_is_space($c1)) {
             $start = $i;
             $ln = $line;
-            while ($i < $n && _tk_is_space(ord($code[$i]))) {
-                if (ord($code[$i]) === 10) $line = $line + 1;
+            while ($i < $n && _tk_is_space(__aot_byte($code, $i))) {
+                if (__aot_byte($code, $i) === 10) $line = $line + 1;
                 $i = $i + 1;
             }
             $tokens[] = [385, substr($code, $start, $i - $start), $ln];
@@ -4018,29 +4018,29 @@ function token_get_all($code, $flags = 0) {
         // ---- comments ----
         if ($c1 === 35) { // # comment
             $start = $i;
-            while ($i < $n && ord($code[$i]) !== 10 && ord($code[$i]) !== 13) $i = $i + 1;
+            while ($i < $n && __aot_byte($code, $i) !== 10 && __aot_byte($code, $i) !== 13) $i = $i + 1;
             $tokens[] = [380, substr($code, $start, $i - $start), $line];
             continue;
         }
         if ($c1 === 47 && $i + 1 < $n) {
-            $c2 = ord($code[$i + 1]);
+            $c2 = __aot_byte($code, $i + 1);
             if ($c2 === 47) { // //
                 $start = $i;
-                while ($i < $n && ord($code[$i]) !== 10 && ord($code[$i]) !== 13) $i = $i + 1;
+                while ($i < $n && __aot_byte($code, $i) !== 10 && __aot_byte($code, $i) !== 13) $i = $i + 1;
                 $tokens[] = [380, substr($code, $start, $i - $start), $line];
                 continue;
             }
             if ($c2 === 42) { // /*
                 $start = $i;
                 $startLine = $line;
-                $isDoc = ($i + 2 < $n && ord($code[$i + 2]) === 42 && !($i + 3 < $n && ord($code[$i + 3]) === 42));
+                $isDoc = ($i + 2 < $n && __aot_byte($code, $i + 2) === 42 && !($i + 3 < $n && __aot_byte($code, $i + 3) === 42));
                 $i = $i + 2;
                 while ($i < $n) {
-                    if (ord($code[$i]) === 42 && $i + 1 < $n && ord($code[$i + 1]) === 47) {
+                    if (__aot_byte($code, $i) === 42 && $i + 1 < $n && __aot_byte($code, $i + 1) === 47) {
                         $i = $i + 2;
                         break;
                     }
-                    if (ord($code[$i]) === 10) $line = $line + 1;
+                    if (__aot_byte($code, $i) === 10) $line = $line + 1;
                     $i = $i + 1;
                 }
                 $id = $isDoc ? 381 : 380;
@@ -4053,11 +4053,11 @@ function token_get_all($code, $flags = 0) {
         if ($c1 === 60 && $i + 2 < $n && substr($code, $i, 3) === '<<<') {
             $start = $i;
             $j = $i + 3;
-            while ($j < $n && _tk_is_space(ord($code[$j]))) $j = $j + 1;
+            while ($j < $n && _tk_is_space(__aot_byte($code, $j))) $j = $j + 1;
             $labelStart = $j;
             $quote = 0;
-            if ($j < $n && (ord($code[$j]) === 39 || ord($code[$j]) === 34)) { $quote = ord($code[$j]); $j = $j + 1; }
-            while ($j < $n && _tk_is_alnum(ord($code[$j]))) $j = $j + 1;
+            if ($j < $n && (__aot_byte($code, $j) === 39 || __aot_byte($code, $j) === 34)) { $quote = __aot_byte($code, $j); $j = $j + 1; }
+            while ($j < $n && _tk_is_alnum(__aot_byte($code, $j))) $j = $j + 1;
             // $labelStart points at the opening quote (nowdoc) or the first
             // label char (heredoc); $j stops after the label / at the closing
             // quote. Skip both quotes for nowdoc so the label is bare (PHP).
@@ -4066,7 +4066,7 @@ function token_get_all($code, $flags = 0) {
             } else {
                 $label = substr($code, $labelStart, $j - $labelStart);
             }
-            while ($j < $n && ord($code[$j]) !== 10) $j = $j + 1;
+            while ($j < $n && __aot_byte($code, $j) !== 10) $j = $j + 1;
             if ($j < $n) { $j = $j + 1; $line = $line + 1; }
             $tokens[] = [386, substr($code, $start, $j - $start), $line];
             // body until line that is the label
@@ -4075,7 +4075,7 @@ function token_get_all($code, $flags = 0) {
             $endLead = 0;
             while ($i < $n) {
                 $ls = $i;
-                while ($i < $n && ord($code[$i]) !== 10) $i = $i + 1;
+                while ($i < $n && __aot_byte($code, $i) !== 10) $i = $i + 1;
                 $lnText = substr($code, $ls, $i - $ls);
                 $trim = trim($lnText);
                 // End label is the label alone, or the label followed by ';'
@@ -4110,9 +4110,9 @@ function token_get_all($code, $flags = 0) {
             $interp = false;
             $segStart = $i;
             while ($i < $n) {
-                $o = ord($code[$i]);
+                $o = __aot_byte($code, $i);
                 if ($o === 92) { // backslash escape
-                    if ($i + 1 < $n && ord($code[$i + 1]) === 10) $line = $line + 1;
+                    if ($i + 1 < $n && __aot_byte($code, $i + 1) === 10) $line = $line + 1;
                     $i = $i + 2;
                     continue;
                 }
@@ -4121,8 +4121,8 @@ function token_get_all($code, $flags = 0) {
                 // complex expression starts interpolation. A bare `$` (e.g.
                 // "'$'", "cost: $5") is literal text and must keep the whole
                 // string a single T_CONSTANT_ENCAPSED_STRING, matching PHP.
-                $isVarStart = ($o === 36 && $i + 1 < $n && _tk_is_alpha(ord($code[$i + 1])));
-                $isComplex = ($o === 123 && $i + 1 < $n && ord($code[$i + 1]) === 36);
+                $isVarStart = ($o === 36 && $i + 1 < $n && _tk_is_alpha(__aot_byte($code, $i + 1)));
+                $isComplex = ($o === 123 && $i + 1 < $n && __aot_byte($code, $i + 1) === 36);
                 if ($quote === 34 && ($isVarStart || $isComplex)) { $interp = true; break; }
                 if ($o === 10) $line = $line + 1;
                 $i = $i + 1;
@@ -4137,18 +4137,18 @@ function token_get_all($code, $flags = 0) {
             $i = $start + 1;
             $afterVar = false;
             while ($i < $n) {
-                $o = ord($code[$i]);
+                $o = __aot_byte($code, $i);
                 if ($o === 34) { $tokens[] = '"'; $i = $i + 1; break; }
                 if ($afterVar) {
                     $afterVar = false;
                     // Simple interpolation supports $var->prop (one hop).
                     if ($o === 45 && $i + 2 < $n
-                        && ord($code[$i + 1]) === 62
-                        && _tk_is_alpha(ord($code[$i + 2]))) {
+                        && __aot_byte($code, $i + 1) === 62
+                        && _tk_is_alpha(__aot_byte($code, $i + 2))) {
                         $tokens[] = [369, '->', $line];
                         $i = $i + 2;
                         $ns = $i;
-                        while ($i < $n && _tk_is_alnum(ord($code[$i]))) $i = $i + 1;
+                        while ($i < $n && _tk_is_alnum(__aot_byte($code, $i))) $i = $i + 1;
                         $tokens[] = [311, substr($code, $ns, $i - $ns), $line];
                         continue;
                     }
@@ -4157,23 +4157,23 @@ function token_get_all($code, $flags = 0) {
                         $tokens[] = '[';
                         $i = $i + 1;
                         while ($i < $n) {
-                            $oo = ord($code[$i]);
+                            $oo = __aot_byte($code, $i);
                             if ($oo === 93) { $tokens[] = ']'; $i = $i + 1; break; }
-                            if ($oo === 36 && $i + 1 < $n && _tk_is_alpha(ord($code[$i + 1]))) {
+                            if ($oo === 36 && $i + 1 < $n && _tk_is_alpha(__aot_byte($code, $i + 1))) {
                                 $vs = $i; $i = $i + 1;
-                                while ($i < $n && _tk_is_alnum(ord($code[$i]))) $i = $i + 1;
+                                while ($i < $n && _tk_is_alnum(__aot_byte($code, $i))) $i = $i + 1;
                                 $tokens[] = [312, substr($code, $vs, $i - $vs), $line];
                                 continue;
                             }
                             if (_tk_is_digit($oo)) {
                                 $ns = $i;
-                                while ($i < $n && _tk_is_digit(ord($code[$i]))) $i = $i + 1;
+                                while ($i < $n && _tk_is_digit(__aot_byte($code, $i))) $i = $i + 1;
                                 $tokens[] = [317, substr($code, $ns, $i - $ns), $line];
                                 continue;
                             }
                             if (_tk_is_alpha($oo)) {
                                 $ns = $i;
-                                while ($i < $n && _tk_is_alnum(ord($code[$i]))) $i = $i + 1;
+                                while ($i < $n && _tk_is_alnum(__aot_byte($code, $i))) $i = $i + 1;
                                 $tokens[] = [311, substr($code, $ns, $i - $ns), $line];
                                 continue;
                             }
@@ -4185,14 +4185,14 @@ function token_get_all($code, $flags = 0) {
                     }
                     // Not a postfix form: fall through and scan $o normally.
                 }
-                if ($o === 36 && $i + 1 < $n && _tk_is_alpha(ord($code[$i + 1]))) {
+                if ($o === 36 && $i + 1 < $n && _tk_is_alpha(__aot_byte($code, $i + 1))) {
                     $vs = $i; $i = $i + 1;
-                    while ($i < $n && _tk_is_alnum(ord($code[$i]))) $i = $i + 1;
+                    while ($i < $n && _tk_is_alnum(__aot_byte($code, $i))) $i = $i + 1;
                     $tokens[] = [312, substr($code, $vs, $i - $vs), $line];
                     $afterVar = true;
                     continue;
                 }
-                if ($o === 123 && $i + 1 < $n && ord($code[$i + 1]) === 36) {
+                if ($o === 123 && $i + 1 < $n && __aot_byte($code, $i + 1) === 36) {
                     // Complex interpolation "{$expr}": tokenize the enclosed
                     // expression as ordinary PHP so property/method/array
                     // accesses (e.g. {$obj->getType()}) produce real tokens
@@ -4200,7 +4200,7 @@ function token_get_all($code, $flags = 0) {
                     $depth = 1;
                     $j = $i + 2;
                     while ($j < $n && $depth > 0) {
-                        $cj = ord($code[$j]);
+                        $cj = __aot_byte($code, $j);
                         if ($cj === 123) $depth = $depth + 1;
                         elseif ($cj === 125) $depth = $depth - 1;
                         if ($depth > 0) $j = $j + 1;
@@ -4232,11 +4232,11 @@ function token_get_all($code, $flags = 0) {
                 $txtLine = $line;
                 $ss = $i;
                 while ($i < $n) {
-                    $o2 = ord($code[$i]);
+                    $o2 = __aot_byte($code, $i);
                     if ($o2 === 34) break;
                     if ($o2 === 92 && $i + 1 < $n) { $i = $i + 2; continue; }
-                    if ($o2 === 36 && $i + 1 < $n && _tk_is_alpha(ord($code[$i + 1]))) break;
-                    if ($o2 === 123 && $i + 1 < $n && ord($code[$i + 1]) === 36) break;
+                    if ($o2 === 36 && $i + 1 < $n && _tk_is_alpha(__aot_byte($code, $i + 1))) break;
+                    if ($o2 === 123 && $i + 1 < $n && __aot_byte($code, $i + 1) === 36) break;
                     if ($o2 === 10) $line = $line + 1;
                     $i = $i + 1;
                 }
@@ -4252,29 +4252,29 @@ function token_get_all($code, $flags = 0) {
         }
 
         // ---- variable ----
-        if ($c1 === 36 && $i + 1 < $n && _tk_is_alpha(ord($code[$i + 1]))) {
+        if ($c1 === 36 && $i + 1 < $n && _tk_is_alpha(__aot_byte($code, $i + 1))) {
             $start = $i;
             $i = $i + 1;
-            while ($i < $n && _tk_is_alnum(ord($code[$i]))) $i = $i + 1;
+            while ($i < $n && _tk_is_alnum(__aot_byte($code, $i))) $i = $i + 1;
             $tokens[] = [312, substr($code, $start, $i - $start), $line];
             continue;
         }
 
         // ---- number ----
-        if (_tk_is_digit($c1) || ($c1 === 46 && $i + 1 < $n && _tk_is_digit(ord($code[$i + 1])))) {
+        if (_tk_is_digit($c1) || ($c1 === 46 && $i + 1 < $n && _tk_is_digit(__aot_byte($code, $i + 1)))) {
             $start = $i;
             $isFloat = false;
-            if ($c1 === 48 && $i + 1 < $n && (ord($code[$i + 1]) === 120 || ord($code[$i + 1]) === 88)) {
+            if ($c1 === 48 && $i + 1 < $n && (__aot_byte($code, $i + 1) === 120 || __aot_byte($code, $i + 1) === 88)) {
                 $i = $i + 2;
-                while ($i < $n && (($o2 = ord($code[$i])) >= 48 && $o2 <= 57) || ($o2 >= 97 && $o2 <= 102) || ($o2 >= 65 && $o2 <= 70)) $i = $i + 1;
+                while ($i < $n && (($o2 = __aot_byte($code, $i)) >= 48 && $o2 <= 57) || ($o2 >= 97 && $o2 <= 102) || ($o2 >= 65 && $o2 <= 70)) $i = $i + 1;
             } else {
                 while ($i < $n) {
-                    $o2 = ord($code[$i]);
+                    $o2 = __aot_byte($code, $i);
                     if (_tk_is_digit($o2)) { $i = $i + 1; continue; }
                     if ($o2 === 46) { $isFloat = true; $i = $i + 1; continue; }
                     if ($o2 === 101 || $o2 === 69) {
                         $isFloat = true; $i = $i + 1;
-                        if ($i < $n && (ord($code[$i]) === 43 || ord($code[$i]) === 45)) $i = $i + 1;
+                        if ($i < $n && (__aot_byte($code, $i) === 43 || __aot_byte($code, $i) === 45)) $i = $i + 1;
                         continue;
                     }
                     break;
@@ -4291,8 +4291,8 @@ function token_get_all($code, $flags = 0) {
         // expressions like `(bool)\preg_match(...)`.
         if ($c1 === 40) { // '('
             $castEnd = $i + 1;
-            while ($castEnd < $n && _tk_is_alpha(ord($code[$castEnd]))) $castEnd = $castEnd + 1;
-            if ($castEnd > $i + 1 && $castEnd < $n && ord($code[$castEnd]) === 41) { // ')'
+            while ($castEnd < $n && _tk_is_alpha(__aot_byte($code, $castEnd))) $castEnd = $castEnd + 1;
+            if ($castEnd > $i + 1 && $castEnd < $n && __aot_byte($code, $castEnd) === 41) { // ')'
                 $castName = strtolower(substr($code, $i + 1, $castEnd - $i - 1));
                 $castId = 0;
                 if ($castName === 'int' || $castName === 'integer') $castId = 296;
@@ -4314,7 +4314,7 @@ function token_get_all($code, $flags = 0) {
         // ---- identifier / keyword / namespace name ----
         if (_tk_is_alpha($c1)) {
             $start = $i;
-            while ($i < $n && _tk_is_alnum(ord($code[$i]))) $i = $i + 1;
+            while ($i < $n && _tk_is_alnum(__aot_byte($code, $i))) $i = $i + 1;
             $word = substr($code, $start, $i - $start);
             $kid = _tk_keyword($word);
             // After -> or ?-> a reserved word is a property/method name and
@@ -4334,11 +4334,11 @@ function token_get_all($code, $flags = 0) {
                 $hasMore = false;
                 $j = $i;
                 $lead = ($kid === 0 || $kid === 311) ? 311 : 391;
-                while ($j < $n && ord($code[$j]) === 92) {
+                while ($j < $n && __aot_byte($code, $j) === 92) {
                     $k2 = $j + 1;
-                    if ($k2 < $n && _tk_is_alpha(ord($code[$k2]))) {
+                    if ($k2 < $n && _tk_is_alpha(__aot_byte($code, $k2))) {
                         $j = $k2;
-                        while ($j < $n && _tk_is_alnum(ord($code[$j]))) $j = $j + 1;
+                        while ($j < $n && _tk_is_alnum(__aot_byte($code, $j))) $j = $j + 1;
                         $hasMore = true;
                     } else {
                         // Trailing separator (e.g. group use "N1\{"): keep the
@@ -4359,13 +4359,13 @@ function token_get_all($code, $flags = 0) {
 
         // ---- backslash: leading \ for fully-qualified name, else separator ----
         if ($c1 === 92) {
-            if ($i + 1 < $n && _tk_is_alpha(ord($code[$i + 1]))) {
+            if ($i + 1 < $n && _tk_is_alpha(__aot_byte($code, $i + 1))) {
                 $start = $i;
                 $j = $i + 1;
-                while ($j < $n && _tk_is_alnum(ord($code[$j]))) $j = $j + 1;
-                while ($j < $n && ord($code[$j]) === 92 && $j + 1 < $n && _tk_is_alpha(ord($code[$j + 1]))) {
+                while ($j < $n && _tk_is_alnum(__aot_byte($code, $j))) $j = $j + 1;
+                while ($j < $n && __aot_byte($code, $j) === 92 && $j + 1 < $n && _tk_is_alpha(__aot_byte($code, $j + 1))) {
                     $j = $j + 1;
-                    while ($j < $n && _tk_is_alnum(ord($code[$j]))) $j = $j + 1;
+                    while ($j < $n && _tk_is_alnum(__aot_byte($code, $j))) $j = $j + 1;
                 }
                 $tokens[] = [-2, substr($code, $start, $j - $start), $line];
                 $i = $j;
@@ -4378,13 +4378,13 @@ function token_get_all($code, $flags = 0) {
 
         // ---- multi-char operators ----
         if ($i + 2 < $n) {
-            $e3 = _tk_op3eq(ord($code[$i]), ord($code[$i + 1]), ord($code[$i + 2]));
+            $e3 = _tk_op3eq(__aot_byte($code, $i), __aot_byte($code, $i + 1), __aot_byte($code, $i + 2));
             if ($e3 !== 0) { $tokens[] = [$e3, substr($code, $i, 3), $line]; $i = $i + 3; continue; }
-            $o3 = _tk_op3(ord($code[$i]), ord($code[$i + 1]), ord($code[$i + 2]));
+            $o3 = _tk_op3(__aot_byte($code, $i), __aot_byte($code, $i + 1), __aot_byte($code, $i + 2));
             if ($o3 !== 0) { $tokens[] = [$o3, substr($code, $i, 3), $line]; $i = $i + 3; continue; }
         }
         if ($i + 1 < $n) {
-            $o2 = _tk_op2(ord($code[$i]), ord($code[$i + 1]));
+            $o2 = _tk_op2(__aot_byte($code, $i), __aot_byte($code, $i + 1));
             if ($o2 !== 0) { $tokens[] = [$o2, substr($code, $i, 2), $line]; $i = $i + 2; continue; }
         }
 

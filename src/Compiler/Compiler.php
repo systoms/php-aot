@@ -6298,6 +6298,7 @@ final class Compiler
             '__aot_class_parent' => '__aot_class_parent',
             '__aot_object_vars' => '__aot_object_vars',
             '__aot_ord'       => 'rt_ord',
+            '__aot_byte'      => 'rt_byte',
             '__aot_chr'       => 'rt_chr',
             '__aot_str_slice' => 'rt_str_slice',
             '__aot_str_pos'   => 'rt_str_pos',
