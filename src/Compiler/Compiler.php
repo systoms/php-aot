@@ -7880,6 +7880,29 @@ final class Compiler
         return null;
     }
 
+    /** Reject statically certain incompatible class-typed positional arguments. */
+    private function validateKnownTypedArguments(string $callable, array $params, array $args): void
+    {
+        foreach ($args as $index => $arg) {
+            if (!($arg instanceof Node\\Arg) || $arg->name !== null || $arg->unpack) return;
+            $param = $params[$index] ?? null;
+            $declared = $param instanceof Node\\Param ? $param->type : null;
+            if ($declared instanceof Node\\NullableType) $declared = $declared->type;
+            if (!($declared instanceof Node\\Name)) continue;
+            $expected = $declared->toString();
+            if (!isset($this->classes[$expected])) continue;
+            $actual = $this->inferClass($arg->value);
+            if ($actual === null || $actual === $expected) continue;
+            if (isset($this->classes[$actual])
+                && in_array($expected, $this->classes[$actual]['ancestors'] ?? [], true)) continue;
+            if ($this->implementsInterface($actual, $expected)) continue;
+            throw new \\RuntimeException(
+                "Argument " . ($index + 1) . " passed to " . $callable
+                . " must be an instance of " . $expected . ", " . $actual . " given"
+            );
+        }
+    }
+
     /**
      * Call a method on an object already saved in $objSlot. Uses the runtime
      * class id and per-class vtable, so overrides and inherited methods are
@@ -7903,6 +7926,9 @@ final class Compiler
             }
             $targetParams = count($meta['params']);
             $paramNames = $this->paramNames($meta['params']);
+            if (!$this->hasSpreadArgs($args)) {
+                $this->validateKnownTypedArguments(($meta['owner'] ?? $cls) . '::' . ($meta['name'] ?? $mname), $meta['params'], $args);
+            }
             $variadic = !empty($meta['variadic']);
             if ($cls !== null) $byRef = $this->paramByRefFlags($meta['params']);
         } else {
