@@ -100,8 +100,8 @@ final class Runtime
         self::emitArrayAppend($asm);
         self::emitArrayAppendArr($asm);
         self::emitArrayExtend($asm, $data);
-        self::emitApplyFn($asm);
-        self::emitApplyMeth($asm);
+        self::emitApplyFn($asm, $data);
+        self::emitApplyMeth($asm, $data);
         self::emitEq($asm);
         self::emitEqv($asm);
         self::emitIdentical($asm);
@@ -3083,18 +3083,22 @@ final class Runtime
      * extra trailing UNDEF terminator is always supplied so the callee can
      * find the end of the argument list on the stack.
      */
-    private static function emitApplyFn(X64 $asm): void
+    private static function emitApplyFn(X64 $asm, DataSection $data): void
     {
-        self::emitApplyBody($asm, 'rt_apply_fn', [X64::RCX, X64::RDX, X64::R8, X64::R9], false);
+        self::emitApplyBody($asm, $data, 'rt_apply_fn', [X64::RCX, X64::RDX, X64::R8, X64::R9], false);
     }
 
-    private static function emitApplyMeth(X64 $asm): void
+    private static function emitApplyMeth(X64 $asm, DataSection $data): void
     {
-        self::emitApplyBody($asm, 'rt_apply_meth', [X64::RDX, X64::R8, X64::R9], true);
+        self::emitApplyBody($asm, $data, 'rt_apply_meth', [X64::RDX, X64::R8, X64::R9], true);
     }
 
-    private static function emitApplyBody(X64 $asm, string $label, array $argRegs, bool $hasThis): void
+    private static function emitApplyBody(X64 $asm, DataSection $data, string $label, array $argRegs, bool $hasThis): void
     {
+        $namedArgError = $data->addCString(
+            'Named arguments from unpacked arrays are not supported by dynamic calls',
+            'err_dynamic_unpack_named'
+        );
         $regCount = count($argRegs);
         $asm->label($label);
         $asm->push(X64::RBP);
@@ -3108,6 +3112,38 @@ final class Runtime
         $asm->movToBp(-40, X64::RAX);             // n
         $asm->movRFromMem32(X64::RAX, X64::RDX, 24);
         $asm->movToBp(-48, X64::RAX);             // entries ptr
+
+        // Do not silently reinterpret PHP string-keyed unpack entries as
+        // positional arguments. Full name-to-parameter binding requires
+        // per-callable parameter metadata; until that exists, fail explicitly.
+        $asm->movImm(X64::RAX, 0);
+        $asm->movToBp(-88, X64::RAX);             // i
+        $asm->label($label . '_check_named_loop');
+        $asm->movRFromBp(X64::R10, -88);
+        $asm->movRFromBp(X64::R11, -40);
+        $asm->cmpRR(X64::R10, X64::R11);
+        $asm->jge($label . '_check_named_done');
+        $asm->shlImm(X64::R10, 4);
+        $asm->movRFromBp(X64::RAX, -48);
+        $asm->addRR(X64::RAX, X64::R10);
+        $asm->movRFromMem0(X64::R11, X64::RAX);   // tagged array key
+        $asm->andImm(X64::R11, 1);
+        $asm->je($label . '_named_arg_error');    // string key
+        $asm->movRFromBp(X64::RAX, -88);
+        $asm->addImm(X64::RAX, 1);
+        $asm->movToBp(-88, X64::RAX);
+        $asm->jmp($label . '_check_named_loop');
+        $asm->label($label . '_named_arg_error');
+        $asm->leaRip(X64::RCX, $namedArgError);
+        $asm->movImm(X64::RDX, strlen('Named arguments from unpacked arrays are not supported by dynamic calls'));
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_new_string');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRR(X64::RCX, X64::RAX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_throw');
+        $asm->addImm(X64::RSP, 32);
+        $asm->label($label . '_check_named_done');
 
         // total = max(n, targetParams) + (variadic ? 1 : 0)
         $asm->movRFromBp(X64::R10, -24);
