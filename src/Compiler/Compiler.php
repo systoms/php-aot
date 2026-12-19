@@ -7476,8 +7476,6 @@ final class Compiler
         $asm->label($ctorDone);private function compileNewStatic(Expr\New_ $node): void
     {
         $asm = $this->asm;
-        $cls = $this->currentClass;
-        $info = $this->classes[$cls];
         $tmp = $this->allocTemps(2);
         [$objSlot, $valSlot] = $tmp;
         $thisSlot = $this->scope->slot('this');
@@ -7631,7 +7629,7 @@ final class Compiler
      * `new static(args)` inside a static method: the runtime class id comes
      * from the __aot_lsb_class slot set by emitStaticCall (no $this available).
      */
-private function compileNewStaticLsb(Expr\New_ $node): void
+    private function compileNewStaticLsb(Expr\New_ $node): void
     {
         $asm = $this->asm;
         $cls = $this->currentClass;
