@@ -3,8 +3,8 @@
 # Run inside WSL/Linux x86-64. It cd's to the repo root itself.
 #
 # Prerequisite (run once, on the Windows host, before this script):
-#   php -d memory_limit=2048M tests/_build_stage1.php \
-#       tests/_stage1_full.php tests/_stage1_linux --target=linux
+#   php -d memory_limit=2048M bin/aot compile \
+#       tests/_stage1_full.php -o tests/_stage1_linux --target linux
 # (produces the native ELF compiler `tests/_stage1_linux`).
 #
 #   bash tests/linux_full.sh            # self-hosting fixed point (no PHP needed in WSL)
@@ -16,7 +16,7 @@ PHP=${PHP:-php}
 
 if [ ! -f tests/_stage1_linux ]; then
   echo "tests/_stage1_linux not found. Build it on the Windows host first:"
-  echo "  php -d memory_limit=2048M tests/_build_stage1.php tests/_stage1_full.php tests/_stage1_linux --target=linux"
+  echo "  php -d memory_limit=2048M bin/aot compile tests/_stage1_full.php -o tests/_stage1_linux --target linux"
   exit 1
 fi
 chmod +x tests/_stage1_linux

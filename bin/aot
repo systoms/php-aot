@@ -9,10 +9,12 @@
  *   php bin/aot selftest
  */
 require __DIR__ . '/../vendor/autoload.php';
+require __DIR__ . '/../src/Backend/HostLink.php';
 
 use Aot\Backend\X64;
 use Aot\Backend\PE;
 use Aot\Backend\ELF;
+use Aot\Backend\HostLink;
 use Aot\Compiler\Compiler;
 use Aot\Compiler\DataSection;
 use Aot\Compiler\Runtime;
@@ -78,8 +80,7 @@ if ($cmd === 'compile' || $cmd === 'run') {
         $overrides = [];
         $dataBase = $layout['dataFileOff'];
         foreach ($offsets as $label => $off) $overrides[$label] = $dataBase + $off;
-        $asm->link(0x1000, $overrides);
-        $code = $asm->code();
+        $code = HostLink::linkFast($asm, $overrides);
         $entryOffset = $asm->labels()['_start'];
         $exe = ELF::build($code, $imports, $data->blob(), $entryOffset);
     } else {
@@ -90,8 +91,7 @@ if ($cmd === 'compile' || $cmd === 'run') {
         }
         $dataBase = $layout['rdataRva'] + $layout['userDataOffset'];
         foreach ($offsets as $label => $off) $overrides[$label] = $dataBase + $off;
-        $asm->link(0x1000, $overrides);
-        $code = $asm->code();
+        $code = HostLink::linkFast($asm, $overrides);
         $entryOffset = $asm->labels()['_start'];
         $exe = PE::build($code, $imports, $data->blob(), $layout['iatRvas'], $entryOffset);
     }
