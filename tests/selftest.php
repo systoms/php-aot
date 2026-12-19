@@ -253,6 +253,17 @@ $p = new Pt(3, 4);
 $s .= "|" . ($p->a + $p->b);
 echo $s;
 SRC, "5|err1|err2|5|7", 0],
+    'readonly_array_failed_reassignment_preserves_value' => [<<<'SRC'
+<?php
+class ReadonlyArrayBox {
+    public readonly array $items;
+    public function __construct() { $this->items = [5]; }
+    public function replace() { $this->items = [9]; }
+}
+$b = new ReadonlyArrayBox();
+try { $b->replace(); } catch (\\Throwable $e) {}
+echo $b->items[0];
+SRC, '5', 0],
     'property_hooks' => [<<<'SRC'
 <?php
 class A {
