@@ -1992,6 +1992,9 @@ SRC, '11011111', 0],,
         ['<?php $value = "before"; $args = [&$value]; $copy = [...$args]; $copy[0] = "changed"; echo $value . "|" . $args[0];', 'changed|changed', 0],
     'function_by_ref_argument_from_unpack_preserves_reference' =>
         ['<?php function unpackByRefTarget(&$value) { $value = "changed"; } $value = "before"; $args = [&$value]; unpackByRefTarget(...$args); echo $value;', 'changed', 0],
+
+    'variadic_by_ref_parameter_preserves_unpacked_references' =>
+        ['<?php function unpackByRefVariadic(&...$values) { $values[0] = "changed"; } $value = "before"; $args = [&$value]; unpackByRefVariadic(...$args); echo $value;', 'changed', 0],
     'function_by_ref_argument_from_unpack_wraps_value' =>
         ['<?php function unpackByRefValueTarget(&$value) { $value = "changed"; } $args = ["before"]; unpackByRefValueTarget(...$args); echo $args[0];', 'before', 0],
     'constructor_by_ref_argument_from_unpack_preserves_reference' =>
