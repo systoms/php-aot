@@ -3034,6 +3034,9 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_array_append');
         $asm->addImm(X64::RSP, 32);
+        // rt_array_append returns the possibly detached destination array.
+        // Keep the same updated-pointer contract as the string-keyed set path.
+        $asm->movToBp(-8, X64::RAX);
         $asm->jmp('rt_array_extend_next');
         $asm->label('rt_array_extend_keyed');
         // String key: preserve key.
