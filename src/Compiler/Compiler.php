@@ -1217,8 +1217,18 @@ final class Compiler
                 $asm->addImm(X64::RSP, 32);
                 $asm->testRR(X64::RAX, X64::RAX);
                 $asm->je('__aot_ps_try_' . $id . '_' . ($pi + 1));
+                $sameValue = '__aot_ps_same_' . $id . '_' . $pi;
                 $asm->movRFromBp(X64::R10, -8);       // object
-                $asm->movRFromBp(X64::R11, -24);      // value
+                $asm->movRFromMem32(X64::RCX, X64::R10, 16 + $slot * 8);
+                $asm->movRFromBp(X64::R11, -24);     // replacement value
+                $asm->cmpRR(X64::RCX, X64::R11);
+                $asm->je($sameValue);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_release');
+                $asm->addImm(X64::RSP, 32);
+                $asm->label($sameValue);
+                $asm->movRFromBp(X64::R10, -8);
+                $asm->movRFromBp(X64::R11, -24);
                 $asm->movMem32FromR(X64::R10, 16 + $slot * 8, X64::R11);
                 $asm->jmp('__aot_ps_done');
                 $asm->label('__aot_ps_try_' . $id . '_' . ($pi + 1));
