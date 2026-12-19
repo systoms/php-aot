@@ -7547,80 +7547,19 @@ final class Compiler
         }
         $asm->label($defaultDone);
 
-        $ctor = $info['methods']['__construct'] ?? null;
-        if (isset($this->methodSlots['__construct'])) {
-            $variadic = $ctor !== null && !empty($ctor['variadic']);
-            $ctorParams = $ctor['params'] ?? [];
-            if ($this->hasSpreadArgs($node->args)) {
-                if ($ctor === null) {
-                    throw new \RuntimeException('Cannot unpack arguments for a late-static constructor with an unknown signature');
-                }
-                if (!empty($this->paramByRefFlags($ctorParams))) {
-                    throw new \RuntimeException('Argument unpacking for by-reference parameters is not supported');
-                }
-                $arrSlot = $this->buildArgsArray($node->args);
-                $targetSlot = $this->allocTemps(1)[0];
-                $asm->movRFromBp(X64::R10, $objSlot);
-            $asm->movRFromMem32(X64::RAX, X64::R10, 8);
-                $asm->movImm(X64::R10, $this->methodSlots['__construct']);
-                $asm->subImm(X64::RSP, 32);
-                $asm->call('rt_dispatch');
-                $asm->addImm(X64::RSP, 32);
-                $asm->movToBp($targetSlot, X64::RAX);
-                $skipCtor = $this->scope->label('lsb_no_ctor');
-                $asm->leaRip(X64::R11, 'rt_method_missing');
-                $asm->cmpRR(X64::RAX, X64::R11);
-                $asm->je($skipCtor);
-                $meta = count($ctorParams) | ($variadic ? (1 << 20) : 0);
-                $this->emitApplyMeth($targetSlot, $arrSlot, $objSlot, $meta);
-                $asm->label($skipCtor);
-                $this->freeTemps(1);
-                $this->freeTemps(1);
-            } else {
-                $targetParams = $ctor !== null ? count($ctorParams) : count($node->args);
-                $paramNames = $ctor !== null ? $this->paramNames($ctorParams) : null;
-                $frame = $this->emitCallArgs($node->args, [X64::RDX, X64::R8, X64::R9],
-                    $targetParams, $paramNames, $variadic,
-                    $ctor !== null ? $this->paramByRefFlags($ctorParams) : []);
-                $fix = $this->pendingRefFixups;
-                $fixBase = $this->pendingRefTempBase;
-                $asm->movRFromBp(X64::R10, $objSlot);
-            $asm->movRFromMem32(X64::RAX, X64::R10, 8);
-                $asm->movImm(X64::R10, $this->methodSlots['__construct']);
-                $asm->subImm(X64::RSP, 32);
-                $asm->call('rt_dispatch');
-                $asm->addImm(X64::RSP, 32);
-                $skipCtor = $this->scope->label('lsb_no_ctor');
-                $asm->leaRip(X64::R11, 'rt_method_missing');
-                $asm->cmpRR(X64::RAX, X64::R11);
-                $asm->je($skipCtor);
-                $asm->movRR(X64::R11, X64::RAX);
-                $asm->movRFromBp(X64::RCX, $objSlot);
-                $asm->callReg(X64::R11);
-                $asm->label($skipCtor);
-                $asm->addImm(X64::RSP, $frame);
-                if (!empty($fix)) $this->emitByRefFixups($fix, $fixBase);
-            }
-        }
-
-        $asm->movRFromBp(X64::RAX, $objSlot);
-        $this->freeTemps(2);
-    }
-
-    /**
-     * `new static(args)` inside a static method: the runtime class id comes
-     * from the __aot_lsb_class slot set by emitStaticCall (no $this available).
-     */
-            // The constructor signature belongs to the runtime class, not
-        // necessarily the lexical class containing "new static".
+        // Constructor metadata must follow the runtime class of $this.
+        // The lexical class may have no constructor while a child class does,
+        // or may expose a different signature (named/variadic/by-reference).
         $ctorDone = $this->scope->label('lsb_ctor_done');
-        $asm->movRFromBp(X64::R11, $clsSlot);
         foreach ($this->classes as $ctorClassName => $ctorClassInfo) {
             $ctorClassId = $ctorClassInfo['classId'] ?? null;
             if ($ctorClassId === null) continue;
             $ctorNext = $this->scope->label('lsb_ctor_next');
+            $asm->movRFromBp(X64::R10, $thisSlot);
+            $asm->movRFromMem32(X64::R11, X64::R10, 8);
             $asm->cmpImm(X64::R11, $ctorClassId);
             $asm->jne($ctorNext);
+
             $ctor = $ctorClassInfo['methods']['__construct'] ?? null;
             if ($ctor !== null && isset($this->methodSlots['__construct'])) {
                 $ctorParams = $ctor['params'] ?? [];
@@ -7631,7 +7570,8 @@ final class Compiler
                     }
                     $arrSlot = $this->buildArgsArray($node->args);
                     $targetSlot = $this->allocTemps(1)[0];
-                    $asm->movRFromBp(X64::RAX, $clsSlot);
+                    $asm->movRFromBp(X64::R10, $objSlot);
+                    $asm->movRFromMem32(X64::RAX, X64::R10, 8);
                     $asm->movImm(X64::R10, $this->methodSlots['__construct']);
                     $asm->subImm(X64::RSP, 32);
                     $asm->call('rt_dispatch');
@@ -7647,7 +7587,8 @@ final class Compiler
                         $this->paramByRefFlags($ctorParams));
                     $fix = $this->pendingRefFixups;
                     $fixBase = $this->pendingRefTempBase;
-                    $asm->movRFromBp(X64::RAX, $clsSlot);
+                    $asm->movRFromBp(X64::R10, $objSlot);
+                    $asm->movRFromMem32(X64::RAX, X64::R10, 8);
                     $asm->movImm(X64::R10, $this->methodSlots['__construct']);
                     $asm->subImm(X64::RSP, 32);
                     $asm->call('rt_dispatch');
@@ -7659,7 +7600,7 @@ final class Compiler
                     if (!empty($fix)) $this->emitByRefFixups($fix, $fixBase);
                 }
             } elseif (!empty($node->args)) {
-                // An empty unpack is equivalent to passing no arguments.
+                // An unpack may be empty; only a non-empty expansion is an error.
                 if ($this->hasSpreadArgs($node->args)) {
                     $arrSlot = $this->buildArgsArray($node->args);
                     $skipError = $this->scope->label('lsb_no_ctor_empty_args');
@@ -7680,7 +7621,17 @@ final class Compiler
             $asm->jmp($ctorDone);
             $asm->label($ctorNext);
         }
-        $asm->label($ctorDone);private function compileNewStaticLsb(Expr\New_ $node): void
+        $asm->label($ctorDone);
+
+        $asm->movRFromBp(X64::RAX, $objSlot);
+        $this->freeTemps(2);
+    }
+
+    /**
+     * `new static(args)` inside a static method: the runtime class id comes
+     * from the __aot_lsb_class slot set by emitStaticCall (no $this available).
+     */
+private function compileNewStaticLsb(Expr\New_ $node): void
     {
         $asm = $this->asm;
         $cls = $this->currentClass;
