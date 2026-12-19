@@ -7255,8 +7255,8 @@ final class Compiler
             // not the variable's current value. Otherwise later writes through
             // either alias are invisible to the array (and COW copies).
             if (!empty($item->byRef)) {
-                if (!($item->value instanceof Expr\\Variable) || !is_string($item->value->name)) {
-                    throw new \\RuntimeException('By-reference array items currently require a simple variable');
+                if (!($item->value instanceof Expr\Variable) || !is_string($item->value->name)) {
+                    throw new \RuntimeException('By-reference array items currently require a simple variable');
                 }
                 $refName = $item->value->name;
                 $this->scope->setConstString($refName, null);
