@@ -2172,6 +2172,15 @@ SRC, '11011111', 0],,
     'reference_sort_preserves_moved_alias' =>
         ['<?php $a = [2, 1]; $v =& $a[0]; sort($a); $v = 9; echo $a[1] . "|" . $v;', '9|9', 0],
 
+    'reference_array_filter_preserves_alias' =>
+        ['<?php $a = ["keep" => 1, "drop" => 0]; $v =& $a["keep"]; $b = array_filter($a); $v = 9; echo $b["keep"] . "|" . $v;', '9|9', 0],
+    'reference_array_chunk_preserves_alias' =>
+        ['<?php $a = [1, 2]; $v =& $a[1]; $b = array_chunk($a, 1); $v = 9; echo $b[1][0] . "|" . $v;', '9|9', 0],
+    'reference_array_combine_preserves_value_alias' =>
+        ['<?php $v = 2; $values = [&$v]; $a = array_combine(["x"], $values); $v = 9; echo $a["x"] . "|" . $v;', '9|9', 0],
+    'reference_array_unique_preserves_kept_alias' =>
+        ['<?php $a = [1, 2]; $v =& $a[1]; $b = array_unique($a); $v = 9; echo $b[1] . "|" . $v;', '9|9', 0],
+
 
 
 
