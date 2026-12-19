@@ -3851,14 +3851,14 @@ final class Compiler
             }
         }
         // Preserve the current key: unset() compacts the entry array.
-        if ($byRef || ($node->keyVar !== null && $node->keyVar instanceof Expr\\Variable && is_string($node->keyVar->name))) {
+        if ($byRef || ($node->keyVar !== null && $node->keyVar instanceof Expr\Variable && is_string($node->keyVar->name))) {
             $asm->movRFromBp(X64::RCX, $ptrSlot);
             $asm->movRFromBp(X64::RDX, $idxSlot);
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_array_key_at');
             $asm->addImm(X64::RSP, 32);
             if ($byRef) $asm->movToBp($keySlot, X64::RAX);
-            if ($node->keyVar !== null && $node->keyVar instanceof Expr\\Variable && is_string($node->keyVar->name)) {
+            if ($node->keyVar !== null && $node->keyVar instanceof Expr\Variable && is_string($node->keyVar->name)) {
                 $this->emitStoreRaxToVar($node->keyVar->name);
                 $s->setConstString($node->keyVar->name, null);
             }
