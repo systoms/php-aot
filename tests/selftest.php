@@ -2100,6 +2100,12 @@ SRC, '11011111', 0],,
     'reference_bind_array_element_keeps_old_array_copy_separate' =>
         ['<?php $v = 3; $a = [1]; $b = $a; $a[0] =& $v; $v = 8; echo $a[0] . "|" . $b[0];', '8|1', 0],
 
+
+    'reference_bind_array_element_replaces_old_box_without_mutating_alias' =>
+        ['<?php $old = 5; $new = 8; $a = [&$old]; $a[0] =& $new; $new = 9; echo $a[0] . "|" . $old;', '9|5', 0],
+    'reference_bind_nested_array_element_updates_only_detached_path' =>
+        ['<?php $v = 6; $a = ["n" => [1, 2]]; $b = $a; $a["n"][0] =& $v; $v = 12; echo $a["n"][0] . "|" . $b["n"][0] . "|" . $a["n"][1];', '12|1|2', 0],
+
 ];
 
 // Optional --target=linux runs the suite against the ELF64 backend (inside
