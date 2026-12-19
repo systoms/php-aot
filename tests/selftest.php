@@ -1979,7 +1979,14 @@ echo enum_exists('\Foo\Bar\E') ? '1' : '0';
 echo function_exists('\Foo\Bar\myfn') ? '1' : '0';
 echo function_exists('\strlen') ? '1' : '0';
 }
-SRC, '11011111', 0],
+SRC, '11011111', 0],,
+
+    'function_by_ref_argument_from_unpack_preserves_reference' =>
+        ['<?php function unpackByRefTarget(&$value) { $value = "changed"; } $value = "before"; $args = [&$value]; unpackByRefTarget(...$args); echo $value;', 'changed', 0],
+    'function_by_ref_argument_from_unpack_wraps_value' =>
+        ['<?php function unpackByRefValueTarget(&$value) { $value = "changed"; } $args = ["before"]; unpackByRefValueTarget(...$args); echo $args[0];', 'before', 0],
+    'constructor_by_ref_argument_from_unpack_preserves_reference' =>
+        ['<?php class UnpackByRefCtor { public $value; public function __construct(&$value) { $value = "changed"; $this->value = $value; } } $value = "before"; $args = [&$value]; $obj = new UnpackByRefCtor(...$args); echo $value . "|" . $obj->value;', 'changed|changed', 0],
 ];
 
 // Optional --target=linux runs the suite against the ELF64 backend (inside
@@ -2076,14 +2083,7 @@ $errorTests = [
     'err_named_method_class_param_type' => ['<?php class NamedMethodExpected {} class NamedMethodWrong {} class NamedMethodTarget { function needs($plain, NamedMethodExpected $item) {} } (new NamedMethodTarget())->needs(item: new NamedMethodWrong(), plain: 1);', 'Argument 2 passed to NamedMethodTarget::needs must be an instance of NamedMethodExpected, NamedMethodWrong given'],
     'err_method_class_param_type' => ['<?php class ExpectedArg {} class WrongArg {} class MethodTarget { function needs(ExpectedArg $item) {} } (new MethodTarget())->needs(new WrongArg());', 'Argument 1 passed to MethodTarget::needs must be an instance of ExpectedArg, WrongArg given'],
     'err_static_method_class_param_type' => ['<?php class ExpectedStaticArg {} class WrongStaticArg {} class StaticTarget { static function needs(ExpectedStaticArg $item) {} } StaticTarget::needs(new WrongStaticArg());', 'Argument 1 passed to StaticTarget::needs must be an instance of ExpectedStaticArg, WrongStaticArg given'],
-    'err_named_static_method_class_param_type' => ['<?php class NamedStaticExpected {} class NamedStaticWrong {} class NamedStaticTarget { static function needs($plain, NamedStaticExpected $item) {} } NamedStaticTarget::needs(item: new NamedStaticWrong(), plain: 1);', 'Argument 2 passed to NamedStaticTarget::needs must be an instance of NamedStaticExpected, NamedStaticWrong given'],,
-
-    'function_by_ref_argument_from_unpack_preserves_reference' =>
-        ['<?php function unpackByRefTarget(&$value) { $value = "changed"; } $value = "before"; $args = [&$value]; unpackByRefTarget(...$args); echo $value;', 'changed', 0],
-    'function_by_ref_argument_from_unpack_wraps_value' =>
-        ['<?php function unpackByRefValueTarget(&$value) { $value = "changed"; } $args = ["before"]; unpackByRefValueTarget(...$args); echo $args[0];', 'before', 0],
-    'constructor_by_ref_argument_from_unpack_preserves_reference' =>
-        ['<?php class UnpackByRefCtor { public $value; public function __construct(&$value) { $value = "changed"; $this->value = $value; } } $value = "before"; $args = [&$value]; $obj = new UnpackByRefCtor(...$args); echo $value . "|" . $obj->value;', 'changed|changed', 0],
+    'err_named_static_method_class_param_type' => ['<?php class NamedStaticExpected {} class NamedStaticWrong {} class NamedStaticTarget { static function needs($plain, NamedStaticExpected $item) {} } NamedStaticTarget::needs(item: new NamedStaticWrong(), plain: 1);', 'Argument 2 passed to NamedStaticTarget::needs must be an instance of NamedStaticExpected, NamedStaticWrong given']
 ];
 foreach ($errorTests as $name => [$src, $needle]) {
     try {
