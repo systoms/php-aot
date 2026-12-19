@@ -1951,6 +1951,7 @@ $errorTests = [
     'err_named_method_class_param_type' => ['<?php class NamedMethodExpected {} class NamedMethodWrong {} class NamedMethodTarget { function needs($plain, NamedMethodExpected $item) {} } (new NamedMethodTarget())->needs(item: new NamedMethodWrong(), plain: 1);', 'Argument 2 passed to NamedMethodTarget::needs must be an instance of NamedMethodExpected, NamedMethodWrong given'],
     'err_method_class_param_type' => ['<?php class ExpectedArg {} class WrongArg {} class MethodTarget { function needs(ExpectedArg $item) {} } (new MethodTarget())->needs(new WrongArg());', 'Argument 1 passed to MethodTarget::needs must be an instance of ExpectedArg, WrongArg given'],
     'err_static_method_class_param_type' => ['<?php class ExpectedStaticArg {} class WrongStaticArg {} class StaticTarget { static function needs(ExpectedStaticArg $item) {} } StaticTarget::needs(new WrongStaticArg());', 'Argument 1 passed to StaticTarget::needs must be an instance of ExpectedStaticArg, WrongStaticArg given'],
+    'err_named_static_method_class_param_type' => ['<?php class NamedStaticExpected {} class NamedStaticWrong {} class NamedStaticTarget { static function needs($plain, NamedStaticExpected $item) {} } NamedStaticTarget::needs(item: new NamedStaticWrong(), plain: 1);', 'Argument 2 passed to NamedStaticTarget::needs must be an instance of NamedStaticExpected, NamedStaticWrong given'],
 ];
 foreach ($errorTests as $name => [$src, $needle]) {
     try {
