@@ -243,6 +243,14 @@ SRC, 'H|blocked', 0],
     'foreach_by_reference_unset_next_element_skips_deleted_element' => ['<?php $items = [1, 2, 3]; $seen = []; foreach ($items as &$value) { $seen[] = $value; if ($value === 1) unset($items[1]); } unset($value); echo implode(",", $seen) . "|" . implode(",", $items);', '1,3|1,3', 0],
     'foreach_by_reference_last_value_remains_bound_after_loop' => ['<?php $items = [1, 2]; foreach ($items as &$value) {} $value = 9; echo implode(",", $items);', '1,9', 0],
         'foreach_by_reference_aliases_preserve_array_cow_separation' => ['<?php $items = [1, 2, 3]; $copy = $items; $refs = []; foreach ($items as &$value) { $refs[] =& $value; } $refs[1] = 8; echo implode(",", $items) . "|" . implode(",", $copy) . "|" . implode(",", $refs);', '1,8,3|1,2,3|1,8,3', 0],
+    'foreach_reference_bucket_copy_alias_updates_from_original' => [
+        '<?php $items = [1, 2]; foreach ($items as &$value) {} $copy = $items; $items[0] = 6; echo implode(",", $items) . "|" . implode(",", $copy);',
+        '6,2|6,2', 0
+    ],
+    'foreach_reference_bucket_nested_array_payload_is_shared_correctly' => [
+        '<?php $items = [[1], [2]]; $refs = []; foreach ($items as &$value) { $refs[] =& $value; } $copy = $items; $refs[0][] = 9; echo implode(",", $items[0]) . "|" . implode(",", $copy[0]);',
+        '1,9|1,9', 0
+    ],
     'foreach_reference_bucket_survives_array_copy' => [
         '<?php $items = [1, 2]; $refs = []; foreach ($items as &$value) { $refs[] =& $value; } $copy = $items; $copy[0] = 7; echo implode(",", $items) . "|" . implode(",", $copy) . "|" . implode(",", $refs);',
         '7,2|7,2|7,2', 0
