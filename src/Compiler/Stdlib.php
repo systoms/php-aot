@@ -2231,17 +2231,18 @@ function array_replace_recursive($array, ...$replacements) {
 function array_diff_assoc($array, ...$arrays) {
     $out = [];
     if (!is_array($array)) return $out;
-    foreach ($array as $k => $v) {
+    $keys = array_keys($array);
+    $n = count($keys);
+    for ($i = 0; $i < $n; $i = $i + 1) {
+        $k = $keys[$i];
+        $v = $array[$k];
         $found = false;
         $sv = _aot_str_of($v);
         foreach ($arrays as $other) {
             if (!is_array($other)) continue;
-            if (array_key_exists($k, $other) && _aot_str_of($other[$k]) === $sv) {
-                $found = true;
-                break;
-            }
+            if (array_key_exists($k, $other) && _aot_str_of($other[$k]) === $sv) { $found = true; break; }
         }
-        if (!$found) $out[$k] = $v;
+        if (!$found) $out[$k] = __aot_array_raw_at($array, $i);
     }
     return $out;
 }
@@ -2249,17 +2250,17 @@ function array_diff_assoc($array, ...$arrays) {
 function array_intersect_assoc($array, ...$arrays) {
     $out = [];
     if (!is_array($array)) return $out;
-    foreach ($array as $k => $v) {
+    $keys = array_keys($array);
+    $n = count($keys);
+    for ($i = 0; $i < $n; $i = $i + 1) {
+        $k = $keys[$i];
+        $v = $array[$k];
         $ok = true;
         $sv = _aot_str_of($v);
         foreach ($arrays as $other) {
-            if (!is_array($other) || !array_key_exists($k, $other)
-                || _aot_str_of($other[$k]) !== $sv) {
-                $ok = false;
-                break;
-            }
+            if (!is_array($other) || !array_key_exists($k, $other) || _aot_str_of($other[$k]) !== $sv) { $ok = false; break; }
         }
-        if ($ok) $out[$k] = $v;
+        if ($ok) $out[$k] = __aot_array_raw_at($array, $i);
     }
     return $out;
 }
@@ -2267,14 +2268,17 @@ function array_intersect_assoc($array, ...$arrays) {
 function array_change_key_case($array, $case = 0) {
     $out = [];
     if (!is_array($array)) return $out;
-    foreach ($array as $k => $v) {
+    $keys = array_keys($array);
+    $n = count($keys);
+    for ($i = 0; $i < $n; $i = $i + 1) {
+        $k = $keys[$i];
         if (is_string($k)) {
             if ($case === 1) $nk = strtoupper($k);
             else $nk = strtolower($k);
-            $out[$nk] = $v;
         } else {
-            $out[$k] = $v;
+            $nk = $k;
         }
+        $out[$nk] = __aot_array_raw_at($array, $i);
     }
     return $out;
 }
