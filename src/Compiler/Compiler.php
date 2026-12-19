@@ -7804,9 +7804,20 @@ final class Compiler
                     $this->freeTemps(1);
                     $this->freeTemps(1);
                 } else {
-                    $frame = $this->emitCallArgs($node->args, [X64::RDX, X64::R8, X64::R9],
-                        count($ctorParams), $this->paramNames($ctorParams), $variadic,
-                        $this->paramByRefFlags($ctorParams));
+                    try {
+                        $frame = $this->emitCallArgs($node->args, [X64::RDX, X64::R8, X64::R9],
+                            count($ctorParams), $this->paramNames($ctorParams), $variadic,
+                            $this->paramByRefFlags($ctorParams));
+                    } catch (\\RuntimeException $e) {
+                        // The runtime class may be a different subclass with a
+                        // different constructor signature. Argument binding
+                        // errors belong to this class-id branch at runtime,
+                        // not to compilation of unrelated subclass branches.
+                        $this->emitThrowBuiltinError($e->getMessage());
+                        $asm->jmp($ctorDone);
+                        $asm->label($ctorNext);
+                        continue;
+                    }
                     $fix = $this->pendingRefFixups;
                     $fixBase = $this->pendingRefTempBase;
                     $asm->movRFromBp(X64::R10, $objSlot);
@@ -7958,9 +7969,18 @@ final class Compiler
                     $this->freeTemps(1);
                     $this->freeTemps(1);
                 } else {
-                    $frame = $this->emitCallArgs($node->args, [X64::RDX, X64::R8, X64::R9],
-                        count($ctorParams), $this->paramNames($ctorParams), $variadic,
-                        $this->paramByRefFlags($ctorParams));
+                    try {
+                        $frame = $this->emitCallArgs($node->args, [X64::RDX, X64::R8, X64::R9],
+                            count($ctorParams), $this->paramNames($ctorParams), $variadic,
+                            $this->paramByRefFlags($ctorParams));
+                    } catch (\\RuntimeException $e) {
+                        // See the instance-method path above: validate named
+                        // arguments against the actual late-bound constructor.
+                        $this->emitThrowBuiltinError($e->getMessage());
+                        $asm->jmp($ctorDone);
+                        $asm->label($ctorNext);
+                        continue;
+                    }
                     $fix = $this->pendingRefFixups;
                     $fixBase = $this->pendingRefTempBase;
                     $asm->movRFromBp(X64::RAX, $clsSlot);
