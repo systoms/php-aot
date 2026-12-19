@@ -9123,6 +9123,7 @@ final class Compiler
         // setter; do not overwrite the previous bucket's reference box.
         if ($node->var instanceof Expr\ArrayDimFetch
             && $node->expr instanceof Expr\Variable && is_string($node->expr->name)) {
+            $tempBase = $this->tempTop;
             $source = $node->expr->name;
             $this->scope->setConstString($source, null);
             $this->emitBoxVar($source);
@@ -9143,7 +9144,7 @@ final class Compiler
             $asm->movToBp($baseSlot, X64::RAX);
             $this->emitLValueRawStore($node->var->var, $baseSlot);
             $asm->movRFromBp(X64::RAX, $boxSlot);
-            $this->freeTemps(3);
+            $this->tempTop = $tempBase;
             return;
         }
         if (!($node->var instanceof Expr\Variable) || !is_string($node->var->name)
