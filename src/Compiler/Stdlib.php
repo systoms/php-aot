@@ -2006,20 +2006,21 @@ function array_chunk($array, $length, $preserve_keys = false) {
 function array_diff($array, ...$arrays) {
     $out = [];
     if (!is_array($array)) return $out;
-    foreach ($array as $k => $v) {
+    $keys = array_keys($array);
+    $n = count($keys);
+    for ($i = 0; $i < $n; $i = $i + 1) {
+        $k = $keys[$i];
+        $v = $array[$k];
         $found = false;
         foreach ($arrays as $other) {
             if (!is_array($other)) continue;
             foreach ($other as $ov) {
                 if (is_array($v) || is_array($ov)) continue;
-                if (_aot_str_of($v) === _aot_str_of($ov)) {
-                    $found = true;
-                    break;
-                }
+                if (_aot_str_of($v) === _aot_str_of($ov)) { $found = true; break; }
             }
             if ($found) break;
         }
-        if (!$found) $out[$k] = $v;
+        if (!$found) $out[$k] = __aot_array_raw_at($array, $i);
     }
     return $out;
 }
@@ -2027,28 +2028,23 @@ function array_diff($array, ...$arrays) {
 function array_intersect($array, ...$arrays) {
     $out = [];
     if (!is_array($array)) return $out;
-    foreach ($array as $k => $v) {
+    $keys = array_keys($array);
+    $n = count($keys);
+    for ($i = 0; $i < $n; $i = $i + 1) {
+        $k = $keys[$i];
+        $v = $array[$k];
         if (is_array($v)) continue;
         $foundAll = true;
         $sv = _aot_str_of($v);
         foreach ($arrays as $other) {
-            if (!is_array($other)) {
-                $foundAll = false;
-                break;
-            }
+            if (!is_array($other)) { $foundAll = false; break; }
             $found = false;
             foreach ($other as $ov) {
-                if (!is_array($ov) && _aot_str_of($ov) === $sv) {
-                    $found = true;
-                    break;
-                }
+                if (!is_array($ov) && _aot_str_of($ov) === $sv) { $found = true; break; }
             }
-            if (!$found) {
-                $foundAll = false;
-                break;
-            }
+            if (!$found) { $foundAll = false; break; }
         }
-        if ($foundAll) $out[$k] = $v;
+        if ($foundAll) $out[$k] = __aot_array_raw_at($array, $i);
     }
     return $out;
 }
@@ -2056,16 +2052,16 @@ function array_intersect($array, ...$arrays) {
 function array_diff_key($array, ...$arrays) {
     $out = [];
     if (!is_array($array)) return $out;
-    foreach ($array as $k => $v) {
+    $keys = array_keys($array);
+    $n = count($keys);
+    for ($i = 0; $i < $n; $i = $i + 1) {
+        $k = $keys[$i];
         $found = false;
         foreach ($arrays as $other) {
             if (!is_array($other)) continue;
-            if (array_key_exists($k, $other)) {
-                $found = true;
-                break;
-            }
+            if (array_key_exists($k, $other)) { $found = true; break; }
         }
-        if (!$found) $out[$k] = $v;
+        if (!$found) $out[$k] = __aot_array_raw_at($array, $i);
     }
     return $out;
 }
@@ -2073,15 +2069,15 @@ function array_diff_key($array, ...$arrays) {
 function array_intersect_key($array, ...$arrays) {
     $out = [];
     if (!is_array($array)) return $out;
-    foreach ($array as $k => $v) {
+    $keys = array_keys($array);
+    $n = count($keys);
+    for ($i = 0; $i < $n; $i = $i + 1) {
+        $k = $keys[$i];
         $foundAll = true;
         foreach ($arrays as $other) {
-            if (!is_array($other) || !array_key_exists($k, $other)) {
-                $foundAll = false;
-                break;
-            }
+            if (!is_array($other) || !array_key_exists($k, $other)) { $foundAll = false; break; }
         }
-        if ($foundAll) $out[$k] = $v;
+        if ($foundAll) $out[$k] = __aot_array_raw_at($array, $i);
     }
     return $out;
 }
