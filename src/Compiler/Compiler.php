@@ -1591,6 +1591,7 @@ final class Compiler
         $staticPropTypes = [];
         $methods = [];
         $consts = [];
+        $traitPropertyDefs = [];
 
         // Flatten trait members first so this class's own declarations win.
         $members = [];
@@ -1605,9 +1606,28 @@ final class Compiler
         }
         foreach ($members as $member) {
             if ($member instanceof Stmt\Property) {
+                $traitOrigin = $member->getAttribute('aot_trait');
                 $ptype = $this->typeToClass($member->type, $name);
                 foreach ($member->props as $item) {
                     $pname = $item->name->toString();
+                    if ($traitOrigin !== null) {
+                        $definition = serialize([
+                            $member->type,
+                            $item->default,
+                            $member->flags,
+                        ]);
+                        if (isset($traitPropertyDefs[$pname])
+                            && $traitPropertyDefs[$pname]['definition'] !== $definition) {
+                            throw new \RuntimeException(
+                                "Trait property conflict for " . $name . "::$" . $pname
+                                . " between " . $traitPropertyDefs[$pname]['trait'] . " and " . $traitOrigin
+                            );
+                        }
+                        $traitPropertyDefs[$pname] = [
+                            'definition' => $definition,
+                            'trait' => $traitOrigin,
+                        ];
+                    }
                     if ($member->isStatic()) {
                         // Static properties live in a per-declaring-class global
                         // slot, shared by subclasses unless redeclared.
@@ -1824,7 +1844,14 @@ final class Compiler
         foreach ($raw['parents'] as $p) {
             $sub = $this->resolveInterface($p, $seen);
             foreach ($sub['methods'] as $m => $_) $methods[$m] = true;
-            foreach ($sub['consts'] ?? [] as $c => $v) $consts[$c] = $v;
+            foreach ($sub['consts'] ?? [] as $c => $v) {
+                if (array_key_exists($c, $consts) && serialize($consts[$c]) !== serialize($v)) {
+                    throw new \RuntimeException(
+                        "Interface constant conflict for {$name}::{$c} inherited from {$p}"
+                    );
+                }
+                $consts[$c] = $v;
+            }
             foreach ($sub['parents'] as $pp) $parents[] = $pp;
         }
         foreach ($raw['consts'] ?? [] as $c => $v) $consts[$c] = $v;
