@@ -6003,13 +6003,22 @@ final class Compiler
         $pos = 0;
         foreach ($args as $a) {
             if (!$a instanceof Node\Arg) continue;
-            if ($a->name !== null && $paramNames !== null) {
+            if ($a->name !== null) {
+                if ($paramNames === null) {
+                    throw new \\RuntimeException(
+                        "Cannot resolve named argument $" . $a->name->toString() . " for this callable"
+                    );
+                }
                 $idx = array_search($a->name->toString(), $paramNames, true);
                 if ($idx === false) {
-                    // Unknown named parameter: fall back to next positional
-                    // slot rather than dropping the argument.
-                    while (isset($slots[$pos])) $pos++;
-                    $idx = $pos;
+                    throw new \\RuntimeException(
+                        "Unknown named parameter $" . $a->name->toString()
+                    );
+                }
+                if (isset($slots[$idx])) {
+                    throw new \\RuntimeException(
+                        "Named parameter $" . $a->name->toString() . " overwrites a previous argument"
+                    );
                 }
                 $slots[$idx] = $a;
                 $pos = max($pos, $idx + 1);
