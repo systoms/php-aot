@@ -2061,8 +2061,10 @@ final class Compiler
         foreach ($params as $param) {
             $scope->declare($param->var->name);
             // Simple class type hints help static property dispatch.
-            if ($param->type instanceof Node\Name) {
-                $scope->setType($param->var->name, $param->type->toString());
+            $paramType = $param->type;
+            if ($paramType instanceof Node\NullableType) $paramType = $paramType->type;
+            if ($paramType instanceof Node\Name) {
+                $scope->setType($param->var->name, $paramType->toString());
             }
         }
         if ($thisSlot !== null) {
