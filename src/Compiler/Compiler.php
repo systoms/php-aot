@@ -179,33 +179,33 @@ final class Compiler
             $node = array_pop($stack);
             if (!($node instanceof Node)) continue;
 
-            if ($node instanceof Stmt\\Function_ || $node instanceof Stmt\\ClassMethod
-                || $node instanceof Expr\\Closure || $node instanceof Expr\\ArrowFunction) {
+            if ($node instanceof Stmt\Function_ || $node instanceof Stmt\ClassMethod
+                || $node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction) {
                 $type = $node->returnType;
                 if ($type instanceof Node\Identifier || $type instanceof Node\Name) {
                     $kind = strtolower($type->toString());
-                    $label = $node instanceof Stmt\\ClassMethod
+                    $label = $node instanceof Stmt\ClassMethod
                         ? 'method ' . $node->name->toString()
-                        : ($node instanceof Stmt\\Function_
+                        : ($node instanceof Stmt\Function_
                             ? 'function ' . $node->name->toString() : 'closure');
                     if ($kind === 'never') {
                         throw new \RuntimeException(
                             "Return type never on {$label} is not supported until all exit paths are verified"
                         );
                     }
-                    if ($kind === 'void' && !($node instanceof Expr\\ArrowFunction)) {
+                    if ($kind === 'void' && !($node instanceof Expr\ArrowFunction)) {
                         $body = $node->stmts ?? [];
                         $todo = $body;
                         while (!empty($todo)) {
                             $stmt = array_pop($todo);
                             if (!($stmt instanceof Node)) continue;
-                            if ($stmt instanceof Stmt\\Function_ || $stmt instanceof Stmt\\ClassMethod
-                                || $stmt instanceof Expr\\Closure || $stmt instanceof Expr\\ArrowFunction
-                                || $stmt instanceof Stmt\\Class_ || $stmt instanceof Stmt\\Trait_
-                                || $stmt instanceof Stmt\\Interface_ || $stmt instanceof Stmt\\Enum_) {
+                            if ($stmt instanceof Stmt\Function_ || $stmt instanceof Stmt\ClassMethod
+                                || $stmt instanceof Expr\Closure || $stmt instanceof Expr\ArrowFunction
+                                || $stmt instanceof Stmt\Class_ || $stmt instanceof Stmt\Trait_
+                                || $stmt instanceof Stmt\Interface_ || $stmt instanceof Stmt\Enum_) {
                                 continue;
                             }
-                            if ($stmt instanceof Stmt\\Return_ && $stmt->expr !== null) {
+                            if ($stmt instanceof Stmt\Return_ && $stmt->expr !== null) {
                                 throw new \RuntimeException(
                                     "A void {$label} must not return a value"
                                 );
