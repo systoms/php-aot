@@ -2700,9 +2700,13 @@ final class Runtime
         // box: replace the bucket pointer even if its old value is a box.
         $asm->label('rt_array_bind_ref');
         $asm->movImm(X64::R9, 1);
-        $asm->jmp('rt_array_set');
+        $asm->jmp('rt_array_set_impl');
 
         $asm->label('rt_array_set');
+        // R9 is volatile and ordinary callers only pass RCX/RDX/R8.
+        // Never let stale caller state accidentally enable bind-ref mode.
+        $asm->movImm(X64::R9, 0);
+        $asm->label('rt_array_set_impl');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
         $asm->subImm(X64::RSP, 96);
