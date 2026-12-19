@@ -3860,6 +3860,12 @@ final class Compiler
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_array_key_at');
             $asm->addImm(X64::RSP, 32);
+            // The iterator must own its saved key: unset() may release the
+            // array's copy before the cursor needs to compare it again.
+            $asm->movRR(X64::RCX, X64::RAX);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_share');
+            $asm->addImm(X64::RSP, 32);
             $asm->movToBp($nextKeySlot, X64::RAX);
         }
         // Preserve the current key: unset() compacts the entry array.
@@ -3869,7 +3875,13 @@ final class Compiler
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_array_key_at');
             $asm->addImm(X64::RSP, 32);
-            if ($byRef) $asm->movToBp($keySlot, X64::RAX);
+            if ($byRef) {
+                $asm->movRR(X64::RCX, X64::RAX);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_share');
+                $asm->addImm(X64::RSP, 32);
+                $asm->movToBp($keySlot, X64::RAX);
+            }
             if ($node->keyVar !== null && $node->keyVar instanceof Expr\Variable && is_string($node->keyVar->name)) {
                 $this->emitStoreRaxToVar($node->keyVar->name);
                 $s->setConstString($node->keyVar->name, null);
@@ -3942,6 +3954,16 @@ final class Compiler
             $asm->jmp($end);
         }
         $asm->label($end);
+        if ($byRef) {
+            $asm->movRFromBp(X64::RCX, $keySlot);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_release');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movRFromBp(X64::RCX, $nextKeySlot);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_release');
+            $asm->addImm(X64::RSP, 32);
+        }
         if ($forShare) {
             $asm->movRFromBp(X64::RCX, $ptrSlot);
             $asm->subImm(X64::RSP, 32);
