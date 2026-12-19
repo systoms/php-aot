@@ -1987,6 +1987,11 @@ SRC, '11011111', 0],,
         ['<?php function unpackByRefValueTarget(&$value) { $value = "changed"; } $args = ["before"]; unpackByRefValueTarget(...$args); echo $args[0];', 'before', 0],
     'constructor_by_ref_argument_from_unpack_preserves_reference' =>
         ['<?php class UnpackByRefCtor { public $value; public function __construct(&$value) { $value = "changed"; $this->value = $value; } } $value = "before"; $args = [&$value]; $obj = new UnpackByRefCtor(...$args); echo $value . "|" . $obj->value;', 'changed|changed', 0],
+
+    'instance_method_by_ref_argument_from_unpack_preserves_reference' =>
+        ['<?php class UnpackByRefMethod { public function run(&$value) { $value = "changed"; } } $value = "before"; $args = [&$value]; (new UnpackByRefMethod())->run(...$args); echo $value;', 'changed', 0],
+    'static_method_by_ref_argument_from_unpack_preserves_reference' =>
+        ['<?php class UnpackByRefStatic { public static function run(&$value) { $value = "changed"; } } $value = "before"; $args = [&$value]; UnpackByRefStatic::run(...$args); echo $value;', 'changed', 0],
 ];
 
 // Optional --target=linux runs the suite against the ELF64 backend (inside
