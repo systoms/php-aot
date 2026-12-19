@@ -234,6 +234,63 @@ final class Compiler
         }
     }
 
+    /**
+     * Return only standard-library functions reachable from source-level calls.
+     * User AST is scanned conservatively (including all declared bodies), then
+     * each reachable library body is scanned for its own dependencies. This
+     * avoids emitting hundreds of unused helpers for small applications.
+     *
+     * @param array<string,Stmt\\Function_> $stdlib
+     * @return array<string,bool>
+     */
+    private function reachableStdlibFunctions(array $ast, array $stdlib): array
+    {
+        $known = array_fill_keys(array_keys($stdlib), true);
+        $reachable = [];
+        $queue = [];
+        $scan = function (array $roots) use (&$queue, $known): void {
+            $todo = $roots;
+            while ($todo) {
+                $node = array_pop($todo);
+                if (!($node instanceof Node)) continue;
+                if ($node instanceof Expr\\FuncCall) {
+                    if ($node->name instanceof Node\\Name) {
+                        $name = strtolower(ltrim($node->name->toString(), '\\\\'));
+                        if (isset($known[$name])) $queue[$name] = true;
+                        $resolved = $node->name->getAttribute('namespacedName');
+                        if ($resolved instanceof Node\\Name) {
+                            $name = strtolower(ltrim($resolved->toString(), '\\\\'));
+                            if (isset($known[$name])) $queue[$name] = true;
+                        }
+                    }
+                }
+                // Callback names passed as strings (array_map('trim', ...),
+                // call_user_func('strlen', ...), and similar APIs).
+                if ($node instanceof Scalar\\String_) {
+                    $name = strtolower(ltrim($node->value, '\\\\'));
+                    if (isset($known[$name])) $queue[$name] = true;
+                }
+                foreach ($node->getSubNodeNames() as $subName) {
+                    $child = $node->$subName;
+                    if (is_array($child)) {
+                        foreach ($child as $item) if ($item instanceof Node) $todo[] = $item;
+                    } elseif ($child instanceof Node) {
+                        $todo[] = $child;
+                    }
+                }
+            }
+        };
+        $scan($ast);
+        while ($queue) {
+            $name = array_key_first($queue);
+            unset($queue[$name]);
+            if (isset($reachable[$name])) continue;
+            $reachable[$name] = true;
+            $scan([$stdlib[$name]]);
+        }
+        return $reachable;
+    }
+
     public function compileProgram(array $ast): void
     {
         if ($this->baseDir === null) $this->setBaseDir((string) getcwd());
@@ -270,9 +327,10 @@ final class Compiler
         // Keep the parsed function table in a local: iterating a call result
         // directly uses a temporary whose lifetime differs in native code.
         $sf = Stdlib::functions();
-        // Keep all standard-library functions enabled until reachability analysis
-        // can be validated against the native bootstrap compiler.
-        $stdlibReachable = array_fill_keys(array_keys($sf), true);
+        // Emit only standard-library functions reachable from user code and
+        // their transitive library dependencies. This reduces generated code
+        // size and avoids compiling unrelated library bodies.
+        $stdlibReachable = $this->reachableStdlibFunctions($ast, $sf);
         foreach ($sf as $lower => $fn) {
             if (isset($this->functions[$lower])) continue;
             $this->functions[$lower] = 'uf_' . $fn->name->toString();
