@@ -1895,6 +1895,10 @@ $errorTests = [
     'err_interface_new' => ['<?php interface I { function f(); } new I();', 'Cannot instantiate interface I'],
     'err_abstract_method' => ['<?php interface I { function f(); } class C implements I { function g(){} }', 'must implement method f'],
     'err_enum_new' => ['<?php enum E { case A; } new E();', 'Cannot instantiate enum E'],
+    'err_extend_final_class' => ['<?php final class A {} class B extends A {}', 'may not extend final class A'],
+    'err_override_final_method' => ['<?php class A { final function f(){} } class B extends A { function f(){} }', 'is final and cannot be overridden'],
+    'err_trait_property_conflict' => ['<?php trait A { public int $x = 1; } trait B { public string $x = "x"; } class C { use A, B; }', 'Trait property conflict'],
+    'err_interface_constant_conflict' => ['<?php interface A { const X = 1; } interface B { const X = 2; } interface C extends A, B {}', 'Interface constant conflict'],
 ];
 foreach ($errorTests as $name => [$src, $needle]) {
     try {
