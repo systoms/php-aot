@@ -1930,10 +1930,10 @@ function array_shift(&$array) {
     for ($i = 1; $i < $n; $i = $i + 1) {
         $k = $keys[$i];
         if (is_int($k)) {
-            $array[$next] = $vals[$i];
+            $array[$next] = __aot_array_raw_at($vals, $i);
             $next = $next + 1;
         } else {
-            $array[$k] = $vals[$i];
+            $array[$k] = __aot_array_raw_at($vals, $i);
         }
     }
     return $first;
@@ -1953,10 +1953,10 @@ function array_unshift(&$array, ...$values) {
     for ($i = 0; $i < $n; $i = $i + 1) {
         $k = $keys[$i];
         if (is_int($k)) {
-            $array[$next] = $vals[$i];
+            $array[$next] = __aot_array_raw_at($vals, $i);
             $next = $next + 1;
         } else {
-            $array[$k] = $vals[$i];
+            $array[$k] = __aot_array_raw_at($vals, $i);
         }
     }
     return count($array);
@@ -2595,7 +2595,7 @@ function array_splice(&$array, $offset, $length = null, $replacement = []) {
         } else {
             $newKeys[] = $keys[$i];
         }
-        $newVals[] = $vals[$i];
+        $newVals[] = __aot_array_raw_at($vals, $i);
     }
     foreach ($rep as $rv) {
         $newKeys[] = $nextInt;
@@ -2609,21 +2609,21 @@ function array_splice(&$array, $offset, $length = null, $replacement = []) {
         } else {
             $newKeys[] = $keys[$i];
         }
-        $newVals[] = $vals[$i];
+        $newVals[] = __aot_array_raw_at($vals, $i);
     }
     $rnext = 0;
     for ($i = $offset; $i < $end; $i = $i + 1) {
         if (is_int($keys[$i])) {
-            $removed[$rnext] = $vals[$i];
+            $removed[$rnext] = __aot_array_raw_at($vals, $i);
             $rnext = $rnext + 1;
         } else {
-            $removed[$keys[$i]] = $vals[$i];
+            $removed[$keys[$i]] = __aot_array_raw_at($vals, $i);
         }
     }
     foreach ($keys as $k) unset($array[$k]);
     $cnt = count($newKeys);
     for ($i = 0; $i < $cnt; $i = $i + 1) {
-        $array[$newKeys[$i]] = $newVals[$i];
+        $array[$newKeys[$i]] = __aot_array_raw_at($newVals, $i);
     }
     return $removed;
 }
