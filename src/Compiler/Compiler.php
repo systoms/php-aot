@@ -7622,6 +7622,28 @@ final class Compiler
         $this->freeTemps(2);
     }
 
+    /**
+     * Catch statically provable class-property type violations. Unknown and
+     * nullable values remain runtime concerns; this rejects only assignments
+     * whose known RHS class cannot satisfy the declared property class.
+     */
+    private function validateKnownPropertyClassAssignment(string $className, string $propertyName, ?Node $valueExpr): void
+    {
+        if ($valueExpr === null || !isset($this->classes[$className])) return;
+        $expected = $this->classes[$className]['propTypes'][$propertyName] ?? null;
+        if (!is_string($expected) || $expected === '') return;
+        $actual = $this->inferClass($valueExpr);
+        if ($actual === null || $actual === $expected) return;
+        if (isset($this->classes[$actual])
+            && in_array($expected, $this->classes[$actual]['ancestors'] ?? [], true)) return;
+        if (isset($this->classes[$actual])
+            && in_array($expected, $this->classes[$actual]['interfaces'] ?? [], true)) return;
+        throw new \\RuntimeException(
+            "Cannot assign " . $actual . " to property " . $className . "::$" . $propertyName
+            . " of type " . $expected
+        );
+    }
+
     private function compilePropertyAssign(Expr\PropertyFetch $target, ?Node $valueExpr, ?int $valueSlot = null, bool $share = true): void
     {
         $asm = $this->asm;
@@ -7629,6 +7651,9 @@ final class Compiler
             ? $target->name->toString()
             : $this->constStringOf($target->name);
         $cls = $this->inferClass($target->var);
+        if ($propName !== null && $cls !== null && isset($this->classes[$cls])) {
+            $this->validateKnownPropertyClassAssignment($cls, $propName, $valueExpr);
+        }
         // Runtime by-name dispatch handles unknown receiver classes, dynamic
         // names and properties absent from the statically inferred class.
         $dynamic = $propName === null || $cls === null || !isset($this->classes[$cls]);
