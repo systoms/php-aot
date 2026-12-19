@@ -1959,6 +1959,8 @@ $errorTests = [
     'err_variadic_byref_method_decl' => ['<?php class VariadicRefMethod { function collect(&...$values) {} }', 'Variadic by-reference parameters are not supported'],
     'err_variadic_byref_closure_decl' => ['<?php $collect = function (&...$values) {};', 'Variadic by-reference parameters are not supported'],
     'err_dynamic_closure_unpack' => ['<?php $f = function ($value) {}; $args = [1]; $f(...$args);', 'Argument unpacking for dynamic closure calls is not supported'],
+    'err_unpack_byref_constructor' => ['<?php class UnpackByRefCtor { function __construct(&$value) {} } $values = [1]; new UnpackByRefCtor(...$values);', 'Argument unpacking for by-reference parameters is not supported'],
+    'err_unpack_byref_new_static' => ['<?php class UnpackByRefStaticCtor { function __construct(&$value) {} static function make($values) { return new static(...$values); } } UnpackByRefStaticCtor::make([1]);', 'Argument unpacking for by-reference parameters is not supported'],
     'err_unpack_byref_function' => ['<?php function unpackByRef(&$value) {} $values = [1]; unpackByRef(...$values);', 'Argument unpacking for by-reference parameters is not supported'],
     'err_unpack_byref_method' => ['<?php class UnpackByRefTarget { function needs(&$value) {} } $values = [1]; (new UnpackByRefTarget())->needs(...$values);', 'Argument unpacking for by-reference parameters is not supported'],
     'err_unpack_byref_static_method' => ['<?php class UnpackByRefStaticTarget { static function needs(&$value) {} } $values = [1]; UnpackByRefStaticTarget::needs(...$values);', 'Argument unpacking for by-reference parameters is not supported'],
