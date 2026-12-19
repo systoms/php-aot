@@ -9304,6 +9304,7 @@ final class Compiler
                 $keySlot = $this->allocTemps(1)[0];
                 $this->compileExpr($node->var->dim);
                 $asm->movToBp($keySlot, X64::RAX);
+                $asm->movRFromBp(X64::RCX, $baseSlot);
                 $asm->movRFromBp(X64::RDX, $keySlot);
                 $asm->movRFromBp(X64::R8, $boxSlot);
                 $asm->call('rt_array_bind_ref');
