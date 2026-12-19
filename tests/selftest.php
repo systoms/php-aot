@@ -2066,6 +2066,27 @@ SRC, '11011111', 0],,
         ['<?php class UnpackByRefMethod { public function run(&$value) { $value = "changed"; } } $value = "before"; $args = [&$value]; (new UnpackByRefMethod())->run(...$args); echo $value;', 'changed', 0],
     'static_method_by_ref_argument_from_unpack_preserves_reference' =>
         ['<?php class UnpackByRefStatic { public static function run(&$value) { $value = "changed"; } } $value = "before"; $args = [&$value]; UnpackByRefStatic::run(...$args); echo $value;', 'changed', 0],
+
+    // ---- reference-box lifecycle across assignment, destructuring and calls ----
+    'reference_alias_unset_source_keeps_box_value_alive' =>
+        ['<?php $a = 10; $b =& $a; unset($a); $b = 21; echo $b;', '21', 0],
+    'reference_alias_rebind_does_not_mutate_old_alias' =>
+        ['<?php $a = 1; $b =& $a; $c =& $a; $a = 2; $b = 3; $d = 9; $a =& $d; $a = 4; echo $b . "|" . $c . "|" . $d . "|" . $a;', '3|3|9|4', 0],
+    'reference_box_in_nested_array_survives_outer_array_copy' =>
+        ['<?php $v = 1; $a = ["n" => [&$v]]; $b = $a; $b["n"][0] = 7; echo $v . "|" . $a["n"][0] . "|" . $b["n"][0];', '7|7|7', 0],
+    'reference_box_unset_bucket_keeps_variable_alias_alive' =>
+        ['<?php $v = 1; $a = [&$v]; unset($a[0]); $v = 8; echo $v . "|" . count($a);', '8|0', 0],
+    'reference_box_unset_array_keeps_exported_alias_alive' =>
+        ['<?php $v = 1; $a = [&$v]; $b = $a; unset($a); $b[0] = 9; echo $v . "|" . $b[0];', '9|9', 0],
+    'reference_box_repeated_byref_arguments_share_one_box' =>
+        ['<?php function bumpBoth(&$a, &$b) { $a = 4; $b = 6; } $v = 1; bumpBoth($v, $v); echo $v;', '6', 0],
+    'reference_box_byref_array_element_argument_writes_back' =>
+        ['<?php function setElement(&$v) { $v = 12; } $a = ["n" => [1]]; setElement($a["n"][0]); echo $a["n"][0];', '12', 0],
+    'reference_box_byref_nested_array_argument_preserves_sibling_cow' =>
+        ['<?php function setNested(&$v) { $v = 12; } $a = ["n" => [1, 2]]; $b = $a; setNested($a["n"][0]); echo $a["n"][0] . "|" . $b["n"][0] . "|" . $a["n"][1];', '12|1|2', 0],
+    'reference_box_copy_then_reassign_one_alias' =>
+        ['<?php $v = 1; $a = [&$v]; $b = $a; $b[0] = 5; $c = 9; $v = 7; echo $a[0] . "|" . $b[0] . "|" . $v;', '7|7|7', 0],
+
 ];
 
 // Optional --target=linux runs the suite against the ELF64 backend (inside
