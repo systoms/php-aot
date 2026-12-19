@@ -1903,10 +1903,16 @@ SRC, '11011111', 0],
 // WSL/Linux). Default 'pe' targets Windows PE32+.
 $selftestTarget = 'pe';
 for ($i = 1; $i < $argc; $i++) {
+    // Accept both the split form (--target linux) and the common equals
+    // form (--target=linux) used by tests/linux_full.sh.
     if ($argv[$i] === '--target' && isset($argv[$i + 1])) {
-        $t = strtolower($argv[$i + 1]);
-        if ($t === 'linux' || $t === 'elf') $selftestTarget = 'elf';
+        $t = strtolower($argv[++$i]);
+    } elseif (strncmp($argv[$i], '--target=', 9) === 0) {
+        $t = strtolower(substr($argv[$i], 9));
+    } else {
+        continue;
     }
+    if ($t === 'linux' || $t === 'elf') $selftestTarget = 'elf';
 }
 
 $dir = __DIR__ . '/fixtures';
