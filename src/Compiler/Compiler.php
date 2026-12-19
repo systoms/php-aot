@@ -7309,7 +7309,7 @@ final class Compiler
             $ctorVariadic = !empty($ctor['variadic']);
             if ($this->hasSpreadArgs($node->args)) {
                 if (!empty($this->paramByRefFlags($ctor['params']))) {
-                    throw new \\RuntimeException('Argument unpacking for by-reference parameters is not supported');
+                    throw new \RuntimeException('Argument unpacking for by-reference parameters is not supported');
                 }
                 $arrSlot = $this->buildArgsArray($node->args);
                 $metaVal = count($ctor['params']) | ($ctorVariadic ? (1 << 20) : 0);
@@ -7401,7 +7401,7 @@ final class Compiler
             $variadic = !empty($ctor['variadic']);
             if ($this->hasSpreadArgs($node->args)) {
                 if (!empty($this->paramByRefFlags($ctor['params']))) {
-                    throw new \\RuntimeException('Argument unpacking for by-reference parameters is not supported');
+                    throw new \RuntimeException('Argument unpacking for by-reference parameters is not supported');
                 }
                 $arrSlot = $this->buildArgsArray($node->args);
                 $targetSlot = $this->allocTemps(1)[0];
@@ -7504,7 +7504,7 @@ final class Compiler
             $variadic = !empty($ctor['variadic']);
             if ($this->hasSpreadArgs($node->args)) {
                 if (!empty($this->paramByRefFlags($ctor['params']))) {
-                    throw new \\RuntimeException('Argument unpacking for by-reference parameters is not supported');
+                    throw new \RuntimeException('Argument unpacking for by-reference parameters is not supported');
                 }
                 $arrSlot = $this->buildArgsArray($node->args);
                 $targetSlot = $this->allocTemps(1)[0];
