@@ -6594,7 +6594,7 @@ final class Compiler
         $asm->call('rt_dim_get');
         $asm->addImm(X64::RSP, 32);
         $this->emitMakeBoxFromRax($boxSlot);
-        $fixups[] = ['kind' => 'dim', 'base' => $baseSlot, 'key' => $keySlot, 'box' => $boxSlot];
+        $fixups[] = ['kind' => 'dim', 'base' => $baseSlot, 'key' => $keySlot, 'box' => $boxSlot, 'container' => $lv->var];
         $asm->jmp($done);
         $asm->label($found);
         $asm->movRR(X64::RDX, X64::RAX); // tagged physical bucket position
@@ -6644,6 +6644,10 @@ final class Compiler
                 $asm->call('rt_array_bind_ref');
                 $asm->addImm(X64::RSP, 32);
                 $asm->movToBp($f['base'], X64::RAX);
+                // rt_array_bind_ref may detach a shared container. Persist
+                // that returned pointer through the original parent lvalue;
+                // updating only the temporary slot loses the new bucket.
+                $this->emitLValueRawStore($f['container'], $f['base']);
             } else {
                 $asm->movRFromBp(X64::R10, $f['box']);
                 $asm->movRFromMem32(X64::R11, X64::R10, 8);
