@@ -6523,6 +6523,7 @@ final class Compiler
         $asm->call('rt_array_ref_at');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp($boxSlot, X64::RAX);
+        $fixups[] = ['kind' => 'keep'];
         $asm->label($done);
         return $boxSlot;
     }
@@ -6549,6 +6550,7 @@ final class Compiler
         $retSlot = $this->allocTemps(1)[0];
         $asm->movToBp($retSlot, X64::RAX);
         foreach ($fixups as $f) {
+            if ($f['kind'] === 'keep') continue;
             $valSlot = $this->allocTemps(1)[0];
             if ($f['kind'] === 'dim') {
                 $asm->movRFromBp(X64::R10, $f['box']);
