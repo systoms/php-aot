@@ -6371,10 +6371,10 @@ final class Compiler
         $types = $this->functionParamTypes[$name] ?? [];
         if (empty($types)) return;
         foreach ($args as $index => $arg) {
-            if (!($arg instanceof Node\\Arg) || $arg->name !== null || $arg->unpack) return;
+            if (!($arg instanceof Node\Arg) || $arg->name !== null || $arg->unpack) return;
             $declared = $types[$index] ?? null;
-            if ($declared instanceof Node\\NullableType) $declared = $declared->type;
-            if (!($declared instanceof Node\\Name)) continue;
+            if ($declared instanceof Node\NullableType) $declared = $declared->type;
+            if (!($declared instanceof Node\Name)) continue;
             $expected = $declared->toString();
             if (!isset($this->classes[$expected])) continue;
             $actual = $this->inferClass($arg->value);
@@ -6382,7 +6382,7 @@ final class Compiler
             if (isset($this->classes[$actual])
                 && in_array($expected, $this->classes[$actual]['ancestors'] ?? [], true)) continue;
             if ($this->implementsInterface($actual, $expected)) continue;
-            throw new \\RuntimeException(
+            throw new \RuntimeException(
                 "Argument " . ($index + 1) . " passed to " . $name
                 . " must be an instance of " . $expected . ", " . $actual . " given"
             );
