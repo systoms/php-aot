@@ -6511,6 +6511,7 @@ final class Compiler
             $asm->jne($degrade);
 
             if ($this->hasSpreadArgs($node->args)) {
+                throw new \\RuntimeException('Argument unpacking for dynamic closure calls is not supported');
                 $targetSlot = $this->allocTemps(1)[0];
                 $asm->movRFromBp(X64::RAX, $slot);
                 $asm->movRFromMem32(X64::RAX, X64::RAX, 8); // codeptr at [obj+8]
