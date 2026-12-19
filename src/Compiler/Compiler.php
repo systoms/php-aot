@@ -3875,7 +3875,6 @@ final class Compiler
         $asm->movToBp($idxSlot, X64::RAX);
 
         $asm->label($cond);
-        $asm->movRFromBp(X64::RAX, $idxSlot);
         if ($byRef) {
             // PHP's by-reference foreach observes elements appended to the
             // iterated array while the loop is running. Re-read its length at
@@ -3888,6 +3887,7 @@ final class Compiler
         } else {
             $asm->movRFromBp(X64::R10, $lenSlot);
         }
+        $asm->movRFromBp(X64::RAX, $idxSlot);
         $asm->cmpRR(X64::RAX, X64::R10);      // index - length
         $asm->jl($body);                       // signed: index < length
         if ($byRef) {
