@@ -2981,7 +2981,7 @@ final class Runtime
         $asm->movToBp(-8, X64::RCX);              // dst
         $asm->movToBp(-16, X64::RDX);             // src
 
-        // Both operands must be real array objects; otherwise leave dst alone.
+        // The destination is an internal array; an invalid spread source throws.
         $asm->movImm(X64::R10, 16);
         $asm->cmpRR(X64::RCX, X64::R10);
         $asm->jb('rt_array_extend_done');
