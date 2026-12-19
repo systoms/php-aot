@@ -7294,12 +7294,14 @@ final class Compiler
                 $asm->subImm(X64::RSP, 32);
                 $asm->call('rt_array_ref_at');
                 $asm->addImm(X64::RSP, 32);
+                $this->emitStoreRaxRawToVar($target->name);
+                $s->markBoxed($target->name);
                 $asm->jmp($refKeyDone);
                 $asm->label($missingRefKey);
                 $asm->movImm(X64::RAX, Value::NULL_);
+                $this->emitStoreRaxToVar($target->name);
+                $s->unmarkBoxed($target->name);
                 $asm->label($refKeyDone);
-                $this->emitStoreRaxRawToVar($target->name);
-                $s->markBoxed($target->name);
                 $s->setType($target->name, null);
                 $s->setConstString($target->name, null);
                 continue;
