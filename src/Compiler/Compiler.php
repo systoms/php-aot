@@ -252,6 +252,7 @@ final class Compiler
         $ast = $this->injectBuiltinExceptions($ast);
         $ast = $this->rewriteAnonymousClasses($ast);
         $this->validateReturnContracts($ast);
+        $this->validateVariadicReferenceParameters($ast);
         $tc = $this->traceCb; if ($tc !== null) $tc('P3');
         $this->mainAst = $ast;
         $this->collectGlobalVars($ast);
@@ -342,6 +343,36 @@ final class Compiler
      * on php-parser's NameResolver/NodeTraverser so it behaves identically
      * when the compiler itself runs as native code.
      */
+    /** Reject by-reference variadics until the runtime can preserve element references. */
+    private function validateVariadicReferenceParameters(array $nodes): void
+    {
+        $stack = $nodes;
+        while (!empty($stack)) {
+            $node = array_pop($stack);
+            if (!($node instanceof Node)) continue;
+            if ($node instanceof Stmt\\Function_ || $node instanceof Stmt\\ClassMethod
+                || $node instanceof Expr\\Closure || $node instanceof Expr\\ArrowFunction) {
+                foreach ($node->params as $param) {
+                    if (!empty($param->variadic) && !empty($param->byRef)) {
+                        throw new \\RuntimeException(
+                            'Variadic by-reference parameters are not supported'
+                        );
+                    }
+                }
+            }
+            foreach ($node->getSubNodeNames() as $sub) {
+                $value = $node->$sub;
+                if ($value instanceof Node) {
+                    $stack[] = $value;
+                } elseif (is_array($value)) {
+                    foreach ($value as $child) {
+                        if ($child instanceof Node) $stack[] = $child;
+                    }
+                }
+            }
+        }
+    }
+
     private function resolveNamespaces(array $ast): array
     {
         $hasNs = false;
