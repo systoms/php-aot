@@ -1988,6 +1988,10 @@ SRC, '11011111', 0],,
     'array_reference_write_survives_array_copy_on_write' =>
         ['<?php $value = "before"; $args = [&$value]; $copy = $args; $copy[0] = "changed"; echo $value . "|" . $args[0];', 'changed|changed', 0],
 
+    'nested_write_through_array_reference_updates_original' =>
+        ['<?php $value = ["k" => 1]; $args = [&$value]; $args[0]["k"] = 2; echo $value["k"] . "|" . $args[0]["k"];', '2|2', 0],
+    'nested_write_through_copied_array_reference_updates_original' =>
+        ['<?php $value = ["k" => 1]; $args = [&$value]; $copy = $args; $copy[0]["k"] = 3; echo $value["k"] . "|" . $args[0]["k"] . "|" . $copy[0]["k"];', '3|3|3', 0],
     'array_reference_survives_unpack_array_extension' =>
         ['<?php $value = "before"; $args = [&$value]; $copy = [...$args]; $copy[0] = "changed"; echo $value . "|" . $args[0];', 'changed|changed', 0],
     'function_by_ref_argument_from_unpack_preserves_reference' =>
