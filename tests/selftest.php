@@ -1930,6 +1930,8 @@ $errorTests = [
     'err_override_final_method' => ['<?php class A { final function f(){} } class B extends A { function f(){} }', 'is final and cannot be overridden'],
     'err_trait_property_conflict' => ['<?php trait A { public int $x = 1; } trait B { public string $x = "x"; } class C { use A, B; }', 'Trait property conflict'],
     'err_interface_constant_conflict' => ['<?php interface A { const X = 1; } interface B { const X = 2; } interface C extends A, B {}', 'Interface constant conflict'],
+    'err_void_return_value' => ['<?php function bad(): void { if (true) { return 1; } }', 'A void function bad must not return a value'],
+    'err_never_return_contract' => ['<?php function bad(): never { throw new Exception(); }', 'Return type never on function bad is not supported'],
 ];
 foreach ($errorTests as $name => [$src, $needle]) {
     try {
