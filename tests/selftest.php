@@ -1917,7 +1917,7 @@ for ($i = 1; $i < $argc; $i++) {
 
 $dir = __DIR__ . '/fixtures';
 if (!is_dir($dir) && !@mkdir($dir, 0777, true) && !is_dir($dir)) {
-    fwrite(STDERR, "ERROR: could not create selftest fixture directory: {$dir}\\n");
+    fwrite(STDERR, "ERROR: could not create selftest fixture directory: {$dir}\n");
     exit(1);
 }
 
