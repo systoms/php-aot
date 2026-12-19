@@ -54,5 +54,7 @@ jobs:
             php -l $_.FullName
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+      - name: Benchmark compiler fixtures
+        run: php tests/bench_compile.php 3 tests/fixtures/hello.php tests/fixtures/advanced.php tests/fixtures/closure.php tests/fixtures/oop.php tests/fixtures/features.php
       - name: Run self-tests
         run: php tests/selftest.php
