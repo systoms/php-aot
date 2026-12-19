@@ -2181,6 +2181,13 @@ SRC, '11011111', 0],,
     'reference_array_unique_preserves_kept_alias' =>
         ['<?php $a = [1, 2]; $v =& $a[1]; $b = array_unique($a); $v = 9; echo $b[1] . "|" . $v;', '9|9', 0],
 
+    'reference_array_merge_recursive_preserves_nonconflicting_alias' =>
+        ['<?php $v = 2; $a = ["left" => &$v]; $b = array_merge_recursive($a, ["right" => 3]); $v = 9; echo $b["left"] . "|" . $v;', '9|9', 0],
+    'reference_array_merge_recursive_preserves_conflicting_alias' =>
+        ['<?php $v = 2; $a = ["x" => &$v]; $b = array_merge_recursive($a, ["x" => 3]); $v = 9; echo $b["x"][0] . "|" . $v;', '9|9', 0],
+    'reference_array_replace_recursive_preserves_replacement_alias' =>
+        ['<?php $v = 2; $r = ["n" => ["x" => &$v]]; $a = ["n" => ["y" => 1]]; $b = array_replace_recursive($a, $r); $v = 9; echo $b["n"]["x"] . "|" . $v;', '9|9', 0],
+
 
 
 
