@@ -3257,9 +3257,9 @@ final class Runtime
         $asm->movRFromBp(X64::RCX, -8);
         $asm->movRFromBp(X64::RDX, -48);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_array_append');
+        $asm->call('rt_array_append_arr');
         $asm->addImm(X64::RSP, 32);
-        // rt_array_append returns the possibly detached destination array.
+        // The internal append helper returns the possibly detached destination array.
         // Keep the same updated-pointer contract as the string-keyed set path.
         $asm->movToBp(-8, X64::RAX);
         $asm->jmp('rt_array_extend_next');
