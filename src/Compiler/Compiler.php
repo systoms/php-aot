@@ -7436,6 +7436,15 @@ final class Compiler
             $this->currentFunctionName = '';
             $this->currentMethodName = '';
             $this->currentTraitName = null;
+            // Match ordinary object construction: readonly slots start
+            // UNDEF, then declared defaults initialize their slots.
+            foreach ($defaultInfo['readonlyProps'] ?? [] as $readonlyName => $_) {
+                if (!isset($defaultInfo['propIndex'][$readonlyName])) continue;
+                $readonlyOff = 16 + $defaultInfo['propIndex'][$readonlyName] * 8;
+                $asm->movRFromBp(X64::R10, $objSlot);
+                $asm->movImm(X64::R11, Value::UNDEF_);
+                $asm->movMem32FromR(X64::R10, $readonlyOff, X64::R11);
+            }
             foreach ($defaultInfo['propDefaults'] ?? [] as $pname => $defaultExpr) {
                 if (!isset($defaultInfo['propIndex'][$pname])) continue;
                 $off = 16 + $defaultInfo['propIndex'][$pname] * 8;
@@ -7551,6 +7560,15 @@ final class Compiler
             $this->currentFunctionName = '';
             $this->currentMethodName = '';
             $this->currentTraitName = null;
+            // Match ordinary object construction: readonly slots start
+            // UNDEF, then declared defaults initialize their slots.
+            foreach ($defaultInfo['readonlyProps'] ?? [] as $readonlyName => $_) {
+                if (!isset($defaultInfo['propIndex'][$readonlyName])) continue;
+                $readonlyOff = 16 + $defaultInfo['propIndex'][$readonlyName] * 8;
+                $asm->movRFromBp(X64::R10, $objSlot);
+                $asm->movImm(X64::R11, Value::UNDEF_);
+                $asm->movMem32FromR(X64::R10, $readonlyOff, X64::R11);
+            }
             foreach ($defaultInfo['propDefaults'] ?? [] as $pname => $defaultExpr) {
                 if (!isset($defaultInfo['propIndex'][$pname])) continue;
                 $off = 16 + $defaultInfo['propIndex'][$pname] * 8;
