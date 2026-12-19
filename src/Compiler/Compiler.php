@@ -6512,15 +6512,6 @@ final class Compiler
 
             if ($this->hasSpreadArgs($node->args)) {
                 throw new \\RuntimeException('Argument unpacking for dynamic closure calls is not supported');
-                $targetSlot = $this->allocTemps(1)[0];
-                $asm->movRFromBp(X64::RAX, $slot);
-                $asm->movRFromMem32(X64::RAX, X64::RAX, 8); // codeptr at [obj+8]
-                $asm->movToBp($targetSlot, X64::RAX);
-                $arrSlot = $this->buildArgsArray($node->args);
-                // Unknown closure signature: pad up to 8 args, always sentinel.
-                $this->emitApplyMeth($targetSlot, $arrSlot, $slot, 8 | (1 << 20));
-                $this->freeTemps(3);
-                $asm->jmp($done);
             } else {
                 $frame = $this->emitCallArgs($node->args, [X64::RDX, X64::R8, X64::R9], 8, null, true);
                 $asm->movRFromBp(X64::R11, $slot);
