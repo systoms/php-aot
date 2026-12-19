@@ -6170,27 +6170,49 @@ final class Compiler
     private function buildArgsArray(array $args): int
     {
         $asm = $this->asm;
-        $arrSlot = $this->allocTemps(1)[0];
+        $tmp = $this->allocTemps(2);
+        [$arrSlot, $valueSlot] = $tmp;
         $asm->movImm(X64::RCX, Value::encodeInt(count($args)));
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_array_new');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp($arrSlot, X64::RAX);
         foreach ($args as $arg) {
-            if (!($arg instanceof Node\Arg)) continue;
-            if ($arg->name !== null) {
-                throw new \RuntimeException('Named arguments cannot be combined with unpacking in dynamic calls');
-            }
+            if (!($arg instanceof Node\\Arg)) continue;
             $this->compileExpr($arg->value);
-            $asm->movRR(X64::RDX, X64::RAX);
-            $asm->movRFromBp(X64::RCX, $arrSlot);
-            $asm->subImm(X64::RSP, 32);
-            $asm->call($arg->unpack ? 'rt_array_extend' : 'rt_array_append');
-            $asm->addImm(X64::RSP, 32);
-            // Both helpers return the current destination pointer. Keep the
-            // scratch slot in sync if a helper detached it through COW.
+            if ($arg->name !== null) {
+                // Preserve explicit named arguments as string-keyed entries.
+                // rt_apply_* currently reports unsupported named unpacking at
+                // runtime, which is catchable by PHP code; do not reject the
+                // whole source file during compilation.
+                $asm->movToBp($valueSlot, X64::RAX);
+                $argName = $arg->name->toString();
+                $nameLabel = $this->data->addCString(
+                    $argName,
+                    'dynarg_' . ($this->anonCounter++)
+                );
+                $asm->leaRip(X64::RCX, $nameLabel);
+                $asm->movImm(X64::RDX, strlen($argName));
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_new_string');
+                $asm->addImm(X64::RSP, 32);
+                $asm->movRR(X64::RDX, X64::RAX);
+                $asm->movRFromBp(X64::RCX, $arrSlot);
+                $asm->movRFromBp(X64::R8, $valueSlot);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_array_set');
+                $asm->addImm(X64::RSP, 32);
+            } else {
+                $asm->movRR(X64::RDX, X64::RAX);
+                $asm->movRFromBp(X64::RCX, $arrSlot);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call($arg->unpack ? 'rt_array_extend' : 'rt_array_append');
+                $asm->addImm(X64::RSP, 32);
+            }
+            // Helpers return the current destination pointer after COW.
             $asm->movToBp($arrSlot, X64::RAX);
         }
+        $this->freeTemps(2);
         return $arrSlot;
     }
 
