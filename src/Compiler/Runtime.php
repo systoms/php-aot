@@ -2701,9 +2701,32 @@ final class Runtime
         $asm->jmp('rt_array_set_loop');
 
         $asm->label('rt_array_set_found');
-        // Overwriting an existing slot drops the previous value's ownership;
-        // without this the old array/string refcount is leaked and it can
-        // never be mutated in place again (every later edit COW-copies it).
+        // A reference-valued entry is an alias shared by every array copy.
+        // Update its box contents instead of replacing the entry pointer.
+        $asm->movRFromBp(X64::RAX, -48);
+        $asm->movRFromMem32(X64::RCX, X64::RAX, 8);
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->andImm(X64::R10, 0xF);
+        $asm->jne('rt_array_set_replace');
+        $asm->movImm(X64::R10, 16);
+        $asm->cmpRR(X64::RCX, X64::R10);
+        $asm->jb('rt_array_set_replace');
+        $asm->movRFromMem0(X64::R10, X64::RCX);
+        $asm->cmpImm(X64::R10, Value::TYPE_REF);
+        $asm->jne('rt_array_set_replace');
+        $asm->movToBp(-56, X64::RCX);             // reference box
+        $asm->movRFromMem32(X64::RCX, X64::RCX, 8);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::R10, -56);
+        $asm->movRFromBp(X64::R11, -24);
+        $asm->movMem32FromR(X64::R10, 8, X64::R11);
+        $asm->movRFromBp(X64::RAX, -8);          // updated array
+        $asm->jmp('rt_array_set_done');
+
+        $asm->label('rt_array_set_replace');
+        // Ordinary slots drop their previous value and take the shared value.
         $asm->movRFromBp(X64::RAX, -48);
         $asm->movRFromMem32(X64::RCX, X64::RAX, 8);
         $asm->subImm(X64::RSP, 32);
