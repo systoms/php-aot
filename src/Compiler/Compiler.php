@@ -6932,9 +6932,6 @@ final class Compiler
             if (!$spread) $this->validateKnownFunctionArgumentTypes($name, $node->args);
             $variadic = $this->functionVariadic[$name] ?? false;
             if ($spread) {
-                if (!empty($this->functionParamByRef[$name])) {
-                    throw new \RuntimeException('Argument unpacking for by-reference parameters is not supported');
-                }
                 $this->emitApplyFn($this->functions[$name], $node->args,
                     $this->functionParamCounts[$name] ?? 0, $variadic);
                 return;
@@ -7377,9 +7374,6 @@ final class Compiler
             $ctor = $info['methods']['__construct'];
             $ctorVariadic = !empty($ctor['variadic']);
             if ($this->hasSpreadArgs($node->args)) {
-                if (!empty($this->paramByRefFlags($ctor['params']))) {
-                    throw new \RuntimeException('Argument unpacking for by-reference parameters is not supported');
-                }
                 $arrSlot = $this->buildArgsArray($node->args);
                 $metaVal = count($ctor['params']) | ($ctorVariadic ? (1 << 20) : 0);
                 $asm->leaRip(X64::RCX, $ctor['label']);
@@ -8257,22 +8251,6 @@ final class Compiler
             $variadic = true;
         }
         if ($this->hasSpreadArgs($args)) {
-            $spreadByRef = !empty($byRef);
-            if ($byRef === null) {
-                // Unknown receiver: any runtime class may supply this method.
-                // Conservatively reject unpacking if a known implementation
-                // has by-reference parameters, rather than silently losing writes.
-                foreach ($this->classes as $candidate) {
-                    if (isset($candidate['methods'][$mname])
-                        && !empty($this->paramByRefFlags($candidate['methods'][$mname]['params']))) {
-                        $spreadByRef = true;
-                        break;
-                    }
-                }
-            }
-            if ($spreadByRef) {
-                throw new \RuntimeException('Argument unpacking for by-reference parameters is not supported');
-            }
             $targetSlot = $this->allocTemps(1)[0];
             // Dynamic dispatch: RAX = [obj+8] (tagged class id), R10 = slot.
             $asm->movRFromBp(X64::R10, $objSlot);
@@ -8480,9 +8458,6 @@ final class Compiler
                 $asm->movMem0FromR(X64::R10, X64::RAX);
             }
             if ($spread) {
-                if (!empty($byRef)) {
-                    throw new \RuntimeException('Argument unpacking for by-reference parameters is not supported');
-                }
                 $this->emitApplyFn($meta['label'], $node->args, count($meta['params']), $variadic);
                 return;
             }
