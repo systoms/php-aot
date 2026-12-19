@@ -6013,6 +6013,11 @@ final class Compiler
                 }
                 $idx = array_search($a->name->toString(), $paramNames, true);
                 if ($idx === false) {
+                    if ($variadic) {
+                        throw new \RuntimeException(
+                            "Named arguments captured by variadic parameters are not supported"
+                        );
+                    }
                     throw new \RuntimeException(
                         "Unknown named parameter $" . $a->name->toString()
                     );
