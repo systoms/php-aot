@@ -315,7 +315,6 @@ final class Compiler
         $ast = $this->injectBuiltinExceptions($ast);
         $ast = $this->rewriteAnonymousClasses($ast);
         $this->validateReturnContracts($ast);
-        $this->validateVariadicReferenceParameters($ast);
         $tc = $this->traceCb; if ($tc !== null) $tc('P3');
         $this->mainAst = $ast;
         $this->collectGlobalVars($ast);
@@ -1681,12 +1680,19 @@ final class Compiler
         return $out;
     }
 
-    /** @return array<int,bool> parameter index => declared by-reference (`&$x`) */
+    /** @return array<int|string,bool> parameter by-reference flags. */
     private function paramByRefFlags(array $params): array
     {
         $out = [];
         foreach ($params as $i => $p) {
-            if (!empty($p->byRef) && empty($p->variadic)) $out[$i] = true;
+            if (empty($p->byRef)) continue;
+            if (!empty($p->variadic)) {
+                // Every argument at or after the variadic parameter is passed
+                // as its original reference box, not as a dereferenced value.
+                $out['variadic_from'] = $i;
+            } else {
+                $out[$i] = true;
+            }
         }
         return $out;
     }
@@ -6478,13 +6484,15 @@ final class Compiler
         foreach ($args as $i => $arg) {
             if (!is_int($i) || $i < 0 || $i >= $total) continue;
             if ($arg instanceof Node\Arg) {
-                if (!empty($byRef[$i]) && $arg->value instanceof Expr\Variable && is_string($arg->value->name)) {
+                $isByRefArg = !empty($byRef[$i])
+                    || (isset($byRef['variadic_from']) && $i >= $byRef['variadic_from']);
+                if ($isByRefArg && $arg->value instanceof Expr\Variable && is_string($arg->value->name)) {
                     // Pass the shared box pointer so callee writes propagate.
                     $vname = $arg->value->name;
                     $this->emitBoxVar($vname);
                     $this->emitLoadVarRawIntoRax($vname);
                     $this->scope->setConstString($vname, null);
-                } elseif (!empty($byRef[$i]) && $this->isByRefLvalueNode($arg->value)) {
+                } elseif ($isByRefArg && $this->isByRefLvalueNode($arg->value)) {
                     // Non-variable lvalue: box a snapshot and write the box's
                     // value back into the lvalue after the call returns.
                     $boxSlot = $this->emitByRefLvalueBind($arg->value, $fixups);
