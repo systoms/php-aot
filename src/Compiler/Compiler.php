@@ -6633,14 +6633,15 @@ final class Compiler
             if ($f['kind'] === 'keep') continue;
             $valSlot = $this->allocTemps(1)[0];
             if ($f['kind'] === 'dim') {
-                $asm->movRFromBp(X64::R10, $f['box']);
-                $asm->movRFromMem32(X64::R11, X64::R10, 8);
-                $asm->movToBp($valSlot, X64::R11);
+                // A missing dimension passed by reference must become a
+                // reference bucket, not a plain value bucket. Keeping the
+                // box itself in the array preserves aliases after the call
+                // and makes subsequent writes through either name visible.
                 $asm->movRFromBp(X64::RCX, $f['base']);
                 $asm->movRFromBp(X64::RDX, $f['key']);
-                $asm->movRFromBp(X64::R8, $valSlot);
+                $asm->movRFromBp(X64::R8, $f['box']);
                 $asm->subImm(X64::RSP, 32);
-                $asm->call('rt_array_set_raw');
+                $asm->call('rt_array_bind_ref');
                 $asm->addImm(X64::RSP, 32);
                 $asm->movToBp($f['base'], X64::RAX);
             } else {
