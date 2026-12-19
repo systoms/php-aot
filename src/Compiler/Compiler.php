@@ -7808,13 +7808,6 @@ final class Compiler
                 $this->freeTemps(3);
                 return;
             }
-            if ($share) {
-                $asm->movRFromBp(X64::R10, $objSlot);
-                $asm->movRFromMem32(X64::RCX, X64::R10, $off);
-                $asm->subImm(X64::RSP, 32);
-                $asm->call('rt_release');
-                $asm->addImm(X64::RSP, 32);
-            }
             if (!empty($info['readonlyProps'][$propName])) {
                 $err = $this->scope->label('ro_prop_err');
                 $done = $this->scope->label('ro_prop_done');
@@ -7829,6 +7822,13 @@ final class Compiler
                 $this->emitThrowMessage("Cannot modify readonly property {$cls}::\${$propName}");
                 $asm->label($done);
             } else {
+                if ($share) {
+                    $asm->movRFromBp(X64::R10, $objSlot);
+                    $asm->movRFromMem32(X64::RCX, X64::R10, $off);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_release');
+                    $asm->addImm(X64::RSP, 32);
+                }
                 $asm->movRFromBp(X64::R10, $objSlot);
                 $asm->movRFromBp(X64::R11, $valSlot);
                 $asm->movMem32FromR(X64::R10, $off, X64::R11);
