@@ -8023,13 +8023,33 @@ final class Compiler
             // method name so omitted trailing args still receive UNDEF.
             $targetParams = 0;
             $paramNames = null;
+            $namedSignatureAmbiguous = false;
             foreach ($this->classes as $info) {
                 if (isset($info['methods'][$mname])) {
                     $ps = $info['methods'][$mname]['params'];
+                    $candidateNames = $this->paramNames($ps);
+                    if ($paramNames === null) {
+                        $paramNames = $candidateNames;
+                    } elseif ($paramNames !== $candidateNames) {
+                        // PHP resolves named arguments against the concrete
+                        // runtime method, not an arbitrary implementation.
+                        // An unknown receiver cannot safely use one class's
+                        // parameter names as a universal signature.
+                        $namedSignatureAmbiguous = true;
+                    }
                     if (count($ps) > $targetParams) {
                         $targetParams = count($ps);
-                        $paramNames = $this->paramNames($ps);
                     }
+                }
+            }
+            foreach ($args as $arg) {
+                if ($arg instanceof Node\\Arg && $arg->name !== null) {
+                    if ($namedSignatureAmbiguous) {
+                        throw new \\RuntimeException(
+                            "Cannot resolve named arguments for dynamic method {$mname} with incompatible signatures"
+                        );
+                    }
+                    break;
                 }
             }
             // Unknown receiver: always pass a trailing sentinel so a variadic
