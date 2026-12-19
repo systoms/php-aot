@@ -7505,8 +7505,7 @@ final class Compiler
     private function validateKnownStaticPropertyClassAssignment(Expr\StaticPropertyFetch $target, ?Node $valueExpr): void
     {
         if ($valueExpr === null || !($target->class instanceof Node\Name)
-            || !($target->name instanceof Node\VarLikeIdentifier
-                || $target->name instanceof Node\Identifier)) return;
+            || !($target->name instanceof Node\Identifier)) return;
         $className = $this->resolveClassName($target->class);
         if ($className === null || !isset($this->classes[$className])) return;
         $propertyName = $target->name->toString();
