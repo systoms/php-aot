@@ -28,8 +28,8 @@ final class Stdlib
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
         try {
             $stmts = $parser->parse(self::SOURCE);
-        } catch (\\PhpParser\\Error $e) {
-            throw new \\RuntimeException('Invalid embedded standard library at line ' . $e->getStartLine() . ': ' . $e->getMessage(), 0, $e);
+        } catch (\PhpParser\Error $e) {
+            throw new \RuntimeException('Invalid embedded standard library at line ' . $e->getStartLine() . ': ' . $e->getMessage(), 0, $e);
         }
         if ($stmts === null) $stmts = [];
         $out = [];
