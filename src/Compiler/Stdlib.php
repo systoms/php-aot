@@ -2190,6 +2190,11 @@ function _aot_merge_recursive_two($a, $b) {
                 } else {
                     $comb[] = $raw;
                 }
+                // A conflicting key may already be a reference bucket. A normal
+                // assignment would write the merged array through that box and
+                // mutate the external alias; replace the bucket instead so the
+                // original box remains reachable from the nested result.
+                unset($out[$k]);
                 $out[$k] = $comb;
             }
         }
