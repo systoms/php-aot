@@ -4459,7 +4459,7 @@ final class Compiler
                 // direct closure assignments and copies. Dynamic closure calls
                 // otherwise cannot know which arguments must be boxed.
                 $callableByRef = null;
-                if ($node->expr instanceof Expr\\Closure || $node->expr instanceof Expr\\ArrowFunction) {
+                if ($node->expr instanceof Expr\Closure || $node->expr instanceof Expr\ArrowFunction) {
                     $callableByRef = [];
                     foreach ($node->expr->params as $paramIndex => $param) {
                         if (!empty($param->byRef)) $callableByRef[$paramIndex] = true;
@@ -4467,7 +4467,7 @@ final class Compiler
                             $callableByRef['variadic_from'] = $paramIndex;
                         }
                     }
-                } elseif ($node->expr instanceof Expr\\Variable && is_string($node->expr->name)) {
+                } elseif ($node->expr instanceof Expr\Variable && is_string($node->expr->name)) {
                     $callableByRef = $this->scope->getCallableByRef($node->expr->name);
                 }
                 $this->scope->setCallableByRef($targetName, $holdsClosure ? $callableByRef : null);
@@ -6901,7 +6901,7 @@ final class Compiler
                 $this->freeTemps(2);
                 $asm->jmp($done);
             } else {
-                $byRef = ($node->name instanceof Expr\\Variable && is_string($node->name->name))
+                $byRef = ($node->name instanceof Expr\Variable && is_string($node->name->name))
                     ? $this->scope->getCallableByRef($node->name->name)
                     : null;
                 $frame = $this->emitCallArgs(
