@@ -7674,6 +7674,35 @@ final class Compiler
         $this->freeTemps(1);
     }
 
+    /** Return an access error for a statically known method call, if any. */
+    private function methodAccessError(array $meta, ?string $receiverClass): ?string
+    {
+        $visibility = $meta['visibility'] ?? 'public';
+        if ($visibility === 'public') return null;
+        $owner = $meta['owner'] ?? null;
+        $caller = $this->currentClass;
+        $method = $meta['name'] ?? 'method';
+        if ($caller === null || $owner === null) {
+            return "Cannot access {$visibility} method {$owner}::{$method}()";
+        }
+        if ($visibility === 'private') {
+            return $caller === $owner
+                ? null
+                : "Cannot access private method {$owner}::{$method}()";
+        }
+        $callerAncestors = $this->classes[$caller]['ancestors'] ?? [$caller];
+        if (!in_array($owner, $callerAncestors, true)) {
+            return "Cannot access protected method {$owner}::{$method}()";
+        }
+        if ($receiverClass !== null) {
+            $receiverAncestors = $this->classes[$receiverClass]['ancestors'] ?? [$receiverClass];
+            if (!in_array($caller, $receiverAncestors, true)) {
+                return "Cannot access protected method {$owner}::{$method}()";
+            }
+        }
+        return null;
+    }
+
     /**
      * Call a method on an object already saved in $objSlot. Uses the runtime
      * class id and per-class vtable, so overrides and inherited methods are
@@ -7690,6 +7719,11 @@ final class Compiler
         }
         $byRef = null;
         if ($meta !== null) {
+            $accessError = $this->methodAccessError($meta, $cls);
+            if ($accessError !== null) {
+                $this->emitThrowMessage($accessError);
+                return true;
+            }
             $targetParams = count($meta['params']);
             $paramNames = $this->paramNames($meta['params']);
             $variadic = !empty($meta['variadic']);
@@ -7897,6 +7931,11 @@ final class Compiler
             return;
         }
         $meta = $this->classes[$cls]['methods'][$mname];
+        $accessError = $this->methodAccessError($meta, $cls);
+        if ($accessError !== null) {
+            $this->emitThrowMessage($accessError);
+            return;
+        }
         $paramNames = $this->paramNames($meta['params']);
         $variadic = !empty($meta['variadic']);
         $byRef = $this->paramByRefFlags($meta['params']);
