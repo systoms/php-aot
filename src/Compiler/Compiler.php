@@ -1187,6 +1187,7 @@ final class Compiler
         $asm->movToBp(-8, X64::RCX);            // object
         $asm->movToBp(-16, X64::RDX);           // name string
         $asm->movToBp(-24, X64::R8);            // value (return value)
+        $asm->movToBp(-32, X64::R9);            // 1 when caller shared the incoming value
         $asm->testRR(X64::RCX, X64::RCX);
         $asm->je('__aot_ps_done');
         $asm->movRR(X64::R10, X64::RCX);
@@ -1218,11 +1219,19 @@ final class Compiler
                 $asm->testRR(X64::RAX, X64::RAX);
                 $asm->je('__aot_ps_try_' . $id . '_' . ($pi + 1));
                 $sameValue = '__aot_ps_same_' . $id . '_' . $pi;
+                $releaseOld = '__aot_ps_release_' . $id . '_' . $pi;
                 $asm->movRFromBp(X64::R10, -8);       // object
                 $asm->movRFromMem32(X64::RCX, X64::R10, 16 + $slot * 8);
                 $asm->movRFromBp(X64::R11, -24);     // replacement value
                 $asm->cmpRR(X64::RCX, X64::R11);
+                $asm->jne($releaseOld);
+                // A regular assignment shared its borrowed RHS before this
+                // call, so even an identical pointer must drop the old owner.
+                // A raw COW write transfers ownership and must keep it.
+                $asm->movRFromBp(X64::R10, -32);
+                $asm->testRR(X64::R10, X64::R10);
                 $asm->je($sameValue);
+                $asm->label($releaseOld);
                 $asm->subImm(X64::RSP, 32);
                 $asm->call('rt_release');
                 $asm->addImm(X64::RSP, 32);
@@ -2870,6 +2879,7 @@ final class Compiler
             $asm->movRFromBp(X64::RCX, $objSlot);
             $asm->movRFromBp(X64::RDX, $nameSlot);
             $asm->movRFromBp(X64::R8, $valSlot);
+            $asm->movImm(X64::R9, 1); // RHS was shared; balance old ownership even for same pointer.
             $asm->subImm(X64::RSP, 32);
             $asm->call('__aot_prop_set_dyn');
             $asm->addImm(X64::RSP, 32);
@@ -7861,6 +7871,7 @@ final class Compiler
             $asm->movRFromBp(X64::RCX, $objSlot);
             $asm->movRFromBp(X64::RDX, $nameSlot);
             $asm->movRFromBp(X64::R8, $valSlot);
+            $asm->zero(X64::R9); // raw COW write transfers the detached value.
             $asm->subImm(X64::RSP, 32);
             $asm->call('__aot_prop_set_dyn');
             $asm->addImm(X64::RSP, 32);
