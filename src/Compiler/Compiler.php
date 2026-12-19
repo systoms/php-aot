@@ -7247,6 +7247,10 @@ final class Compiler
                 $asm->addImm(X64::RSP, 32);
                 continue;
             }
+            if ($item->key !== null) {
+                $this->compileExpr($item->key);
+                $asm->movToBp($keySlot, X64::RAX);
+            }
             // A by-reference array item must store the shared TYPE_REF box,
             // not the variable's current value. Otherwise later writes through
             // either alias are invisible to the array (and COW copies).
@@ -7258,12 +7262,7 @@ final class Compiler
                 $this->scope->setConstString($refName, null);
                 $this->emitBoxVar($refName);
                 $this->emitLoadVarRawIntoRax($refName);
-            } elseif ($item->key === null) {
-                // No explicit key: PHP picks max integer key + 1.
-                $this->compileExpr($item->value);
             } else {
-                $this->compileExpr($item->key);
-                $asm->movToBp($keySlot, X64::RAX);
                 $this->compileExpr($item->value);
             }
 
