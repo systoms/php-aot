@@ -46,9 +46,18 @@ echo "cwd=", getcwd(), "\n";
 echo "rp_abs=", realpath("/a/b/../c/./d"), "\n";
 echo "rp_rel=", realpath("."), "\n";
 PHP
-compile "$TMP/info.php" "$TMP/info"
-chmod +x "$TMP/info"
-"$TMP/info" 2>&1
+if ! compile "$TMP/info.php" "$TMP/info"; then
+  echo "FAIL argv_cwd_realpath (compile)"
+  FAIL=$((FAIL+1))
+else
+  chmod +x "$TMP/info"
+  if ! "$TMP/info" >"$TMP/info.out" 2>&1; then
+    echo "FAIL argv_cwd_realpath (execution)"
+    FAIL=$((FAIL+1))
+  else
+    cat "$TMP/info.out"
+  fi
+fi
 
 echo
 echo "$PASS passed, $FAIL failed"
