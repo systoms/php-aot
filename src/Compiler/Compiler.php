@@ -281,6 +281,12 @@ final class Compiler
             }
         };
         $scan($ast);
+        // Some standard-library functions are referenced by compiler-emitted
+        // fast paths rather than by source-level FuncCall nodes. Keep these
+        // explicit roots in sync with literal $this->functions[...] lookups.
+        foreach (['__aot_is_abs_path', '__aot_sanitize_ident', 'intval', 'stripcslashes'] as $internalName) {
+            if (isset($known[$internalName])) $queue[$internalName] = true;
+        }
         while ($queue) {
             $name = array_key_first($queue);
             unset($queue[$name]);
