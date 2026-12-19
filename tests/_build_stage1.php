@@ -7,13 +7,21 @@ require 'E:/study/aot/vendor/autoload.php';
 require 'E:/study/aot/src/Backend/Buffer.php';
 require 'E:/study/aot/src/Backend/X64.php';
 require 'E:/study/aot/src/Backend/PE.php';
+require 'E:/study/aot/src/Backend/ELF.php';
 require 'E:/study/aot/src/Compiler/Runtime.php';
 require 'E:/study/aot/src/Compiler/GeneratorRuntime.php';
 require 'E:/study/aot/src/Compiler/Stdlib.php';
 require 'E:/study/aot/src/Compiler/Compiler.php';
 
-$input = $argv[1] ?? 'tests/_stage1_full.php';
-$out = $argv[2] ?? 'tests/_stage2.exe';
+$os = 'pe';
+$pos = [];
+foreach (array_slice($argv, 1) as $a) {
+    if ($a === '--target=linux' || $a === '--target=elf') { $os = 'elf'; continue; }
+    if ($a === '--target=pe' || $a === '--target=windows') { $os = 'pe'; continue; }
+    $pos[] = $a;
+}
+$input = $pos[0] ?? 'tests/_stage1_full.php';
+$out = $pos[1] ?? ($os === 'elf' ? 'tests/_stage2_linux' : 'tests/_stage2.exe');
 $t0 = microtime(true);
 
 $code = file_get_contents('E:/study/aot/' . $input);
@@ -24,15 +32,22 @@ $ast = $parser->parse($code);
 if ($ast === null) { fwrite(STDERR, "PARSEFAIL\n"); exit(1); }
 $asm = new \Aot\Backend\X64();
 $data = new \Aot\Compiler\DataSection();
-$compiler = new \Aot\Compiler\Compiler($asm, $data);
+$compiler = new \Aot\Compiler\Compiler($asm, $data, $os);
 $compiler->setBaseDir('E:/study/aot/tests', 'E:/study/aot/' . $input);
 $compiler->compileProgram($ast);
-$imports = \Aot\Compiler\Runtime::imports();
+$imports = \Aot\Compiler\Runtime::imports($os);
 $code2 = $asm->code();
-$layout = \Aot\Backend\PE::layout($imports, strlen($code2));
-$ov = $layout['iatRvas'];
-$dataBase = $layout['rdataRva'] + $layout['userDataOffset'];
-foreach ($data->offsets() as $label => $off) $ov[$label] = $dataBase + $off;
+if ($os === 'elf') {
+    $layout = \Aot\Backend\ELF::layout($imports, strlen($code2), strlen($data->blob()));
+    $ov = [];
+    $dataBase = $layout['dataFileOff'];
+    foreach ($data->offsets() as $label => $off) $ov[$label] = $dataBase + $off;
+} else {
+    $layout = \Aot\Backend\PE::layout($imports, strlen($code2));
+    $ov = $layout['iatRvas'];
+    $dataBase = $layout['rdataRva'] + $layout['userDataOffset'];
+    foreach ($data->offsets() as $label => $off) $ov[$label] = $dataBase + $off;
+}
 
 $rc = new ReflectionClass($asm);
 $pFix = $rc->getProperty('fixups'); $pFix->setAccessible(true);
@@ -62,6 +77,10 @@ foreach ($patches as $at => $disp) {
     $prev = $at + 4;
 }
 if ($prev < $len) $outCode .= substr($code2, $prev);
-$exe = \Aot\Backend\PE::build($outCode, $imports, $data->blob(), $layout['iatRvas'], $labels['_start']);
+if ($os === 'elf') {
+    $exe = \Aot\Backend\ELF::build($outCode, $imports, $data->blob(), $labels['_start']);
+} else {
+    $exe = \Aot\Backend\PE::build($outCode, $imports, $data->blob(), $layout['iatRvas'], $labels['_start']);
+}
 file_put_contents('E:/study/aot/' . $out, $exe);
 fprintf(STDERR, "BUILT %s bytes=%d fixups=%d time=%.1fs\n", $out, strlen($exe), count($patches), microtime(true) - $t0);

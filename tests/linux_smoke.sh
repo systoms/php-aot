@@ -1,19 +1,55 @@
 #!/usr/bin/env bash
 # Linux smoke test for the AOT compiler's ELF64 backend.
-# Run inside WSL (or any Linux x86-64) from the repo root:
-#   bash tests/linux_smoke.sh
-set -euo pipefail
-cd "$(dirname "$0")/.."
+# Run inside WSL/Linux x86-64 from anywhere; it cd's to the repo root itself.
+# Requires host PHP (any 8.x) to drive the compiler (bin/aot).
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 1
 
-cat > /tmp/_aot_hello.php <<'PHP'
+PHP=${PHP:-php}
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+PASS=0; FAIL=0
+
+compile() { # $1=php-src-file  $2=out-exe
+  "$PHP" bin/aot compile "$1" -o "$2" --target linux >/dev/null 2>&1
+}
+
+check() { # $1=name $2=expected $3=php-body
+  local src="$TMP/$1.php" exe="$TMP/$1"
+  printf '<?php\n%s\n' "$3" > "$src"
+  if ! compile "$src" "$exe"; then echo "FAIL $1 (compile)"; FAIL=$((FAIL+1)); return; fi
+  chmod +x "$exe"
+  local out rc
+  out=$("$exe" 2>&1); rc=$?
+  if [ "$out" = "$2" ] && [ "$rc" = "0" ]; then echo "PASS $1"; PASS=$((PASS+1));
+  else echo "FAIL $1: got '$out' (rc=$rc) want '$2'"; FAIL=$((FAIL+1)); fi
+}
+
+# --- basic compute & control flow (deterministic) ---
+check echo_int       '42|hello'   'echo 40+2, "|hello";'
+check echo_bool      '1|'         'echo 3<5, "|", 5<3;'
+check loop           '0123'       '$i=0; while($i<4){ echo $i; $i=$i+1; }'
+check array          '3103099'    '$a=[10,20,30]; echo count($a), $a[0], $a[2]; $a[1]=99; echo $a[1];'
+check func           '42'         'function add($a,$b){return $a+$b;} echo add(11,31);'
+check strpos         '1:4'        '$s="ab\nab\n"; echo strpos($s,"b"), ":", strrpos($s,"b");'
+check substr_count   '2'          'echo substr_count("ab\nab\n","\n");'
+
+# --- file I/O via syscalls (openat/read/write/lseek/close) ---
+check file_roundtrip 'hello|5|1|' 'file_put_contents("/tmp/aot_fio.txt","hello"); $d=file_get_contents("/tmp/aot_fio.txt"); echo $d,"|",filesize("/tmp/aot_fio.txt"),"|",file_exists("/tmp/aot_fio.txt"),"|",file_exists("/tmp/aot_nope.txt");'
+
+# --- argv() / getcwd() (informational: exact values depend on invocation) ---
+echo "--- argv / cwd / realpath (informational) ---"
+cat > "$TMP/info.php" <<'PHP'
 <?php
-echo "hello from AOT|", (6*7), "|", 3 < 5, "\n";
+echo "argv0=", argv()[0], "\n";
+echo "cwd=", getcwd(), "\n";
+echo "rp_abs=", realpath("/a/b/../c/./d"), "\n";
+echo "rp_rel=", realpath("."), "\n";
 PHP
+compile "$TMP/info.php" "$TMP/info"
+chmod +x "$TMP/info"
+"$TMP/info" 2>&1
 
-# Host PHP builds a static ELF64 executable (no libc / no loader).
-php bin/aot compile /tmp/_aot_hello.php -o /tmp/_aot_hello --target linux
-
-echo "--- running ELF ---"
-chmod +x /tmp/_aot_hello
-/tmp/_aot_hello
-echo "exit=$?"
+echo
+echo "$PASS passed, $FAIL failed"
+[ "$FAIL" = "0" ]

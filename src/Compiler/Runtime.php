@@ -4076,13 +4076,245 @@ final class Runtime
         $asm->movImm(X64::RAX, Value::FALSE_);
         $asm->movRR(X64::RSP, X64::RBP); $asm->pop(X64::RBP); $asm->ret();
 
-        // ---- rt_realpath(RCX=path) -> identity for now ----
+        self::emitRealpathLinux($asm);
+    }
+
+    /**
+     * rt_realpath(RCX=tagged path) -> tagged absolute normalized path, or the
+     * input path on failure. Equivalent in spirit to the PE backend's
+     * GetFullPathNameA: makes the path absolute and resolves '.', '..' and
+     * repeated '/' textually. It does not require the path to exist and does
+     * not resolve symlinks (the compiler only needs canonicalization).
+     */
+    private static function emitRealpathLinux(X64 $asm): void
+    {
         $asm->label('rt_realpath');
-        $asm->movRR(X64::RAX, X64::RCX);
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 160);
+        $asm->movToBp(-8, X64::RCX);                     // path obj
+        $asm->movRFromMem32(X64::R10, X64::RCX, 8);     // pathlen
+        $asm->movToBp(-88, X64::R10);                    // pathlen
+        $asm->lea(X64::R11, X64::RCX, 16);               // path bytes
+        $asm->movToBp(-16, X64::R11);                    // src (tentative)
+        $asm->movToBp(-24, X64::R10);                    // srclen (tentative)
+        $asm->movzxByteFromMem(X64::RAX, X64::R11, 0);
+        $asm->cmpImm(X64::RAX, 0x2F);                    // '/'
+        $asm->je('rt_rp_alloc_out');
+
+        // Relative: build "cwd + '/' + path" into a fresh buffer.
+        $asm->subImm(X64::RSP, 32); $asm->call('rt_cwd'); $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-64, X64::RAX);                    // cwd obj | FALSE_
+        $asm->movRR(X64::R10, X64::RAX);
+        $asm->andImm(X64::R10, 0xF);
+        $asm->jne('rt_rp_fallback');
+        $asm->movRFromMem0(X64::R10, X64::RAX);
+        $asm->cmpImm(X64::R10, Value::TYPE_STRING);
+        $asm->jne('rt_rp_fallback');
+        $asm->movRFromMem32(X64::R10, X64::RAX, 8);      // cwdlen
+        $asm->movRFromBp(X64::R11, -88);                 // pathlen
+        $asm->addRR(X64::R10, X64::R11);
+        $asm->addImm(X64::R10, 1);
+        $asm->movToBp(-24, X64::R10);                    // srclen = cwdlen+1+pathlen
+        $asm->addImm(X64::R10, 1);
+        $asm->movRR(X64::RCX, X64::R10);
+        $asm->subImm(X64::RSP, 32); $asm->call('rt_alloc'); $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-16, X64::RAX);                    // src buffer
+        $asm->movRFromBp(X64::R10, -64);                 // cwd obj
+        $asm->movRFromMem32(X64::R11, X64::R10, 8);      // cwdlen
+        $asm->movToBp(-72, X64::R11);
+        $asm->lea(X64::R11, X64::R10, 16);               // cwd bytes
+        $asm->zero(X64::R8);                             // k
+        $asm->label('rt_rp_cpycwd');
+        $asm->movRFromBp(X64::R10, -72);                 // cwdlen
+        $asm->cmpRR(X64::R8, X64::R10);
+        $asm->jae('rt_rp_cpycwd_done');
+        $asm->movRR(X64::R9, X64::R8);
+        $asm->addRR(X64::R9, X64::R11);                  // &cwd[k]
+        $asm->movzxByteFromMem(X64::RAX, X64::R9, 0);
+        $asm->movRFromBp(X64::R9, -16);                  // src
+        $asm->addRR(X64::R9, X64::R8);                   // &src[k]
+        $asm->movByteFromAl(X64::R9, 0);
+        $asm->addImm(X64::R8, 1);
+        $asm->jmp('rt_rp_cpycwd');
+        $asm->label('rt_rp_cpycwd_done');
+        $asm->movRFromBp(X64::R9, -16);                  // src
+        $asm->movRFromBp(X64::R10, -72);                 // cwdlen
+        $asm->addRR(X64::R9, X64::R10);                  // &src[cwdlen]
+        $asm->movByteImm(X64::R9, 0, 0x2F);              // '/'
+        $asm->zero(X64::R8);                             // k
+        $asm->label('rt_rp_cpypath');
+        $asm->movRFromBp(X64::R10, -88);                 // pathlen
+        $asm->cmpRR(X64::R8, X64::R10);
+        $asm->jae('rt_rp_cpypath_done');
+        $asm->movRFromBp(X64::R11, -8);                  // path obj
+        $asm->lea(X64::R11, X64::R11, 16);               // path bytes
+        $asm->movRR(X64::R9, X64::R8);
+        $asm->addRR(X64::R9, X64::R11);                  // &path[k]
+        $asm->movzxByteFromMem(X64::RAX, X64::R9, 0);
+        $asm->movRFromBp(X64::R11, -72);                 // cwdlen
+        $asm->addImm(X64::R11, 1);
+        $asm->addRR(X64::R11, X64::R8);                  // cwdlen+1+k
+        $asm->movRFromBp(X64::R9, -16);                  // src
+        $asm->addRR(X64::R9, X64::R11);                  // &src[cwdlen+1+k]
+        $asm->movByteFromAl(X64::R9, 0);
+        $asm->addImm(X64::R8, 1);
+        $asm->jmp('rt_rp_cpypath');
+        $asm->label('rt_rp_cpypath_done');
+
+        // Allocate output, seed with root '/', then normalize.
+        $asm->label('rt_rp_alloc_out');
+        $asm->movRFromBp(X64::R10, -24);                 // srclen
+        $asm->addImm(X64::R10, 1);
+        $asm->movRR(X64::RCX, X64::R10);
+        $asm->subImm(X64::RSP, 32); $asm->call('rt_alloc'); $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-32, X64::RAX);                    // out
+        $asm->movByteImm(X64::RAX, 0, 0x2F);             // out[0] = '/'
+        $asm->movImm(X64::R10, 1);
+        $asm->movToBp(-40, X64::R10);                    // outlen = 1
+        $asm->zero(X64::R10);
+        $asm->movToBp(-48, X64::R10);                    // i = 0
+
+        // Skip run of slashes.
+        $asm->label('rt_rp_norm');
+        $asm->movRFromBp(X64::R10, -48);                 // i
+        $asm->movRFromBp(X64::R11, -24);                 // srclen
+        $asm->cmpRR(X64::R10, X64::R11);
+        $asm->jae('rt_rp_end');
+        $asm->movRFromBp(X64::R11, -16);                 // src
+        $asm->addRR(X64::R11, X64::R10);                 // &src[i]
+        $asm->movzxByteFromMem(X64::RAX, X64::R11, 0);
+        $asm->cmpImm(X64::RAX, 0x2F);
+        $asm->jne('rt_rp_comp');
+        $asm->addImm(X64::R10, 1);
+        $asm->movToBp(-48, X64::R10);
+        $asm->jmp('rt_rp_norm');
+
+        // Component [start, i).
+        $asm->label('rt_rp_comp');
+        $asm->movToBp(-56, X64::R10);                    // start = i
+        $asm->label('rt_rp_compscan');
+        $asm->movRFromBp(X64::R10, -48);                 // i
+        $asm->movRFromBp(X64::R11, -24);                 // srclen
+        $asm->cmpRR(X64::R10, X64::R11);
+        $asm->jae('rt_rp_compdone');
+        $asm->movRFromBp(X64::R11, -16);                 // src
+        $asm->addRR(X64::R11, X64::R10);
+        $asm->movzxByteFromMem(X64::RAX, X64::R11, 0);
+        $asm->cmpImm(X64::RAX, 0x2F);
+        $asm->je('rt_rp_compdone');
+        $asm->addImm(X64::R10, 1);
+        $asm->movToBp(-48, X64::R10);
+        $asm->jmp('rt_rp_compscan');
+        $asm->label('rt_rp_compdone');
+        $asm->movRFromBp(X64::R10, -48);                 // i
+        $asm->movRFromBp(X64::R11, -56);                 // start
+        $asm->subRR(X64::R10, X64::R11);                 // comp_len
+        $asm->movToBp(-80, X64::R10);
+        $asm->cmpImm(X64::R10, 1);
+        $asm->jne('rt_rp_dotdot');
+        $asm->movRFromBp(X64::R11, -56);
+        $asm->movRFromBp(X64::R9, -16);
+        $asm->addRR(X64::R9, X64::R11);                  // &src[start]
+        $asm->movzxByteFromMem(X64::RAX, X64::R9, 0);
+        $asm->cmpImm(X64::RAX, 0x2E);                    // '.'
+        $asm->jne('rt_rp_append');
+        $asm->jmp('rt_rp_norm');                         // skip "."
+        $asm->label('rt_rp_dotdot');
+        $asm->cmpImm(X64::R10, 2);
+        $asm->jne('rt_rp_append');
+        $asm->movRFromBp(X64::R11, -56);
+        $asm->movRFromBp(X64::R9, -16);
+        $asm->addRR(X64::R9, X64::R11);
+        $asm->movzxByteFromMem(X64::RAX, X64::R9, 0);
+        $asm->cmpImm(X64::RAX, 0x2E);
+        $asm->jne('rt_rp_append');
+        $asm->addImm(X64::R9, 1);
+        $asm->movzxByteFromMem(X64::RAX, X64::R9, 0);
+        $asm->cmpImm(X64::RAX, 0x2E);
+        $asm->jne('rt_rp_append');
+        $asm->jmp('rt_rp_pop');
+
+        // Pop the last component from the output ("..").
+        $asm->label('rt_rp_pop');
+        $asm->movRFromBp(X64::R10, -40);                 // outlen
+        $asm->cmpImm(X64::R10, 1);
+        $asm->jle('rt_rp_norm');
+        $asm->subImm(X64::R10, 1);
+        $asm->movToBp(-40, X64::R10);
+        $asm->label('rt_rp_popback');
+        $asm->movRFromBp(X64::R10, -40);
+        $asm->cmpImm(X64::R10, 1);
+        $asm->jle('rt_rp_norm');
+        $asm->movRFromBp(X64::R11, -32);                 // out
+        $asm->addRR(X64::R11, X64::R10);
+        $asm->subImm(X64::R11, 1);                       // &out[outlen-1]
+        $asm->movzxByteFromMem(X64::RAX, X64::R11, 0);
+        $asm->cmpImm(X64::RAX, 0x2F);
+        $asm->je('rt_rp_norm');
+        $asm->subImm(X64::R10, 1);
+        $asm->movToBp(-40, X64::R10);
+        $asm->jmp('rt_rp_popback');
+
+        // Append component to output.
+        $asm->label('rt_rp_append');
+        $asm->movRFromBp(X64::R10, -40);                 // outlen
+        $asm->movRFromBp(X64::R11, -32);                 // out
+        $asm->movRR(X64::R9, X64::R11);
+        $asm->addRR(X64::R9, X64::R10);
+        $asm->subImm(X64::R9, 1);                        // &out[outlen-1]
+        $asm->movzxByteFromMem(X64::RAX, X64::R9, 0);
+        $asm->cmpImm(X64::RAX, 0x2F);
+        $asm->je('rt_rp_appendcopy');
+        $asm->movByteImm(X64::R9, 1, 0x2F);              // out[outlen] = '/'
+        $asm->addImm(X64::R10, 1);
+        $asm->movToBp(-40, X64::R10);
+        $asm->label('rt_rp_appendcopy');
+        $asm->zero(X64::R8);                             // k
+        $asm->label('rt_rp_copyk');
+        $asm->movRFromBp(X64::R10, -80);                 // comp_len
+        $asm->cmpRR(X64::R8, X64::R10);
+        $asm->jae('rt_rp_copydone');
+        $asm->movRFromBp(X64::R9, -56);                  // start
+        $asm->addRR(X64::R9, X64::R8);                   // start+k
+        $asm->movRFromBp(X64::R10, -16);                 // src
+        $asm->addRR(X64::R10, X64::R9);                  // &src[start+k]
+        $asm->movzxByteFromMem(X64::RAX, X64::R10, 0);
+        $asm->movRFromBp(X64::R11, -32);                 // out
+        $asm->movRFromBp(X64::R9, -40);                  // outlen
+        $asm->addRR(X64::R11, X64::R9);                  // out+outlen
+        $asm->addRR(X64::R11, X64::R8);                  // out+outlen+k
+        $asm->movByteFromAl(X64::R11, 0);
+        $asm->addImm(X64::R8, 1);
+        $asm->jmp('rt_rp_copyk');
+        $asm->label('rt_rp_copydone');
+        $asm->movRFromBp(X64::R10, -40);
+        $asm->movRFromBp(X64::R11, -80);                 // comp_len
+        $asm->addRR(X64::R10, X64::R11);
+        $asm->movToBp(-40, X64::R10);
+        $asm->jmp('rt_rp_norm');
+
+        $asm->label('rt_rp_end');
+        $asm->movRFromBp(X64::R10, -32);                 // out
+        $asm->movRFromBp(X64::R11, -40);                 // outlen
+        $asm->addRR(X64::R10, X64::R11);                 // &out[outlen]
+        $asm->movByteImm(X64::R10, 0, 0);                // NUL
+        $asm->movRFromBp(X64::RCX, -32);
+        $asm->movRFromBp(X64::RDX, -40);
+        $asm->subImm(X64::RSP, 32); $asm->call('rt_new_string'); $asm->addImm(X64::RSP, 32);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+
+        $asm->label('rt_rp_fallback');
+        $asm->movRFromBp(X64::RAX, -8);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
         $asm->ret();
     }
 
     private static function emitFileIO(X64 $asm): void
+
     {
         if (self::$target === 'elf') {
             self::emitFileIOLinux($asm);

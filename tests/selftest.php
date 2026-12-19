@@ -7,26 +7,36 @@ require __DIR__ . '/../vendor/autoload.php';
 
 use Aot\Backend\X64;
 use Aot\Backend\PE;
+use Aot\Backend\ELF;
 use Aot\Compiler\Compiler;
 use Aot\Compiler\DataSection;
 use Aot\Compiler\Runtime;
 use PhpParser\ParserFactory;
 
-function compileSource(string $source, ?string $baseDir = null): string
+function compileSource(string $source, ?string $baseDir = null, string $target = 'pe'): string
 {
     $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($source);
     $asm = new X64();
     $data = new DataSection();
-    $compiler = new Compiler($asm, $data);
+    $compiler = new Compiler($asm, $data, $target);
     if ($baseDir !== null) $compiler->setBaseDir($baseDir);
     $compiler->compileProgram($ast);
 
-    $imports = Runtime::imports();
+    $imports = Runtime::imports($target);
     $code = $asm->code();
-    $layout = PE::layout($imports, strlen($code));
-
     $offsets = $data->offsets();
 
+    if ($target === 'elf') {
+        $layout = ELF::layout($imports, strlen($code), strlen($data->blob()));
+        $ov = [];
+        $base = $layout['dataFileOff'];
+        foreach ($offsets as $label => $off) $ov[$label] = $base + $off;
+        $asm->link(0x1000, $ov);
+        $code = $asm->code();
+        return ELF::build($code, $imports, $data->blob(), $asm->labels()['_start']);
+    }
+
+    $layout = PE::layout($imports, strlen($code));
     $ov = $layout['iatRvas'];
     foreach ($imports as $fn => $dll) {
         if (isset($layout['iatRvas'][$fn])) $ov[$fn] = $layout['iatRvas'][$fn];
@@ -40,8 +50,11 @@ function compileSource(string $source, ?string $baseDir = null): string
 }
 
 /** @return array{out:string,code:int} */
-function runExe(string $exePath): array
+function runExe(string $exePath, string $target = 'pe'): array
 {
+    if ($target === 'elf') {
+        @chmod($exePath, 0755);
+    }
     $outFile = $exePath . '.out';
     $cmd = escapeshellarg($exePath) . ' > ' . escapeshellarg($outFile) . ' 2>&1';
     passthru($cmd, $code);
@@ -1824,6 +1837,16 @@ echo function_exists('\strlen') ? '1' : '0';
 SRC, '11011111', 0],
 ];
 
+// Optional --target=linux runs the suite against the ELF64 backend (inside
+// WSL/Linux). Default 'pe' targets Windows PE32+.
+$selftestTarget = 'pe';
+for ($i = 1; $i < $argc; $i++) {
+    if ($argv[$i] === '--target' && isset($argv[$i + 1])) {
+        $t = strtolower($argv[$i + 1]);
+        if ($t === 'linux' || $t === 'elf') $selftestTarget = 'elf';
+    }
+}
+
 $dir = __DIR__ . '/fixtures';
 if (!is_dir($dir)) mkdir($dir, 0777, true);
 
@@ -1831,11 +1854,11 @@ $pass = 0;
 $fail = 0;
 foreach ($tests as $name => [$src, $expectOut, $expectCode]) {
     $php = $dir . '/st_' . $name . '.php';
-    $exe = $dir . '/st_' . $name . '.exe';
+    $exe = $dir . '/st_' . $name . ($selftestTarget === 'elf' ? '' : '.exe');
     file_put_contents($php, $src);
     try {
-        file_put_contents($exe, compileSource($src, $dir));
-        $r = runExe($exe);
+        file_put_contents($exe, compileSource($src, $dir, $selftestTarget));
+        $r = runExe($exe, $selftestTarget);
         if ($r['out'] === $expectOut && $r['code'] === $expectCode) {
             echo "PASS  {$name}\n";
             $pass++;
@@ -1862,7 +1885,7 @@ $errorTests = [
 ];
 foreach ($errorTests as $name => [$src, $needle]) {
     try {
-        compileSource($src, $dir);
+        compileSource($src, $dir, $selftestTarget);
         echo "FAIL  {$name}\n      expected compile error containing: {$needle}\n";
         $fail++;
     } catch (\Throwable $e) {

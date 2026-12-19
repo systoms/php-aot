@@ -8,6 +8,10 @@
 
 # Build and test artifacts
 *.exe
+tests/_stage1_linux
+tests/_stage2_linux
+tests/_stage3_linux
+tests/_stage*_v*.exe
 tests/_selftest_*.bin
 tests/_labels.txt
 tests/_samp_out.txt
