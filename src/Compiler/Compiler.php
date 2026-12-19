@@ -6007,18 +6007,18 @@ final class Compiler
             if ($a->name !== null) {
                 $sawNamed = true;
                 if ($paramNames === null) {
-                    throw new \\RuntimeException(
+                    throw new \RuntimeException(
                         "Cannot resolve named argument $" . $a->name->toString() . " for this callable"
                     );
                 }
                 $idx = array_search($a->name->toString(), $paramNames, true);
                 if ($idx === false) {
-                    throw new \\RuntimeException(
+                    throw new \RuntimeException(
                         "Unknown named parameter $" . $a->name->toString()
                     );
                 }
                 if (isset($slots[$idx])) {
-                    throw new \\RuntimeException(
+                    throw new \RuntimeException(
                         "Named parameter $" . $a->name->toString() . " overwrites a previous argument"
                     );
                 }
@@ -6026,7 +6026,7 @@ final class Compiler
                 $pos = max($pos, $idx + 1);
             } else {
                 if ($sawNamed) {
-                    throw new \\RuntimeException('Cannot use positional argument after named argument');
+                    throw new \RuntimeException('Cannot use positional argument after named argument');
                 }
                 while (isset($slots[$pos])) $pos++;
                 $slots[$pos] = $a;
@@ -6164,8 +6164,8 @@ final class Compiler
         $written = [];
         foreach ($args as $i => $arg) {
             if (!is_int($i) || $i < 0 || $i >= $total) continue;
-            if ($arg instanceof Node\\Arg) {
-                if (!empty($byRef[$i]) && $arg->value instanceof Expr\\Variable && is_string($arg->value->name)) {
+            if ($arg instanceof Node\Arg) {
+                if (!empty($byRef[$i]) && $arg->value instanceof Expr\Variable && is_string($arg->value->name)) {
                     // Pass the shared box pointer so callee writes propagate.
                     $vname = $arg->value->name;
                     $this->emitBoxVar($vname);
