@@ -6791,7 +6791,7 @@ final class Compiler
             // Do this before emitting any code for the callable expression so
             // the unsupported construct is a deterministic compile-time error.
             if ($this->hasSpreadArgs($node->args)) {
-                throw new \\RuntimeException('Argument unpacking for dynamic closure calls is not supported');
+                throw new \RuntimeException('Argument unpacking for dynamic closure calls is not supported');
             }
             $slot = $this->allocTemps(1)[0];
             $this->compileExpr($node->name);          // RAX = candidate callable
