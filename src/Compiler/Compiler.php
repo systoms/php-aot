@@ -1346,13 +1346,12 @@ final class Compiler
                     $excluded[$other->toString()][$m] = true;
                 }
             } elseif ($ad instanceof Stmt\TraitUseAdaptation\Alias) {
-                if ($ad->newName !== null) {
-                    $aliases[] = [
-                        $ad->trait !== null ? $ad->trait->toString() : null,
-                        strtolower($ad->method->toString()),
-                        $ad->newName->toString(),
-                    ];
-                }
+                $aliases[] = [
+                    'trait' => $ad->trait !== null ? $ad->trait->toString() : null,
+                    'method' => strtolower($ad->method->toString()),
+                    'name' => $ad->newName !== null ? $ad->newName->toString() : null,
+                    'modifier' => $ad->newModifier,
+                ];
             }
         }
         $out = [];
@@ -1372,22 +1371,50 @@ final class Compiler
                 $out[] = $st;
             }
         }
-        foreach ($aliases as [$tn, $m, $newname]) {
-            $candidates = $tn !== null ? [$tn] : array_map(fn($x) => $x->toString(), $use->traits);
-            $found = null;
+        foreach ($aliases as $alias) {
+            $candidates = $alias['trait'] !== null
+                ? [$alias['trait']]
+                : array_map(fn($x) => $x->toString(), $use->traits);
+            $matches = [];
             foreach ($candidates as $cand) {
                 foreach ($traitStmts[$cand] ?? [] as $st) {
-                    if ($st instanceof Stmt\ClassMethod && strtolower($st->name->toString()) === $m) {
-                        $found = $st;
-                        break 2;
+                    if ($st instanceof Stmt\ClassMethod
+                        && strtolower($st->name->toString()) === $alias['method']) {
+                        $matches[] = $st;
                     }
                 }
             }
-            if ($found !== null) {
-                $copy = clone $found;
-                $copy->name = new Node\Identifier($newname);
-                $out[] = $copy;
+            // An unqualified adaptation is only unambiguous when exactly one
+            // imported trait contributes the named method.
+            if (count($matches) !== 1) continue;
+            $found = $matches[0];
+            if ($alias['name'] === null) {
+                // "method as protected" changes the imported method itself.
+                foreach ($out as $idx => $member) {
+                    if ($member instanceof Stmt\ClassMethod
+                        && strtolower($member->name->toString()) === $alias['method']
+                        && ($alias['trait'] === null
+                            || $member->getAttribute('aot_trait') === $alias['trait'])) {
+                        if ($alias['modifier'] !== null) {
+                            $member->flags &= ~(Stmt\Class_::MODIFIER_PUBLIC
+                                | Stmt\Class_::MODIFIER_PROTECTED
+                                | Stmt\Class_::MODIFIER_PRIVATE);
+                            $member->flags |= $alias['modifier'];
+                        }
+                        $out[$idx] = $member;
+                    }
+                }
+                continue;
             }
+            $copy = clone $found;
+            $copy->name = new Node\Identifier($alias['name']);
+            if ($alias['modifier'] !== null) {
+                $copy->flags &= ~(Stmt\Class_::MODIFIER_PUBLIC
+                    | Stmt\Class_::MODIFIER_PROTECTED
+                    | Stmt\Class_::MODIFIER_PRIVATE);
+                $copy->flags |= $alias['modifier'];
+            }
+            $out[] = $copy;
         }
         return $out;
     }
@@ -1645,6 +1672,8 @@ final class Compiler
                     'params'     => $member->params,
                     'stmts'      => $member->stmts,
                     'static'     => $member->isStatic(),
+                    'visibility' => $member->isPrivate() ? 'private' : ($member->isProtected() ? 'protected' : 'public'),
+                    'final'      => ($member->flags & Stmt\Class_::MODIFIER_FINAL) !== 0,
                     'variadic'   => $this->hasVariadic($member->params),
                     'abstract'   => ($member->flags & Stmt\Class_::MODIFIER_ABSTRACT) !== 0,
                     'owner'      => $name,
@@ -1662,6 +1691,7 @@ final class Compiler
         $this->rawClasses[$name] = [
             'parent'       => $parent,
             'abstract'     => $isAbstract,
+            'final'        => ($node->flags & Stmt\Class_::MODIFIER_FINAL) !== 0,
             'implements'   => $implements,
             'props'        => $props,
             'propDefaults' => $propDefaults,
