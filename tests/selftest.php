@@ -1928,14 +1928,14 @@ foreach ($tests as $name => [$src, $expectOut, $expectCode]) {
     @unlink($exe);
     @unlink($exe . '.out');
     if (file_put_contents($php, $src) === false) {
-        echo "ERROR {$name}: could not write fixture {$php}\\n";
+        echo "ERROR {$name}: could not write fixture {$php}\n";
         $fail++;
         continue;
     }
     try {
         $binary = compileSource($src, $dir, $selftestTarget);
         if (file_put_contents($exe, $binary) !== strlen($binary)) {
-            throw new \\RuntimeException("could not write executable {$exe}");
+            throw new \RuntimeException("could not write executable {$exe}");
         }
         $r = runExe($exe, $selftestTarget);
         if ($r['out'] === $expectOut && $r['code'] === $expectCode) {
