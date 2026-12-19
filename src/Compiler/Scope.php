@@ -69,7 +69,7 @@ final class Scope
     private $prefix;
 
     /** @var int number of scratch slots reserved for temporary expression values */
-    const SCRATCH_SLOTS = 128;
+    const SCRATCH_SLOTS = 160;
 
     public function __construct(string $prefix = 'fn')
     {
