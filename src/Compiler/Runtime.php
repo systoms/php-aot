@@ -2515,7 +2515,6 @@ final class Runtime
         $asm->ret();
     }
 
-    /** rt_array_get(array in RCX, key in RDX) -> value or NULL. */
     /** rt_array_find_key(array in RCX, key in RDX) -> tagged position, or 0 when absent. */
     private static function emitArrayFindKey(X64 $asm): void
     {
@@ -2563,6 +2562,7 @@ final class Runtime
         $asm->ret();
     }
 
+    /** rt_array_get(array in RCX, key in RDX) -> value or NULL. */
     private static function emitArrayGet(X64 $asm): void
     {
         $asm->label('rt_array_get');
