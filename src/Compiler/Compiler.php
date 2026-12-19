@@ -6740,7 +6740,19 @@ final class Compiler
             $asm->jne($degrade);
 
             if ($this->hasSpreadArgs($node->args)) {
-                throw new \RuntimeException('Argument unpacking for dynamic closure calls is not supported');
+                // Reuse the dynamic-apply runtime for unpacked closure arguments.
+                // The closure object is also the receiver expected in RCX.
+                $arrSlot = $this->buildArgsArray($node->args);
+                $asm->movRFromBp(X64::R11, $slot);
+                $asm->movRFromMem32(X64::RCX, X64::R11, 8); // closure code pointer
+                $asm->movRFromBp(X64::RDX, $arrSlot);
+                $asm->movImm(X64::R8, 8 | (1 << 20)); // closure ABI: variadic sentinel
+                $asm->movRFromBp(X64::R9, $slot); // closure receiver
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_apply_meth');
+                $asm->addImm(X64::RSP, 32);
+                $this->freeTemps(2);
+                $asm->jmp($done);
             } else {
                 $frame = $this->emitCallArgs($node->args, [X64::RDX, X64::R8, X64::R9], 8, null, true);
                 $asm->movRFromBp(X64::R11, $slot);
