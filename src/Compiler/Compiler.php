@@ -7280,7 +7280,7 @@ final class Compiler
                 // Promote the bucket selected by its actual PHP key to a
                 // persistent reference box. find_key returns the physical
                 // bucket position, which rt_array_ref_at consumes.
-                if (!($target instanceof Expr\\Variable) || !is_string($target->name)) {
+                if (!($target instanceof Expr\Variable) || !is_string($target->name)) {
                     $this->unsupported($list);
                     continue;
                 }
