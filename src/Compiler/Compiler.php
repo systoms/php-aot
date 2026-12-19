@@ -7470,10 +7470,10 @@ final class Compiler
             $ctorParams = $ctor['params'] ?? [];
             if ($this->hasSpreadArgs($node->args)) {
                 if ($ctor === null) {
-                    throw new \\RuntimeException('Cannot unpack arguments for a late-static constructor with an unknown signature');
+                    throw new \RuntimeException('Cannot unpack arguments for a late-static constructor with an unknown signature');
                 }
                 if (!empty($this->paramByRefFlags($ctorParams))) {
-                    throw new \\RuntimeException('Argument unpacking for by-reference parameters is not supported');
+                    throw new \RuntimeException('Argument unpacking for by-reference parameters is not supported');
                 }
                 $arrSlot = $this->buildArgsArray($node->args);
                 $targetSlot = $this->allocTemps(1)[0];
@@ -7610,10 +7610,10 @@ final class Compiler
             $ctorParams = $ctor['params'] ?? [];
             if ($this->hasSpreadArgs($node->args)) {
                 if ($ctor === null) {
-                    throw new \\RuntimeException('Cannot unpack arguments for a late-static constructor with an unknown signature');
+                    throw new \RuntimeException('Cannot unpack arguments for a late-static constructor with an unknown signature');
                 }
                 if (!empty($this->paramByRefFlags($ctorParams))) {
-                    throw new \\RuntimeException('Argument unpacking for by-reference parameters is not supported');
+                    throw new \RuntimeException('Argument unpacking for by-reference parameters is not supported');
                 }
                 $arrSlot = $this->buildArgsArray($node->args);
                 $targetSlot = $this->allocTemps(1)[0];
