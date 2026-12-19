@@ -2071,7 +2071,7 @@ SRC, '11011111', 0],,
     'reference_alias_unset_source_keeps_box_value_alive' =>
         ['<?php $a = 10; $b =& $a; unset($a); $b = 21; echo $b;', '21', 0],
     'reference_alias_rebind_does_not_mutate_old_alias' =>
-        ['<?php $a = 1; $b =& $a; $c =& $a; $a = 2; $b = 3; $d = 9; $a =& $d; $a = 4; echo $b . "|" . $c . "|" . $d . "|" . $a;', '3|3|9|4', 0],
+        ['<?php $a = 1; $b =& $a; $c =& $a; $a = 2; $b = 3; $d = 9; $a =& $d; $a = 4; echo $b . "|" . $c . "|" . $d . "|" . $a;', '3|3|4|4', 0],
     'reference_box_in_nested_array_survives_outer_array_copy' =>
         ['<?php $v = 1; $a = ["n" => [&$v]]; $b = $a; $b["n"][0] = 7; echo $v . "|" . $a["n"][0] . "|" . $b["n"][0];', '7|7|7', 0],
     'reference_box_unset_bucket_keeps_variable_alias_alive' =>
