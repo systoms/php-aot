@@ -6836,6 +6836,7 @@ final class Compiler
             '__aot_cwd'       => 'rt_cwd',
             '__aot_realpath'  => 'rt_realpath',
             '__aot_array_has' => 'rt_array_has',
+            '__aot_array_raw_at' => 'rt_array_raw_at',
             '__aot_array_pop' => 'rt_array_pop',
             '__aot_array_pop_fix' => 'rt_array_pop_fix',
             '__aot_array_last_key' => 'rt_array_last_key',
