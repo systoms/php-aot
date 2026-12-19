@@ -47,5 +47,12 @@ jobs:
           coverage: none
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Lint PHP sources
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path src,tests -Filter *.php -Recurse | ForEach-Object {
+            php -l $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Run self-tests
         run: php tests/selftest.php
