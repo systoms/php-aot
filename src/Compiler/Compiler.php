@@ -164,6 +164,74 @@ final class Compiler
         $this->sourceFile = $file !== null ? $file : $this->baseDir . DIRECTORY_SEPARATOR . 'main.php';
     }
 
+    /**
+     * Reject return declarations whose semantics the current backend cannot
+     * faithfully enforce. A void routine may use bare return, but never return
+     * a value. The never type is rejected until control-flow termination can
+     * be proven and enforced for every path.
+     */
+    private function validateReturnContracts(array $nodes): void
+    {
+        $stack = $nodes;
+        while (!empty($stack)) {
+            $node = array_pop($stack);
+            if (!($node instanceof Node)) continue;
+
+            if ($node instanceof Stmt\\Function_ || $node instanceof Stmt\\ClassMethod
+                || $node instanceof Expr\\Closure || $node instanceof Expr\\ArrowFunction) {
+                $type = $node->returnType;
+                if ($type instanceof Node\\Identifier || $type instanceof Node\\Name) {
+                    $kind = strtolower($type->toString());
+                    $label = $node instanceof Stmt\\ClassMethod
+                        ? 'method ' . $node->name->toString()
+                        : ($node instanceof Stmt\\Function_
+                            ? 'function ' . $node->name->toString() : 'closure');
+                    if ($kind === 'never') {
+                        throw new \\RuntimeException(
+                            "Return type never on {$label} is not supported until all exit paths are verified"
+                        );
+                    }
+                    if ($kind === 'void' && !($node instanceof Expr\\ArrowFunction)) {
+                        $body = $node->stmts ?? [];
+                        $todo = $body;
+                        while (!empty($todo)) {
+                            $stmt = array_pop($todo);
+                            if (!($stmt instanceof Node)) continue;
+                            if ($stmt instanceof Stmt\\Function_ || $stmt instanceof Stmt\\ClassMethod
+                                || $stmt instanceof Expr\\Closure || $stmt instanceof Expr\\ArrowFunction
+                                || $stmt instanceof Stmt\\Class_ || $stmt instanceof Stmt\\Trait_
+                                || $stmt instanceof Stmt\\Interface_ || $stmt instanceof Stmt\\Enum_) {
+                                continue;
+                            }
+                            if ($stmt instanceof Stmt\\Return_ && $stmt->expr !== null) {
+                                throw new \\RuntimeException(
+                                    "A void {$label} must not return a value"
+                                );
+                            }
+                            foreach ($stmt->getSubNodeNames() as $subName) {
+                                $child = $stmt->$subName;
+                                if (is_array($child)) {
+                                    foreach ($child as $item) if ($item instanceof Node) $todo[] = $item;
+                                } elseif ($child instanceof Node) {
+                                    $todo[] = $child;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            foreach ($node->getSubNodeNames() as $subName) {
+                $child = $node->$subName;
+                if (is_array($child)) {
+                    foreach ($child as $item) if ($item instanceof Node) $stack[] = $item;
+                } elseif ($child instanceof Node) {
+                    $stack[] = $child;
+                }
+            }
+        }
+    }
+
     public function compileProgram(array $ast): void
     {
         if ($this->baseDir === null) $this->setBaseDir((string) getcwd());
@@ -181,6 +249,7 @@ final class Compiler
         $tc = $this->traceCb; if ($tc !== null) $tc('P2');
         $ast = $this->injectBuiltinExceptions($ast);
         $ast = $this->rewriteAnonymousClasses($ast);
+        $this->validateReturnContracts($ast);
         $tc = $this->traceCb; if ($tc !== null) $tc('P3');
         $this->mainAst = $ast;
         $this->collectGlobalVars($ast);
