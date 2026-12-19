@@ -9139,7 +9139,7 @@ final class Compiler
             $asm->movRFromBp(X64::RDX, $keySlot);
             $asm->movRFromBp(X64::R8, $boxSlot);
             $asm->subImm(X64::RSP, 32);
-            $asm->call('rt_array_set');
+            $asm->call('rt_array_bind_ref');
             $asm->addImm(X64::RSP, 32);
             $asm->movToBp($baseSlot, X64::RAX);
             $this->emitLValueRawStore($node->var->var, $baseSlot);
