@@ -1981,6 +1981,12 @@ echo function_exists('\strlen') ? '1' : '0';
 }
 SRC, '11011111', 0],,
 
+    'array_reference_read_dereferences_box' =>
+        ['<?php $value = "before"; $args = [&$value]; echo $args[0];', 'before', 0],
+    'array_reference_write_updates_original_variable' =>
+        ['<?php $value = "before"; $args = [&$value]; $args[0] = "changed"; echo $value;', 'changed', 0],
+    'array_reference_write_survives_array_copy_on_write' =>
+        ['<?php $value = "before"; $args = [&$value]; $copy = $args; $copy[0] = "changed"; echo $value . "|" . $args[0];', 'changed|changed', 0],
     'function_by_ref_argument_from_unpack_preserves_reference' =>
         ['<?php function unpackByRefTarget(&$value) { $value = "changed"; } $value = "before"; $args = [&$value]; unpackByRefTarget(...$args); echo $value;', 'changed', 0],
     'function_by_ref_argument_from_unpack_wraps_value' =>
