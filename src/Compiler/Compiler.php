@@ -2865,6 +2865,19 @@ final class Compiler
                 $this->freeTemps(2);
                 return;
             }
+            // A detached COW value replaces the property's previous owner.
+            // Release the old slot only when the pointer actually changes:
+            // rt_array_cow returns the same pointer for an already-unique array.
+            $sameValue = $this->scope->label('prop_raw_store_same');
+            $asm->movRFromBp(X64::R10, $objSlot);
+            $asm->movRFromMem32(X64::RCX, X64::R10, $off);
+            $asm->movRFromBp(X64::R11, $valSlot);
+            $asm->cmpRR(X64::RCX, X64::R11);
+            $asm->je($sameValue);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_release');
+            $asm->addImm(X64::RSP, 32);
+            $asm->label($sameValue);
             $asm->movRFromBp(X64::R10, $objSlot);
             $asm->movRFromBp(X64::R11, $valSlot);
             $asm->movMem32FromR(X64::R10, $off, X64::R11);
