@@ -8037,7 +8037,20 @@ final class Compiler
             $variadic = true;
         }
         if ($this->hasSpreadArgs($args)) {
-            if (isset($cls) && $cls !== null && !empty($byRef)) {
+            $spreadByRef = !empty($byRef);
+            if ($byRef === null) {
+                // Unknown receiver: any runtime class may supply this method.
+                // Conservatively reject unpacking if a known implementation
+                // has by-reference parameters, rather than silently losing writes.
+                foreach ($this->classes as $candidate) {
+                    if (isset($candidate['methods'][$mname])
+                        && !empty($this->paramByRefFlags($candidate['methods'][$mname]['params']))) {
+                        $spreadByRef = true;
+                        break;
+                    }
+                }
+            }
+            if ($spreadByRef) {
                 throw new \RuntimeException('Argument unpacking for by-reference parameters is not supported');
             }
             $targetSlot = $this->allocTemps(1)[0];
