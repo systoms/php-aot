@@ -998,20 +998,34 @@ final class Runtime
         $asm->cmpImm(X64::R10, Value::TYPE_REF);
         $asm->jne('rt_array_set_raw_replace');
         $asm->movToBp(-56, X64::RCX); // reference box
-        $asm->movRFromMem32(X64::RCX, X64::RCX, 8);
+        $asm->movRFromMem32(X64::R10, X64::RCX, 8);
+        $asm->movRFromBp(X64::R11, -24);
+        // Raw stores transfer an existing owner. If the payload is unchanged,
+        // releasing the old slot would undercount its references.
+        $sameRefValue = 'rt_array_set_raw_same_ref_value';
+        $asm->cmpRR(X64::R10, X64::R11);
+        $asm->je($sameRefValue);
+        $asm->movRR(X64::RCX, X64::R10);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_release');
         $asm->addImm(X64::RSP, 32);
+        $asm->label($sameRefValue);
         $asm->movRFromBp(X64::R10, -56);
         $asm->movRFromBp(X64::R11, -24);
         $asm->movMem32FromR(X64::R10, 8, X64::R11);
         $asm->jmp('rt_array_set_raw_done');
         $asm->label('rt_array_set_raw_replace');
         $asm->movRFromBp(X64::RAX, -48);
-        $asm->movRFromMem32(X64::RCX, X64::RAX, 8);
+        $asm->movRFromMem32(X64::R10, X64::RAX, 8);
+        $asm->movRFromBp(X64::R11, -24);
+        $sameSlotValue = 'rt_array_set_raw_same_slot_value';
+        $asm->cmpRR(X64::R10, X64::R11);
+        $asm->je($sameSlotValue);
+        $asm->movRR(X64::RCX, X64::R10);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_release');
         $asm->addImm(X64::RSP, 32);
+        $asm->label($sameSlotValue);
         $asm->movRFromBp(X64::RAX, -48);
         $asm->movRFromBp(X64::R10, -24);
         $asm->movMem32FromR(X64::RAX, 8, X64::R10);
