@@ -6212,7 +6212,7 @@ final class Compiler
             // Helpers return the current destination pointer after COW.
             $asm->movToBp($arrSlot, X64::RAX);
         }
-        $this->freeTemps(2);
+        $this->freeTemps(1);
         return $arrSlot;
     }
 
