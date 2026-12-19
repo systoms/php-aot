@@ -7502,9 +7502,8 @@ final class Compiler
                 $ctorParams = $ctor['params'] ?? [];
                 $variadic = !empty($ctor['variadic']);
                 if ($this->hasSpreadArgs($node->args)) {
-                    if (!empty($this->paramByRefFlags($ctorParams))) {
-                        throw new \RuntimeException('Argument unpacking for by-reference constructor parameters is not supported');
-                    }
+                    // Unpacked arrays preserve TYPE_REF entries; rt_box_arg in the
+                    // constructor prologue reuses them for by-reference params.
                     $arrSlot = $this->buildArgsArray($node->args);
                     $targetSlot = $this->allocTemps(1)[0];
                     $asm->movRFromBp(X64::R10, $objSlot);
@@ -7658,9 +7657,8 @@ final class Compiler
                 $ctorParams = $ctor['params'] ?? [];
                 $variadic = !empty($ctor['variadic']);
                 if ($this->hasSpreadArgs($node->args)) {
-                    if (!empty($this->paramByRefFlags($ctorParams))) {
-                        throw new \RuntimeException('Argument unpacking for by-reference constructor parameters is not supported');
-                    }
+                    // Unpacked arrays preserve TYPE_REF entries; rt_box_arg in the
+                    // constructor prologue reuses them for by-reference params.
                     $arrSlot = $this->buildArgsArray($node->args);
                     $targetSlot = $this->allocTemps(1)[0];
                     $asm->movRFromBp(X64::RAX, $clsSlot);
