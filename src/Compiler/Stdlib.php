@@ -1607,7 +1607,12 @@ function array_keys($array) {
 function array_values($array) {
     $out = [];
     if (!is_array($array)) return $out;
-    foreach ($array as $k => $v) $out[] = $v;
+    // Copy raw bucket payloads rather than foreach values: TYPE_REF boxes must
+    // remain shared by the resulting bucket, while ordinary values stay plain.
+    $n = count($array);
+    for ($i = 0; $i < $n; $i = $i + 1) {
+        $out[] = __aot_array_raw_at($array, $i);
+    }
     return $out;
 }
 
