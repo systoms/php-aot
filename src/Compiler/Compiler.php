@@ -3810,6 +3810,8 @@ final class Compiler
             && is_string($node->valueVar->name);
         $wb = $byRef ? $s->label('fe_wb') : null;
         $keySlot = $byRef ? $s->scratch(12) : 0;
+        $deletedCurrent = $byRef ? $s->label('fe_inc_deleted_current') : null;
+        $incDone = $byRef ? $s->label('fe_inc_done') : null;
         $breakWb = $byRef ? $s->label('fe_break_wb') : null;
 
         // length = rt_array_len(array)
@@ -3883,12 +3885,12 @@ final class Compiler
             $asm->call('rt_array_find_key');
             $asm->addImm(X64::RSP, 32);
             $asm->testRR(X64::RAX, X64::RAX);
-            $asm->je('fe_inc_deleted_current');
+            $asm->je($deletedCurrent);
             $asm->addImm(X64::RAX, 2);
             $asm->movToBp($idxSlot, X64::RAX);
-            $asm->jmp('fe_inc_done');
-            $asm->label('fe_inc_deleted_current');
-            $asm->label('fe_inc_done');
+            $asm->jmp($incDone);
+            $asm->label($deletedCurrent);
+            $asm->label($incDone);
         } else {
             $asm->movRFromBp(X64::RAX, $idxSlot);
             $asm->addImm(X64::RAX, 2);
@@ -3914,7 +3916,7 @@ final class Compiler
         if ($byRef) {
             $asm->jmp($end);
             $asm->label($breakWb);
-            $this->emitForeachArrayWriteback($ptrSlot, $idxSlot, $node->valueVar->name);
+            $this->emitForeachArrayWriteback($ptrSlot, $keySlot, $node->valueVar->name);
             $asm->jmp($end);
         }
         $asm->label($end);
