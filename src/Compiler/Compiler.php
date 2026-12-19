@@ -7768,6 +7768,7 @@ final class Compiler
             && !$this->hasMethod($cls, '__set')) {
             $dynamic = true;
         }
+        $readonlyKnown = !$dynamic && isset($this->classes[$cls]['readonlyProps'][$propName]);
         $tmp = $this->allocTemps(3);   // [obj, value, property-name string]
         [$objSlot, $valSlot, $nameSlot] = $tmp;
 
@@ -7779,7 +7780,7 @@ final class Compiler
         $asm->movToBp($valSlot, X64::RAX);
         // The property slot becomes an owner of an array/string value unless
         // the value already belongs to this write (ownership transfer).
-        if ($share) $this->emitShareSlot($valSlot);
+        if ($share && !$readonlyKnown) $this->emitShareSlot($valSlot);
 
         if ($dynamic) {
             if ($propName !== null) {
@@ -7815,6 +7816,7 @@ final class Compiler
                 $asm->movRFromMem32(X64::R11, X64::R10, $off);
                 $asm->cmpImm(X64::R11, Value::UNDEF_);
                 $asm->jne($err);
+                if ($share) $this->emitShareSlot($valSlot);
                 $asm->movRFromBp(X64::R11, $valSlot);
                 $asm->movMem32FromR(X64::R10, $off, X64::R11);
                 $asm->jmp($done);
