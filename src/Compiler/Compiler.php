@@ -141,11 +141,20 @@ final class Compiler
     /** @var int temp cursor before the last emitCallArgs() */
     private $pendingRefTempBase = 0;
 
-    public function __construct(X64 $asm, DataSection $data)
+    /** @var string 'pe' | 'elf' output target. */
+    private $target = 'pe';
+
+    public function __construct(X64 $asm, DataSection $data, string $target = 'pe')
     {
         $this->asm = $asm;
         $this->data = $data;
+        $this->target = $target;
         $this->scope = new Scope('main');
+    }
+
+    public function setTarget(string $target): void
+    {
+        $this->target = $target;
     }
 
     /** Set the directory used for compile-time include path resolution. */
@@ -200,7 +209,7 @@ final class Compiler
         }
 
         $tc = $this->traceCb; if ($tc !== null) $tc('P6');
-        Runtime::emit($this->asm, $this->data);
+        Runtime::emit($this->asm, $this->data, $this->target);
         $tc = $this->traceCb; if ($tc !== null) $tc('P7');
 
         // User functions first.
@@ -1935,6 +1944,12 @@ final class Compiler
     {
         $asm = $this->asm;
         $asm->label('_start');
+        // Windows enters with RSP % 16 == 8 (return address convention); the
+        // Linux kernel enters with RSP % 16 == 0 (argc at [rsp]). One extra
+        // 8-byte slot normalises the Linux stack to the same pre-call state.
+        if ($this->target === 'elf') {
+            $asm->subImm(X64::RSP, 8);
+        }
         $asm->subImm(X64::RSP, 40);
         if (!empty($this->enumCaseGlobals)) $asm->call('__aot_enum_init');
         if (!empty($this->staticPropDefaults) || !empty($this->globalConstDefaults)
@@ -1943,7 +1958,7 @@ final class Compiler
         $asm->movRR(X64::RCX, X64::RAX);
         $asm->call('rt_exit_code');
         $asm->movRR(X64::RCX, X64::RAX);
-        $asm->callIndirectRip('ExitProcess');
+        $asm->call('rt_os_exit');
         $asm->ret();
     }
 

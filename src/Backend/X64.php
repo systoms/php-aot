@@ -230,6 +230,15 @@ final class X64
         return $this;
     }
 
+    /** mov byte [base + disp32], al (store the low byte of RAX) */
+    public function movByteFromAl(int $base, int $disp32): self
+    {
+        // 88 /r with reg = AL(0); REX.B comes from base, REX.R must stay 0.
+        $this->buf->byte($this->rex(0, $base, false))->byte(0x88)
+                  ->byte(0x80 | ($base & 7))->i32($disp32);
+        return $this;
+    }
+
     /** mov byte [base + disp32], imm8 */
     public function movByteImm(int $base, int $disp32, int $imm8): self
     {

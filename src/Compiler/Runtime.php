@@ -16,8 +16,12 @@ use Aot\Backend\X64;
  */
 final class Runtime
 {
-    public static function imports(): array
+    /** @var string 'pe' | 'elf' — selects OS-specific leaf helpers. */
+    private static $target = 'pe';
+
+    public static function imports(string $target = 'pe'): array
     {
+        if ($target === 'elf') return [];
         return [
             'GetProcessHeap' => 'kernel32.dll',
             'HeapAlloc'      => 'kernel32.dll',
@@ -38,8 +42,10 @@ final class Runtime
         ];
     }
 
-    public static function emit(X64 $asm, DataSection $data): void
+    public static function emit(X64 $asm, DataSection $data, string $target = 'pe'): void
     {
+        self::$target = $target;
+
         // Writable globals used by the exception machinery. They live in the
         // appended user-data area of the (writable) data section.
         $data->add(str_repeat("\0", 8), '__aot_handler_head');
@@ -60,11 +66,15 @@ final class Runtime
         // rt_alloc (HeapAlloc).
         $data->add(str_repeat("\0", 8), '__aot_bump_cur');
         $data->add(str_repeat("\0", 8), '__aot_bump_end');
+        // Linux mmap bump arena (unused on PE).
+        $data->add(str_repeat("\0", 8), '__aot_linux_cur');
+        $data->add(str_repeat("\0", 8), '__aot_linux_end');
 
         self::emitExitCode($asm);
         self::emitExit($asm);
         self::emitAlloc($asm);
         self::emitAllocBump($asm);
+        self::emitOsHelpers($asm);
         self::emitMemTotal($asm);
         self::emitPrint($asm, $data);
         self::emitNewString($asm);
@@ -153,7 +163,7 @@ final class Runtime
         $asm->label('rt_method_missing');
         $asm->subImm(X64::RSP, 40);
         $asm->movImm(X64::RCX, 255);
-        $asm->callIndirectRip('ExitProcess');
+        $asm->call('rt_os_exit');
         $asm->int3();
     }
 
@@ -255,7 +265,7 @@ final class Runtime
         $asm->label('rt_throw_uncaught');
         $asm->movImm(X64::RCX, 255);
         $asm->subImm(X64::RSP, 40);
-        $asm->callIndirectRip('ExitProcess');
+        $asm->call('rt_os_exit');
         $asm->addImm(X64::RSP, 40);
         $asm->movImm(X64::RAX, Value::NULL_);
         $asm->ret();
@@ -1078,15 +1088,232 @@ final class Runtime
         $asm->movRR(X64::RCX, X64::RAX);
         $asm->call('rt_print');
         $asm->zero(X64::RCX);
-        $asm->callIndirectRip('ExitProcess');
+        $asm->call('rt_os_exit');
         $asm->int3();
 
         $asm->label('rt_exit_int');
         $asm->movRFromBp(X64::RAX, -8);
         $asm->sarImm(X64::RAX, 1);
         $asm->movRR(X64::RCX, X64::RAX);
-        $asm->callIndirectRip('ExitProcess');
+        $asm->call('rt_os_exit');
         $asm->int3();
+    }
+
+    // ---------------------------------------------------------------------
+    // OS-specific leaf helpers. Internal label-based indirection so the rest
+    // of the runtime is target-agnostic. PE uses kernel32/msvcrt imports;
+    // ELF uses raw Linux syscalls (never links against libc).
+    // ---------------------------------------------------------------------
+    private static function emitOsHelpers(X64 $asm): void
+    {
+        // ---- rt_os_put(RCX=buf, RDX=len): write len bytes to stdout ----
+        if (self::$target === 'elf') {
+            $asm->label('rt_os_put');
+            $asm->push(X64::RDI);
+            $asm->push(X64::RSI);
+            $asm->movRR(X64::RSI, X64::RCX);      // buf
+            $asm->movImm(X64::RDI, 1);            // fd = stdout
+            $asm->movImm(X64::RAX, 1);            // SYS_write
+            $asm->syscall();
+            $asm->pop(X64::RSI);
+            $asm->pop(X64::RDI);
+            $asm->ret();
+        } else {
+            $asm->label('rt_os_put');
+            $asm->subImm(X64::RSP, 40);
+            $asm->movRR(X64::R8, X64::RDX);       // len -> printf %.*s
+            $asm->leaRip(X64::RDX, 'fmt_str');    // "%s" but we want raw bytes
+            $asm->callIndirectRip('printf');
+            $asm->zero(X64::RCX);
+            $asm->callIndirectRip('fflush');
+            $asm->addImm(X64::RSP, 40);
+            $asm->ret();
+        }
+
+        // ---- rt_os_alloc(RCX=size) -> 16-byte-aligned pointer ----
+        if (self::$target === 'elf') {
+            $asm->label('rt_os_alloc');
+            $asm->push(X64::R9);
+            $asm->push(X64::R11);
+            $asm->push(X64::RDI);
+            $asm->push(X64::RSI);
+            $asm->push(X64::RBX);
+            $asm->movRR(X64::R10, X64::RCX);
+            $asm->addImm(X64::R10, 15);
+            $asm->andImm(X64::R10, -16);           // aligned size
+            $asm->movRR(X64::RBX, X64::R10);
+            $asm->leaRip(X64::R9, '__aot_linux_cur');
+            $asm->movRFromMem0(X64::R11, X64::R9);
+            $asm->movRR(X64::RAX, X64::R11);
+            $asm->addRR(X64::RAX, X64::RBX);
+            $asm->leaRip(X64::R8, '__aot_linux_end');
+            $asm->movRFromMem0(X64::RDI, X64::R8);
+            $asm->cmpRR(X64::RAX, X64::RDI);
+            $asm->ja('rt_os_alloc_slow');
+            $asm->movMem0FromR(X64::R9, X64::RAX);
+            $asm->movRR(X64::RAX, X64::R11);
+            $asm->pop(X64::RBX);
+            $asm->pop(X64::RSI);
+            $asm->pop(X64::RDI);
+            $asm->pop(X64::R11);
+            $asm->pop(X64::R9);
+            $asm->ret();
+            $asm->label('rt_os_alloc_slow');
+            // chunk = max(aligned_size, 1 MiB)
+            $asm->movRR(X64::R11, X64::RBX);
+            $asm->movImm(X64::R8, 1048576);
+            $asm->cmpRR(X64::R11, X64::R8);
+            $asm->jae('rt_os_alloc_big');
+            $asm->movRR(X64::R11, X64::R8);
+            $asm->label('rt_os_alloc_big');
+            // mmap(0, chunk, PROT_READ|WRITE, MAP_PRIVATE|ANON, -1, 0)
+            $asm->movImm(X64::RAX, 9);            // SYS_mmap
+            $asm->zero(X64::RDI);                 // addr = NULL
+            $asm->movRR(X64::RSI, X64::R11);      // length = chunk
+            $asm->movImm(X64::RDX, 3);            // PROT_READ|WRITE
+            $asm->movImm(X64::R10, 0x22);         // MAP_PRIVATE|MAP_ANONYMOUS
+            $asm->movImm(X64::R8, -1);            // fd = -1
+            $asm->zero(X64::R9);                  // offset = 0
+            $asm->syscall();
+            $asm->movRR(X64::R8, X64::RAX);       // block
+            $asm->movRR(X64::R9, X64::R8);
+            $asm->addRR(X64::R9, X64::RBX);       // cur = block + aligned_size
+            $asm->leaRip(X64::RDI, '__aot_linux_cur');
+            $asm->movMem0FromR(X64::RDI, X64::R9);
+            $asm->movRR(X64::R9, X64::R8);
+            $asm->addRR(X64::R9, X64::R11);       // end = block + chunk
+            $asm->leaRip(X64::RDI, '__aot_linux_end');
+            $asm->movMem0FromR(X64::RDI, X64::R9);
+            $asm->movRR(X64::RAX, X64::R8);       // return block
+            $asm->pop(X64::RBX);
+            $asm->pop(X64::RSI);
+            $asm->pop(X64::RDI);
+            $asm->pop(X64::R11);
+            $asm->pop(X64::R9);
+            $asm->ret();
+        } else {
+            $asm->label('rt_os_alloc');
+            $asm->push(X64::R9);
+            $asm->push(X64::R11);
+            $asm->push(X64::RDI);
+            $asm->push(X64::RSI);
+            $asm->movRR(X64::R10, X64::RCX);
+            $asm->subImm(X64::RSP, 40);
+            $asm->callIndirectRip('GetProcessHeap');
+            $asm->movRR(X64::RCX, X64::RAX);
+            $asm->zero(X64::RDX);
+            $asm->movRR(X64::R8, X64::R10);
+            $asm->callIndirectRip('HeapAlloc');
+            $asm->addImm(X64::RSP, 40);
+            $asm->pop(X64::RSI);
+            $asm->pop(X64::RDI);
+            $asm->pop(X64::R11);
+            $asm->pop(X64::R9);
+            $asm->ret();
+        }
+
+        // ---- rt_os_realloc(RCX=ptr, RDX=oldsize, R8=newsize) -> ptr|0 ----
+        if (self::$target === 'elf') {
+            $asm->label('rt_os_realloc');
+            $asm->push(X64::R9);
+            $asm->push(X64::R11);
+            $asm->push(X64::RDI);
+            $asm->push(X64::RSI);
+            $asm->push(X64::RBX);
+            $asm->movRR(X64::RDI, X64::RCX);      // ptr
+            $asm->movRR(X64::RSI, X64::RDX);      // oldsize
+            $asm->movRR(X64::RCX, X64::R8);       // newsize
+            $asm->subImm(X64::RSP, 40);
+            $asm->call('rt_os_alloc');
+            $asm->addImm(X64::RSP, 40);
+            $asm->testRR(X64::RAX, X64::RAX);
+            $asm->je('rt_os_realloc_done');
+            $asm->movRR(X64::RBX, X64::RAX);      // new ptr
+            $asm->movRR(X64::R8, X64::RSI);       // n = oldsize
+            $asm->movRR(X64::RDX, X64::RDI);      // src = ptr
+            $asm->movRR(X64::RCX, X64::RBX);      // dst = new
+            $asm->subImm(X64::RSP, 40);
+            $asm->call('rt_os_memcpy');
+            $asm->addImm(X64::RSP, 40);
+            $asm->movRR(X64::RAX, X64::RBX);
+            $asm->label('rt_os_realloc_done');
+            $asm->pop(X64::RBX);
+            $asm->pop(X64::RSI);
+            $asm->pop(X64::RDI);
+            $asm->pop(X64::R11);
+            $asm->pop(X64::R9);
+            $asm->ret();
+        } else {
+            $asm->label('rt_os_realloc');
+            $asm->push(X64::R9);
+            $asm->push(X64::R11);
+            $asm->push(X64::RDI);
+            $asm->push(X64::RSI);
+            $asm->movRR(X64::R10, X64::R8);       // newsize
+            $asm->movRR(X64::R11, X64::RCX);      // ptr
+            $asm->subImm(X64::RSP, 40);
+            $asm->callIndirectRip('GetProcessHeap');
+            $asm->movRR(X64::RCX, X64::RAX);
+            $asm->zero(X64::RDX);
+            $asm->movRR(X64::R8, X64::R11);
+            $asm->movRR(X64::R9, X64::R10);
+            $asm->callIndirectRip('HeapReAlloc');
+            $asm->addImm(X64::RSP, 40);
+            $asm->pop(X64::RSI);
+            $asm->pop(X64::RDI);
+            $asm->pop(X64::R11);
+            $asm->pop(X64::R9);
+            $asm->ret();
+        }
+
+        // ---- rt_os_memcpy(RCX=dst, RDX=src, R8=n) ----
+        if (self::$target === 'elf') {
+            $asm->label('rt_os_memcpy');
+            $asm->push(X64::R9);
+            $asm->push(X64::R11);
+            $asm->zero(X64::R9);                  // i
+            $asm->testRR(X64::R8, X64::R8);
+            $asm->je('rt_os_memcpy_done');
+            $asm->label('rt_os_memcpy_loop');
+            $asm->cmpRR(X64::R9, X64::R8);
+            $asm->jae('rt_os_memcpy_done');
+            $asm->movRR(X64::R10, X64::RDX);
+            $asm->addRR(X64::R10, X64::R9);       // src + i
+            $asm->movzxByteFromMem(X64::RAX, X64::R10, 0);
+            $asm->movRR(X64::R11, X64::RCX);
+            $asm->addRR(X64::R11, X64::R9);       // dst + i
+            $asm->movByteFromAl(X64::R11, 0);
+            $asm->addImm(X64::R9, 1);
+            $asm->jmp('rt_os_memcpy_loop');
+            $asm->label('rt_os_memcpy_done');
+            $asm->pop(X64::R11);
+            $asm->pop(X64::R9);
+            $asm->ret();
+        } else {
+            $asm->label('rt_os_memcpy');
+            $asm->push(X64::R9);
+            $asm->push(X64::R11);
+            $asm->subImm(X64::RSP, 40);
+            $asm->callIndirectRip('memcpy');
+            $asm->addImm(X64::RSP, 40);
+            $asm->pop(X64::R11);
+            $asm->pop(X64::R9);
+            $asm->ret();
+        }
+
+        // ---- rt_os_exit(RCX=exit status 0..255) ----
+        if (self::$target === 'elf') {
+            $asm->label('rt_os_exit');
+            $asm->movImm(X64::RAX, 231);          // SYS_exit_group
+            $asm->movRR(X64::RDI, X64::RCX);
+            $asm->syscall();
+            $asm->int3();
+        } else {
+            $asm->label('rt_os_exit');
+            $asm->subImm(X64::RSP, 40);
+            $asm->callIndirectRip('ExitProcess');
+            $asm->int3();
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -1103,13 +1330,8 @@ final class Runtime
         $asm->movRFromMem0(X64::R11, X64::R9);
         $asm->addRR(X64::R11, X64::RCX);
         $asm->movMem0FromR(X64::R9, X64::R11);
-        $asm->movRR(X64::R10, X64::RCX);
         $asm->subImm(X64::RSP, 40);
-        $asm->callIndirectRip('GetProcessHeap');
-        $asm->movRR(X64::RCX, X64::RAX);
-        $asm->zero(X64::RDX);
-        $asm->movRR(X64::R8, X64::R10);
-        $asm->callIndirectRip('HeapAlloc');
+        $asm->call('rt_os_alloc');
         $asm->addImm(X64::RSP, 40);
         $asm->pop(X64::R11);
         $asm->pop(X64::R9);
@@ -1126,6 +1348,24 @@ final class Runtime
      */
     private static function emitAllocBump(X64 $asm): void
     {
+        if (self::$target === 'elf') {
+            // Linux: same mmap arena as rt_alloc; realloc-able strings/entries
+            // never reuse this pointer (rt_os_realloc always copies).
+            $asm->label('rt_alloc_bump');
+            $asm->push(X64::R9);
+            $asm->push(X64::R11);
+            $asm->leaRip(X64::R9, '__aot_mem_total');
+            $asm->movRFromMem0(X64::R11, X64::R9);
+            $asm->addRR(X64::R11, X64::RCX);
+            $asm->movMem0FromR(X64::R9, X64::R11);
+            $asm->subImm(X64::RSP, 40);
+            $asm->call('rt_os_alloc');
+            $asm->addImm(X64::RSP, 40);
+            $asm->pop(X64::R11);
+            $asm->pop(X64::R9);
+            $asm->ret();
+            return;
+        }
         $asm->label('rt_alloc_bump');
         $asm->push(X64::R9);
         $asm->push(X64::R11);
@@ -1237,6 +1477,128 @@ final class Runtime
         $data->addCString('Object', 's_object');
         $data->addCString('Closure', 's_closure');
 
+        if (self::$target === 'elf') {
+            // Linux rt_print: write() based. Strings print their bytes,
+            // integers print a decimal, null/bool/literals print their word.
+            $asm->label('rt_print');
+            $asm->push(X64::RBP);
+            $asm->movRR(X64::RBP, X64::RSP);
+            $asm->push(X64::RBX);
+            $asm->push(X64::RSI);
+            $asm->push(X64::RDI);
+            $asm->subImm(X64::RSP, 64);
+            $asm->movToBp(-8, X64::RCX);            // tagged value
+            $asm->testRR(X64::RCX, X64::RCX);
+            $asm->jne('lrt_notnull');
+            $asm->leaRip(X64::RCX, 's_null');
+            $asm->movImm(X64::RDX, 4);
+            $asm->subImm(X64::RSP, 40); $asm->call('rt_os_put'); $asm->addImm(X64::RSP, 40);
+            $asm->jmp('lrt_done');
+            $asm->label('lrt_notnull');
+            $asm->movRR(X64::R10, X64::RCX);
+            $asm->andImm(X64::R10, 1);
+            $asm->jne('lrt_int');
+            $asm->cmpImm(X64::RCX, Value::NULL_);
+            $asm->je('lrt_null');
+            $asm->cmpImm(X64::RCX, Value::TRUE_);
+            $asm->je('lrt_true');
+            $asm->cmpImm(X64::RCX, Value::FALSE_);
+            $asm->je('lrt_false');
+            $asm->movRFromMem0(X64::R10, X64::RCX);
+            $asm->cmpImm(X64::R10, Value::TYPE_STRING);
+            $asm->je('lrt_str');
+            $asm->cmpImm(X64::R10, Value::TYPE_ARRAY);
+            $asm->je('lrt_arr');
+            $asm->cmpImm(X64::R10, Value::TYPE_OBJECT);
+            $asm->je('lrt_obj');
+            $asm->cmpImm(X64::R10, Value::TYPE_CLOSURE);
+            $asm->je('lrt_clo');
+            $asm->jmp('lrt_done');
+            $asm->label('lrt_null');
+            $asm->leaRip(X64::RCX, 's_null'); $asm->movImm(X64::RDX, 4);
+            $asm->subImm(X64::RSP, 40); $asm->call('rt_os_put'); $asm->addImm(X64::RSP, 40);
+            $asm->jmp('lrt_done');
+            $asm->label('lrt_true');
+            $asm->leaRip(X64::RCX, 's_true'); $asm->movImm(X64::RDX, 1);
+            $asm->subImm(X64::RSP, 40); $asm->call('rt_os_put'); $asm->addImm(X64::RSP, 40);
+            $asm->jmp('lrt_done');
+            $asm->label('lrt_false');
+            $asm->leaRip(X64::RCX, 's_false'); $asm->movImm(X64::RDX, 0);
+            $asm->subImm(X64::RSP, 40); $asm->call('rt_os_put'); $asm->addImm(X64::RSP, 40);
+            $asm->jmp('lrt_done');
+            $asm->label('lrt_arr');
+            $asm->leaRip(X64::RCX, 's_array'); $asm->movImm(X64::RDX, 5);
+            $asm->subImm(X64::RSP, 40); $asm->call('rt_os_put'); $asm->addImm(X64::RSP, 40);
+            $asm->jmp('lrt_done');
+            $asm->label('lrt_obj');
+            $asm->leaRip(X64::RCX, 's_object'); $asm->movImm(X64::RDX, 6);
+            $asm->subImm(X64::RSP, 40); $asm->call('rt_os_put'); $asm->addImm(X64::RSP, 40);
+            $asm->jmp('lrt_done');
+            $asm->label('lrt_clo');
+            $asm->leaRip(X64::RCX, 's_closure'); $asm->movImm(X64::RDX, 7);
+            $asm->subImm(X64::RSP, 40); $asm->call('rt_os_put'); $asm->addImm(X64::RSP, 40);
+            $asm->jmp('lrt_done');
+            $asm->label('lrt_str');
+            $asm->movRFromMem32(X64::RDX, X64::RCX, 8);   // len
+            $asm->lea(X64::RCX, X64::RCX, 16);            // bytes
+            $asm->subImm(X64::RSP, 40); $asm->call('rt_os_put'); $asm->addImm(X64::RSP, 40);
+            $asm->jmp('lrt_done');
+            $asm->label('lrt_int');
+            $asm->movRFromBp(X64::RAX, -8);
+            $asm->sarImm(X64::RAX, 1);                     // signed int
+            $asm->movRR(X64::RBX, X64::RAX);
+            $asm->zero(X64::R10);                          // negative flag
+            $asm->testRR(X64::RBX, X64::RBX);
+            $asm->jge('lrt_abs');
+            $asm->neg(X64::RBX);
+            $asm->movImm(X64::R10, 1);
+            $asm->label('lrt_abs');
+            $asm->zero(X64::RSI);                          // digit count
+            $asm->movRR(X64::RAX, X64::RBX);
+            $asm->movImm(X64::R8, 10);
+            $asm->label('lrt_div');
+            $asm->cqo();
+            $asm->idiv(X64::R8);                           // RAX=q, RDX=r
+            $asm->movToBp(-16, X64::RAX);                  // save q
+            $asm->movRR(X64::RAX, X64::RDX);
+            $asm->addImm(X64::RAX, 48);                    // '0'+r
+            $asm->movRR(X64::R11, X64::RBP);
+            $asm->addRR(X64::R11, X64::RSI);
+            $asm->subImm(X64::R11, 40);
+            $asm->movByteFromAl(X64::R11, 0);
+            $asm->addImm(X64::RSI, 1);
+            $asm->movRFromBp(X64::RAX, -16);               // restore q
+            $asm->testRR(X64::RAX, X64::RAX);
+            $asm->jne('lrt_div');
+            $asm->testRR(X64::R10, X64::R10);
+            $asm->je('lrt_wr');
+            $asm->movImm(X64::RAX, 45);                    // '-'
+            $asm->movRR(X64::R11, X64::RBP);
+            $asm->addRR(X64::R11, X64::RSI);
+            $asm->subImm(X64::R11, 40);
+            $asm->movByteFromAl(X64::R11, 0);
+            $asm->addImm(X64::RSI, 1);
+            $asm->label('lrt_wr');
+            $asm->testRR(X64::RSI, X64::RSI);
+            $asm->je('lrt_done');
+            $asm->subImm(X64::RSI, 1);
+            $asm->movRR(X64::R11, X64::RBP);
+            $asm->addRR(X64::R11, X64::RSI);
+            $asm->subImm(X64::R11, 40);
+            $asm->movRR(X64::RCX, X64::R11);
+            $asm->movImm(X64::RDX, 1);
+            $asm->subImm(X64::RSP, 40); $asm->call('rt_os_put'); $asm->addImm(X64::RSP, 40);
+            $asm->jmp('lrt_wr');
+            $asm->label('lrt_done');
+            $asm->movRR(X64::RSP, X64::RBP);
+            $asm->pop(X64::RDI);
+            $asm->pop(X64::RSI);
+            $asm->pop(X64::RBX);
+            $asm->pop(X64::RBP);
+            $asm->ret();
+            return;
+        }
+
         $asm->label('rt_print');
         $asm->testRR(X64::RCX, X64::RCX);
         $asm->jne('rt_print_check_imm');
@@ -1346,7 +1708,7 @@ final class Runtime
         $asm->movRFromBp(X64::RDX, -8);          // src
         $asm->movRFromBp(X64::R8, -16);          // n
         $asm->subImm(X64::RSP, 32);
-        $asm->callIndirectRip('memcpy');
+        $asm->call('rt_os_memcpy');
         $asm->addImm(X64::RSP, 32);
 
         // Write the NUL terminator at obj+16+len (HeapAlloc is uninitialized).
@@ -1424,7 +1786,7 @@ final class Runtime
         $asm->lea(X64::RDX, X64::RDX, 16);       // src
         $asm->movRFromBp(X64::R8, -24);          // n = lenA
         $asm->subImm(X64::RSP, 32);
-        $asm->callIndirectRip('memcpy');
+        $asm->call('rt_os_memcpy');
         $asm->addImm(X64::RSP, 32);
 
         // copy b
@@ -1436,7 +1798,7 @@ final class Runtime
         $asm->lea(X64::RDX, X64::RDX, 16);
         $asm->movRFromBp(X64::R8, -32);
         $asm->subImm(X64::RSP, 32);
-        $asm->callIndirectRip('memcpy');
+        $asm->call('rt_os_memcpy');
         $asm->addImm(X64::RSP, 32);
 
         // NUL terminator at newObj+16+lenA+lenB, refs=0 at +17+lenA+lenB.
@@ -1525,14 +1887,13 @@ final class Runtime
         $asm->addImm(X64::R10, 25);
         $asm->movToBp(-40, X64::R10);
 
-        // newObj = HeapReAlloc(GetProcessHeap(), 0, old, total).
-        $asm->subImm(X64::RSP, 32);              // shadow space, still aligned
-        $asm->callIndirectRip('GetProcessHeap');
-        $asm->movRR(X64::RCX, X64::RAX);
-        $asm->zero(X64::RDX);
-        $asm->movRFromBp(X64::R8, -8);
-        $asm->movRFromBp(X64::R9, -40);
-        $asm->callIndirectRip('HeapReAlloc');
+        // newObj = rt_os_realloc(old, oldsize=lenA+25, newsize=total).
+        $asm->movRFromBp(X64::RCX, -8);          // old
+        $asm->movRFromBp(X64::RDX, -24);         // lenA
+        $asm->addImm(X64::RDX, 25);              // header+NUL+refs
+        $asm->movRFromBp(X64::R8, -40);          // total
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_os_realloc');
         $asm->addImm(X64::RSP, 32);
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->jne('rt_append2_ok');
@@ -1551,7 +1912,7 @@ final class Runtime
         $asm->lea(X64::RDX, X64::RDX, 16);
         $asm->movRFromBp(X64::R8, -32);          // lenB
         $asm->subImm(X64::RSP, 32);
-        $asm->callIndirectRip('memcpy');
+        $asm->call('rt_os_memcpy');
         $asm->addImm(X64::RSP, 32);
         // newLen = lenA + lenB; [newObj+8] = newLen; NUL; refs stays 1.
         $asm->movRFromBp(X64::RAX, -48);
@@ -1772,7 +2133,7 @@ final class Runtime
         $asm->movRR(X64::RCX, X64::R10);
         $asm->lea(X64::RDX, X64::RBP, -16);
         $asm->movImm(X64::R8, 4);
-        $asm->callIndirectRip('memcpy');
+        $asm->call('rt_os_memcpy');
 
         $asm->label('rt_patch_i32_done');
         $asm->movRFromBp(X64::RAX, -8);
@@ -2309,17 +2670,16 @@ final class Runtime
         $asm->movMem32FromR(X64::R10, 16, X64::R11);   // capacity
         $asm->jmp('rt_array_set_no_grow');
         $asm->label('rt_array_set_grow_realloc');
+        // rt_os_realloc(entries, oldsize=newcap*8, newsize=newcap*16)
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromMem32(X64::RCX, X64::R10, 24);   // old entries
+        $asm->movRFromBp(X64::R11, -64);               // newcap
+        $asm->movRR(X64::RDX, X64::R11);
+        $asm->shlImm(X64::RDX, 3);                     // oldsize
+        $asm->movRR(X64::R8, X64::R11);
+        $asm->shlImm(X64::R8, 4);                      // newsize
         $asm->subImm(X64::RSP, 32);
-        $asm->callIndirectRip('GetProcessHeap');
-        $asm->addImm(X64::RSP, 32);
-        $asm->movRR(X64::RCX, X64::RAX);               // heap
-        $asm->zero(X64::RDX);                          // flags
-        $asm->movRFromBp(X64::RAX, -8);
-        $asm->movRFromMem32(X64::R8, X64::RAX, 24);    // old entries
-        $asm->movRFromBp(X64::R9, -64);
-        $asm->shlImm(X64::R9, 4);                      // new bytes
-        $asm->subImm(X64::RSP, 32);
-        $asm->callIndirectRip('HeapReAlloc');
+        $asm->call('rt_os_realloc');
         $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::R10, -8);
         $asm->movMem32FromR(X64::R10, 24, X64::RAX);   // update entries ptr
@@ -2525,17 +2885,16 @@ final class Runtime
         $asm->movMem32FromR(X64::R10, 16, X64::R11);   // capacity
         $asm->jmp('rt_array_append_arr_nogrow');
         $asm->label('rt_array_append_arr_grow_realloc');
+        // rt_os_realloc(entries, oldsize=newcap*8, newsize=newcap*16)
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromMem32(X64::RCX, X64::R10, 24);   // old entries
+        $asm->movRFromBp(X64::R11, -40);               // newcap
+        $asm->movRR(X64::RDX, X64::R11);
+        $asm->shlImm(X64::RDX, 3);
+        $asm->movRR(X64::R8, X64::R11);
+        $asm->shlImm(X64::R8, 4);
         $asm->subImm(X64::RSP, 32);
-        $asm->callIndirectRip('GetProcessHeap');
-        $asm->addImm(X64::RSP, 32);
-        $asm->movRR(X64::RCX, X64::RAX);
-        $asm->zero(X64::RDX);
-        $asm->movRFromBp(X64::RAX, -8);
-        $asm->movRFromMem32(X64::R8, X64::RAX, 24);    // old entries
-        $asm->movRFromBp(X64::R9, -40);
-        $asm->shlImm(X64::R9, 4);
-        $asm->subImm(X64::RSP, 32);
-        $asm->callIndirectRip('HeapReAlloc');
+        $asm->call('rt_os_realloc');
         $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::R10, -8);
         $asm->movMem32FromR(X64::R10, 24, X64::RAX);   // entries
@@ -3522,6 +3881,31 @@ final class Runtime
     // ---------------------------------------------------------------------
     private static function emitFileIO(X64 $asm): void
     {
+        if (self::$target === 'elf') {
+            // Linux file/argv/cwd/realpath are not wired to syscalls yet; emit
+            // safe stubs so pure compute/echo programs still run. file_get/
+            // put/exists/size return false, argv()/getcwd() return empty,
+            // realpath() is the identity. TODO: openat/read/write/lseek/close
+            // + argv from the entry stack + getcwd.
+            $asm->label('rt_file_read');   $asm->movImm(X64::RAX, Value::FALSE_); $asm->ret();
+            $asm->label('rt_file_write');  $asm->movImm(X64::RAX, Value::FALSE_); $asm->ret();
+            $asm->label('rt_file_exists'); $asm->movImm(X64::RAX, Value::FALSE_); $asm->ret();
+            $asm->label('rt_file_size');   $asm->movImm(X64::RAX, Value::FALSE_); $asm->ret();
+            $asm->label('rt_cmdline');
+            $asm->zero(X64::RCX);
+            $asm->zero(X64::RDX);
+            $asm->subImm(X64::RSP, 32); $asm->call('rt_new_string'); $asm->addImm(X64::RSP, 32);
+            $asm->ret();
+            $asm->label('rt_cwd');
+            $asm->zero(X64::RCX);
+            $asm->zero(X64::RDX);
+            $asm->subImm(X64::RSP, 32); $asm->call('rt_new_string'); $asm->addImm(X64::RSP, 32);
+            $asm->ret();
+            $asm->label('rt_realpath');
+            $asm->movRR(X64::RAX, X64::RCX);
+            $asm->ret();
+            return;
+        }
         // rt_file_read(tagged path in RCX) -> tagged string | FALSE_
         $asm->label('rt_file_read');
         $asm->push(X64::RBP);

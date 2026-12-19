@@ -12,6 +12,7 @@ require __DIR__ . '/../vendor/autoload.php';
 
 use Aot\Backend\X64;
 use Aot\Backend\PE;
+use Aot\Backend\ELF;
 use Aot\Compiler\Compiler;
 use Aot\Compiler\DataSection;
 use Aot\Compiler\Runtime;
@@ -26,7 +27,7 @@ $cmd = $argv[1] ?? 'help';
 
 if ($cmd === 'help' || $cmd === '-h' || $cmd === '--help') {
     out('aot — pure-PHP self-hosted AOT compiler');
-    out('  php bin/aot compile <file.php> [-o out.exe]');
+    out('  php bin/aot compile <file.php> [-o out] [--target pe|linux]');
     out('  php bin/aot run     <file.php>');
     out('  php bin/aot selftest');
     exit(0);
@@ -47,7 +48,16 @@ if ($cmd === 'compile' || $cmd === 'run') {
     $ast = $parser->parse($source);
     $asm = new X64();
     $data = new DataSection();
-    $compiler = new Compiler($asm, $data);
+    // Parse target (default pe). --target=linux emits a static ELF64 image.
+    $target = 'pe';
+    for ($i = 3; $i < count($argv); $i++) {
+        if ($argv[$i] === '--target' && isset($argv[$i + 1])) {
+            $t = strtolower($argv[$i + 1]);
+            if ($t === 'linux' || $t === 'elf') $target = 'elf';
+            elseif ($t === 'pe' || $t === 'windows' || $t === 'win') $target = 'pe';
+        }
+    }
+    $compiler = new Compiler($asm, $data, $target);
     $realInput = realpath($input);
     $compiler->setBaseDir(dirname($realInput !== false ? $realInput : $input), $realInput !== false ? $realInput : $input);
     try {
@@ -60,26 +70,37 @@ if ($cmd === 'compile' || $cmd === 'run') {
     $offsets = $data->offsets();
     foreach ($offsets as $label => $off) $GLOBALS['__aot_data_labels'][$label] = $off;
 
-    $imports = Runtime::imports();
+    $imports = Runtime::imports($target);
     $code = $asm->code();
-    $layout = PE::layout($imports, strlen($code));
-    $overrides = $layout['iatRvas'];
-    foreach ($imports as $fn => $dll) {
-        if (isset($layout['iatRvas'][$fn])) $overrides[$fn] = $layout['iatRvas'][$fn];
-    }
-    $dataBase = $layout['rdataRva'] + $layout['userDataOffset'];
-    foreach ($offsets as $label => $off) $overrides[$label] = $dataBase + $off;
 
-    $asm->link(0x1000, $overrides);
-    $code = $asm->code();
-    $entryOffset = $asm->labels()['_start'];
-    $exe = PE::build($code, $imports, $data->blob(), $layout['iatRvas'], $entryOffset);
+    if ($target === 'elf') {
+        $layout = ELF::layout($imports, strlen($code), strlen($data->blob()));
+        $overrides = [];
+        $dataBase = $layout['dataFileOff'];
+        foreach ($offsets as $label => $off) $overrides[$label] = $dataBase + $off;
+        $asm->link(0x1000, $overrides);
+        $code = $asm->code();
+        $entryOffset = $asm->labels()['_start'];
+        $exe = ELF::build($code, $imports, $data->blob(), $entryOffset);
+    } else {
+        $layout = PE::layout($imports, strlen($code));
+        $overrides = $layout['iatRvas'];
+        foreach ($imports as $fn => $dll) {
+            if (isset($layout['iatRvas'][$fn])) $overrides[$fn] = $layout['iatRvas'][$fn];
+        }
+        $dataBase = $layout['rdataRva'] + $layout['userDataOffset'];
+        foreach ($offsets as $label => $off) $overrides[$label] = $dataBase + $off;
+        $asm->link(0x1000, $overrides);
+        $code = $asm->code();
+        $entryOffset = $asm->labels()['_start'];
+        $exe = PE::build($code, $imports, $data->blob(), $layout['iatRvas'], $entryOffset);
+    }
 
     $out = null;
     for ($i = 3; $i < count($argv); $i++) {
         if ($argv[$i] === '-o' && isset($argv[$i + 1])) $out = $argv[$i + 1];
     }
-    if ($out === null) $out = preg_replace('/\.php$/i', '', $input) . '.exe';
+    if ($out === null) $out = preg_replace('/\.php$/i', '', $input) . ($target === 'elf' ? '' : '.exe');
     file_put_contents($out, $exe);
 
     $u = $compiler->unsupportedReport();
