@@ -1554,6 +1554,16 @@ final class Compiler
         return $out;
     }
 
+    /** @return array<int,Node|null> parameter index => declared type */
+    private function paramTypes(array $params): array
+    {
+        $out = [];
+        foreach ($params as $i => $param) {
+            $out[$i] = $param->type instanceof Node ? $param->type : null;
+        }
+        return $out;
+    }
+
     /** @return array<int,bool> parameter index => declared by-reference (`&$x`) */
     private function paramByRefFlags(array $params): array
     {
