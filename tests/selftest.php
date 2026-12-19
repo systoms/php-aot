@@ -2087,6 +2087,11 @@ SRC, '11011111', 0],,
     'reference_box_copy_then_reassign_one_alias' =>
         ['<?php $v = 1; $a = [&$v]; $b = $a; $b[0] = 5; $c = 9; $v = 7; echo $a[0] . "|" . $b[0] . "|" . $v;', '7|7|7', 0],
 
+    'reference_destructure_binds_sparse_key_bucket' =>
+        ['<?php $src = [2 => 10, 7 => 20]; [$a, &$b] = $src; $b = 31; echo $a . "|" . $src[7];', '10|31', 0],
+    'reference_destructure_alias_survives_array_copy' =>
+        ['<?php $src = [0 => 10, 1 => 20]; [$a, &$b] = $src; $copy = $src; $b = 41; echo $src[1] . "|" . $copy[1] . "|" . $b;', '41|41|41', 0],
+
 ];
 
 // Optional --target=linux runs the suite against the ELF64 backend (inside
