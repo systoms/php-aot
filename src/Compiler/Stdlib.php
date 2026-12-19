@@ -26,7 +26,11 @@ final class Stdlib
     {
         if (self::$cache !== null) return self::$cache;
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
-        $stmts = $parser->parse(self::SOURCE);
+        try {
+            $stmts = $parser->parse(self::SOURCE);
+        } catch (\\PhpParser\\Error $e) {
+            throw new \\RuntimeException('Invalid embedded standard library at line ' . $e->getStartLine() . ': ' . $e->getMessage(), 0, $e);
+        }
         if ($stmts === null) $stmts = [];
         $out = [];
         foreach ($stmts as $node) {
