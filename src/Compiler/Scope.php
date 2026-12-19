@@ -25,6 +25,9 @@ final class Scope
     /** @var array<string,bool> variable known to hold a closure/callable object */
     private $closureVars = [];
 
+    /** @var array<string,array> known by-reference parameter positions for closure variables */
+    private $callableByRef = [];
+
     /**
      * Variables currently known to hold a compile-time constant string.
      * Used to resolve dynamic names (functions, methods, classes, properties)
@@ -147,6 +150,19 @@ final class Scope
     public function isClosureVar(string $name): bool
     {
         return !empty($this->closureVars[$name]);
+    }
+
+    /** Record the by-reference argument positions for a known closure variable. */
+    public function setCallableByRef(string $name, ?array $byRef): void
+    {
+        if ($byRef === null || empty($byRef)) unset($this->callableByRef[$name]);
+        else $this->callableByRef[$name] = $byRef;
+    }
+
+    /** Return known by-reference argument positions for a closure variable. */
+    public function getCallableByRef(string $name): ?array
+    {
+        return $this->callableByRef[$name] ?? null;
     }
 
     /** Record (or clear, with null) the constant string held by a variable. */
