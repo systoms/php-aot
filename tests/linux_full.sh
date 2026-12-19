@@ -5,45 +5,76 @@
 # Prerequisite (run once, on the Windows host, before this script):
 #   php -d memory_limit=2048M bin/aot compile \
 #       tests/_stage1_full.php -o tests/_stage1_linux --target linux
-# (produces the native ELF compiler `tests/_stage1_linux`).
 #
 #   bash tests/linux_full.sh            # self-hosting fixed point (no PHP needed in WSL)
-#   bash tests/linux_full.sh selftest   # also run the 205-case suite (needs host PHP in WSL)
-set -uo pipefail
+#   bash tests/linux_full.sh selftest   # also run the suite (needs PHP in WSL)
+set -Eeuo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
 PHP=${PHP:-php}
+MODE=${1:-}
+if [[ $# -gt 1 || ( -n "$MODE" && "$MODE" != "selftest" ) ]]; then
+  echo "Usage: $0 [selftest]" >&2
+  exit 2
+fi
 
-if [ ! -f tests/_stage1_linux ]; then
-  echo "tests/_stage1_linux not found. Build it on the Windows host first:"
-  echo "  php -d memory_limit=2048M bin/aot compile tests/_stage1_full.php -o tests/_stage1_linux --target linux"
+on_error() {
+  local rc=$?
+  echo "ERROR: linux_full.sh failed at line ${BASH_LINENO[0]:-unknown} (exit $rc)" >&2
+  exit "$rc"
+}
+trap on_error ERR
+
+STAGE1=tests/_stage1_linux
+STAGE2=tests/_stage2_linux
+STAGE3=tests/_stage3_linux
+
+if [[ ! -s "$STAGE1" ]]; then
+  echo "$STAGE1 not found or empty. Build it on the Windows host first:" >&2
+  echo "  php -d memory_limit=2048M bin/aot compile tests/_stage1_full.php -o $STAGE1 --target linux" >&2
   exit 1
 fi
-chmod +x tests/_stage1_linux
+if [[ ! -x "$STAGE1" ]]; then
+  chmod +x "$STAGE1"
+fi
+
+# Never allow stale outputs from an earlier run to participate in verification.
+rm -f "$STAGE2" "$STAGE3"
+
+run_compiler() {
+  local compiler=$1 output=$2 label=$3
+  echo "    building $label"
+  "$compiler" --target=linux tests/_stage1_full.php "$output"
+  if [[ ! -s "$output" ]]; then
+    echo "ERROR: $label was not produced or is empty: $output" >&2
+    return 1
+  fi
+  chmod +x "$output"
+}
 
 echo "=== 1) Self-hosting fixed point (stage1 -> stage2) ==="
-./tests/_stage1_linux --target=linux tests/_stage1_full.php tests/_stage2_linux
-echo "    stage2_linux bytes=$(wc -c < tests/_stage2_linux)"
-
-if cmp -s tests/_stage1_linux tests/_stage2_linux; then
-  echo "FIXED POINT OK: stage1 == stage2 (byte-identical)"
-else
-  echo "FIXED POINT MISMATCH (stage1 != stage2)"
+run_compiler "./$STAGE1" "$STAGE2" "stage2_linux"
+echo "    stage2_linux bytes=$(wc -c < "$STAGE2")"
+if ! cmp -s "$STAGE1" "$STAGE2"; then
+  echo "FIXED POINT MISMATCH (stage1 != stage2)" >&2
   exit 1
 fi
+echo "FIXED POINT OK: stage1 == stage2 (byte-identical)"
 
 echo "=== 2) stage2 -> stage3 (reproducibility) ==="
-chmod +x tests/_stage2_linux
-./tests/_stage2_linux --target=linux tests/_stage1_full.php tests/_stage3_linux
-if cmp -s tests/_stage2_linux tests/_stage3_linux; then
-  echo "FIXED POINT OK: stage2 == stage3"
-else
-  echo "FIXED POINT MISMATCH (stage2 != stage3)"
+run_compiler "./$STAGE2" "$STAGE3" "stage3_linux"
+if ! cmp -s "$STAGE2" "$STAGE3"; then
+  echo "FIXED POINT MISMATCH (stage2 != stage3)" >&2
   exit 1
 fi
+echo "FIXED POINT OK: stage2 == stage3 (byte-identical)"
 
-if [ "${1:-}" = "selftest" ]; then
+if [[ "$MODE" == "selftest" ]]; then
   echo "=== 3) selftest (ELF backend, needs PHP in WSL) ==="
+  if ! command -v "$PHP" >/dev/null 2>&1; then
+    echo "ERROR: PHP executable not found: $PHP" >&2
+    exit 127
+  fi
   "$PHP" tests/selftest.php --target=linux
 fi
 
