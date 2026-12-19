@@ -6793,14 +6793,10 @@ final class Compiler
                 $this->freeTemps(1);
                 return;
             }
-            // Dynamic closure unpacking is intentionally rejected until the
-            // runtime can bind unpacked arguments against the closure's real
-            // parameter metadata (including by-reference and variadic slots).
-            // Do this before emitting any code for the callable expression so
-            // the unsupported construct is a deterministic compile-time error.
-            if ($this->hasSpreadArgs($node->args)) {
-                throw new \RuntimeException('Argument unpacking for dynamic closure calls is not supported');
-            }
+            // Dynamic closure calls with unpacking use the same apply ABI as
+            // dynamic method calls. The closure object supplies both the code
+            // pointer and receiver; the argument array preserves unpack order
+            // and raw reference boxes for by-reference/variadic parameters.
             $slot = $this->allocTemps(1)[0];
             $this->compileExpr($node->name);          // RAX = candidate callable
             $asm->movToBp($slot, X64::RAX);
