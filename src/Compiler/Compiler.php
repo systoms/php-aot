@@ -6098,6 +6098,9 @@ final class Compiler
         $asm->movToBp($arrSlot, X64::RAX);
         foreach ($args as $arg) {
             if (!($arg instanceof Node\Arg)) continue;
+            if ($arg->name !== null) {
+                throw new \\RuntimeException('Named arguments cannot be combined with unpacking in dynamic calls');
+            }
             $this->compileExpr($arg->value);
             $asm->movRR(X64::RDX, X64::RAX);
             $asm->movRFromBp(X64::RCX, $arrSlot);
