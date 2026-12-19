@@ -9293,15 +9293,21 @@ final class Compiler
             $boxSlot = $this->allocTemps(1)[0];
             $asm->movToBp($boxSlot, X64::RAX);
             $baseSlot = $this->emitDetachContainerValue($node->var->var);
-            $keySlot = $this->allocTemps(1)[0];
-            if ($node->var->dim !== null) $this->compileExpr($node->var->dim);
-            else $asm->movImm(X64::RAX, Value::encodeInt(0));
-            $asm->movToBp($keySlot, X64::RAX);
             $asm->movRFromBp(X64::RCX, $baseSlot);
-            $asm->movRFromBp(X64::RDX, $keySlot);
-            $asm->movRFromBp(X64::R8, $boxSlot);
+            $asm->movRFromBp(X64::RDX, $boxSlot);
             $asm->subImm(X64::RSP, 32);
-            $asm->call('rt_array_bind_ref');
+            if ($node->var->dim === null) {
+                // Append a new reference bucket; key 0 would overwrite the
+                // first bucket on every iteration and collapse exported aliases.
+                $asm->call('rt_array_append_arr');
+            } else {
+                $keySlot = $this->allocTemps(1)[0];
+                $this->compileExpr($node->var->dim);
+                $asm->movToBp($keySlot, X64::RAX);
+                $asm->movRFromBp(X64::RDX, $keySlot);
+                $asm->movRFromBp(X64::R8, $boxSlot);
+                $asm->call('rt_array_bind_ref');
+            }
             $asm->addImm(X64::RSP, 32);
             $asm->movToBp($baseSlot, X64::RAX);
             $this->emitLValueRawStore($node->var->var, $baseSlot);
