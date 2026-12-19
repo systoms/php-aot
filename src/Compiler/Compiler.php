@@ -6511,7 +6511,7 @@ final class Compiler
             $asm->jne($degrade);
 
             if ($this->hasSpreadArgs($node->args)) {
-                throw new \\RuntimeException('Argument unpacking for dynamic closure calls is not supported');
+                throw new \RuntimeException('Argument unpacking for dynamic closure calls is not supported');
             } else {
                 $frame = $this->emitCallArgs($node->args, [X64::RDX, X64::R8, X64::R9], 8, null, true);
                 $asm->movRFromBp(X64::R11, $slot);
