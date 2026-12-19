@@ -7659,12 +7659,23 @@ final class Compiler
                     if (!empty($fix)) $this->emitByRefFixups($fix, $fixBase);
                 }
             } elseif (!empty($node->args)) {
-                // Match PHP's Error for arguments passed to a class without
-                // a constructor, while preserving argument evaluation.
-                foreach ($node->args as $arg) {
-                    if ($arg instanceof Node\Arg) $this->compileExpr($arg->value);
+                // An empty unpack is equivalent to passing no arguments.
+                if ($this->hasSpreadArgs($node->args)) {
+                    $arrSlot = $this->buildArgsArray($node->args);
+                    $skipError = $this->scope->label('lsb_no_ctor_empty_args');
+                    $asm->movRFromBp(X64::R10, $arrSlot);
+                    $asm->movRFromMem32(X64::R11, X64::R10, 8);
+                    $asm->testRR(X64::R11, X64::R11);
+                    $asm->je($skipError);
+                    $this->emitThrowBuiltinError('Cannot pass constructor arguments to a class without a constructor');
+                    $asm->label($skipError);
+                    $this->freeTemps(1);
+                } else {
+                    foreach ($node->args as $arg) {
+                        if ($arg instanceof Node\Arg) $this->compileExpr($arg->value);
+                    }
+                    $this->emitThrowBuiltinError('Cannot pass constructor arguments to a class without a constructor');
                 }
-                $this->emitThrowBuiltinError('Cannot pass constructor arguments to a class without a constructor');
             }
             $asm->jmp($ctorDone);
             $asm->label($ctorNext);
