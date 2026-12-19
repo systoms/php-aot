@@ -173,6 +173,7 @@ $tests = [
     'arrayautokey' => ["<?php \$a=[\"x\"=>1,\"y\"=>2,3,4]; echo implode(\",\", array_keys(\$a)) . \"|\" . implode(\",\", array_values(\$a)) . \"|\"; \$b=[5=>\"a\",\"b\"]; echo implode(\",\", array_keys(\$b)) . \"=\" . implode(\",\", array_values(\$b));", "x,y,0,1|1,2,3,4|5,6=a,b", 0],
 
     // ---- batch: dynamic dispatch / PHP 8 / traits ----
+    'call_args_left_to_right' => ['<?php $i = 0; function tickArg() { global $i; return ++$i; } function showPair($a, $b) { echo $a, $b; } showPair(tickArg(), tickArg());', '12', 0],
     'dynoverride' => ["<?php class A { function name(){ return \"A\"; } function greet(){ return \$this->name(); } } class B extends A { function name(){ return \"B\"; } } function callGreet(A \$a){ return \$a->greet(); } echo (new B())->greet(), callGreet(new B()), callGreet(new A());", "BBA", 0],
     'dynprop' => ["<?php class A { function name(){ return \"A\"; } } class B extends A { function name(){ return \"B\"; } } class Holder { public A \$item; function __construct(\$i){ \$this->item=\$i; } } echo (new Holder(new B()))->item->name(); class Factory { function make(): B { return new B(); } } echo (new Factory())->make()->name();", "BB", 0],
     'typed_property_accepts_subclass' => ['<?php class PropertyBase {} class PropertyChild extends PropertyBase {} class PropertyHolder { public PropertyBase $item; } $h = new PropertyHolder(); $h->item = new PropertyChild(); echo "ok";', 'ok', 0],
