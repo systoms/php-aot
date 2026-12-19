@@ -4028,7 +4028,11 @@ final class Compiler
             $asm->call('rt_array_find_key');
             $asm->addImm(X64::RSP, 32);
             $asm->testRR(X64::RAX, X64::RAX);
-            $asm->jne($incDone);
+            $asm->je($incDone);
+            // The successor may have shifted after earlier buckets were
+            // removed; resume at its current physical position.
+            $asm->movToBp($idxSlot, X64::RAX);
+            $asm->jmp($incDone);
             // If the immediate successor was also deleted, resume just after
             // the preceding key when it survived. This compensates for
             // compaction caused by deleting earlier entries in the same body.
@@ -4038,8 +4042,14 @@ final class Compiler
             $asm->call('rt_array_find_key');
             $asm->addImm(X64::RSP, 32);
             $asm->testRR(X64::RAX, X64::RAX);
-            $asm->je($incDone);
+            $asm->je($incNoAnchor);
             $asm->addImm(X64::RAX, 2);
+            $asm->movToBp($idxSlot, X64::RAX);
+            $asm->jmp($incDone);
+            $asm->label($incNoAnchor);
+            // All earlier anchors were removed; restart at the first
+            // remaining bucket rather than retaining a stale compacted index.
+            $asm->movImm(X64::RAX, Value::encodeInt(0));
             $asm->movToBp($idxSlot, X64::RAX);
             $asm->label($incDone);
         } else {
