@@ -92,6 +92,7 @@ final class Runtime
         self::emitArrayNew($asm);
         self::emitArrayCursor($asm);
         self::emitKeyEq($asm);
+        self::emitArrayFindKey($asm);
         self::emitArrayGet($asm);
         self::emitArraySet($asm);
         self::emitArrayLen($asm);
@@ -2515,6 +2516,53 @@ final class Runtime
     }
 
     /** rt_array_get(array in RCX, key in RDX) -> value or NULL. */
+    /** rt_array_find_key(array in RCX, key in RDX) -> tagged position, or 0 when absent. */
+    private static function emitArrayFindKey(X64 $asm): void
+    {
+        $asm->label('rt_array_find_key');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 64);
+        $asm->movToBp(-8, X64::RCX);
+        $asm->movToBp(-16, X64::RDX);
+        $asm->movRFromMem32(X64::RAX, X64::RCX, 8);
+        $asm->movToBp(-24, X64::RAX);
+        $asm->movImm(X64::RAX, 0);
+        $asm->movToBp(-32, X64::RAX);
+        $asm->label('rt_array_find_key_loop');
+        $asm->movRFromBp(X64::R10, -32);
+        $asm->movRFromBp(X64::R11, -24);
+        $asm->cmpRR(X64::R10, X64::R11);
+        $asm->jge('rt_array_find_key_missing');
+        $asm->movRFromBp(X64::RAX, -8);
+        $asm->movRFromMem32(X64::RAX, X64::RAX, 24);
+        $asm->movRFromBp(X64::R11, -32);
+        $asm->shlImm(X64::R11, 4);
+        $asm->addRR(X64::RAX, X64::R11);
+        $asm->movRFromMem0(X64::RCX, X64::RAX);
+        $asm->movRFromBp(X64::RDX, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_key_eq');
+        $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->jne('rt_array_find_key_found');
+        $asm->movRFromBp(X64::RAX, -32);
+        $asm->addImm(X64::RAX, 1);
+        $asm->movToBp(-32, X64::RAX);
+        $asm->jmp('rt_array_find_key_loop');
+        $asm->label('rt_array_find_key_found');
+        $asm->movRFromBp(X64::RAX, -32);
+        $asm->shlImm(X64::RAX, 1);
+        $asm->addImm(X64::RAX, 1);
+        $asm->jmp('rt_array_find_key_done');
+        $asm->label('rt_array_find_key_missing');
+        $asm->movImm(X64::RAX, 0);
+        $asm->label('rt_array_find_key_done');
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+    }
+
     private static function emitArrayGet(X64 $asm): void
     {
         $asm->label('rt_array_get');
