@@ -249,7 +249,7 @@ SRC, 'H|blocked', 0],
     ],
     'foreach_reference_bucket_survives_unset_compaction_after_copy' => [
         '<?php $items = [1, 2, 3]; foreach ($items as &$value) {} $copy = $items; unset($copy[1]); $items[2] = 8; echo implode(",", $items) . "|" . implode(",", $copy);',
-        '1,2,8|1,3', 0
+        '1,2,8|1,8', 0
     ],
     'foreach_reference_bucket_copy_alias_updates_from_original' => [
         '<?php $items = [1, 2]; foreach ($items as &$value) {} $copy = $items; $items[0] = 6; echo implode(",", $items) . "|" . implode(",", $copy);',
