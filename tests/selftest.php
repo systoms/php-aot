@@ -1934,6 +1934,7 @@ $errorTests = [
     'err_never_return_contract' => ['<?php function bad(): never { throw new Exception(); }', 'Return type never on function bad is not supported'],
     'err_property_class_type' => ['<?php class ExpectedItem {} class WrongItem {} class Holder { public ExpectedItem $item; } $h = new Holder(); $h->item = new WrongItem();', 'Cannot assign WrongItem to property Holder::$item of type ExpectedItem'],
     'err_promoted_property_class_type' => ['<?php class ExpectedItem {} class WrongItem {} class Holder { public function __construct(public ExpectedItem $item) { $this->item = new WrongItem(); } }', 'Cannot assign WrongItem to property Holder::$item of type ExpectedItem'],
+    'err_static_property_class_type' => ['<?php class ExpectedItem {} class WrongItem {} class Holder { public static ExpectedItem $item; } Holder::$item = new WrongItem();', 'Cannot assign WrongItem to static property Holder::$item of type ExpectedItem'],
 ];
 foreach ($errorTests as $name => [$src, $needle]) {
     try {
