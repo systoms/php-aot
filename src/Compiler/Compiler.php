@@ -3891,6 +3891,7 @@ final class Compiler
         $prevKeySlot = $byRef ? $s->scratch($keyBase + 2) : 0;
         $deletedCurrent = $byRef ? $s->label('fe_inc_deleted_current') : null;
         $incDone = $byRef ? $s->label('fe_inc_done') : null;
+        $incNoAnchor = $byRef ? $s->label('fe_inc_no_anchor') : null;
         $breakWb = $byRef ? $s->label('fe_break_wb') : null;
 
         // length = rt_array_len(array)
