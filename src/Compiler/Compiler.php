@@ -8143,6 +8143,9 @@ final class Compiler
         $variadic = !empty($meta['variadic']);
         $byRef = $this->paramByRefFlags($meta['params']);
         $spread = $this->hasSpreadArgs($node->args);
+        if (!$spread) {
+            $this->validateKnownTypedArguments(($meta['owner'] ?? $cls) . '::' . ($meta['name'] ?? $mname), $meta['params'], $node->args);
+        }
         if (!empty($meta['static'])) {
             // Late static binding: only methods whose body contains `new static`
             // consume the LSB class. Writing it here for every static call would
