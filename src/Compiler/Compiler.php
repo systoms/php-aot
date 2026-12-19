@@ -7921,11 +7921,20 @@ final class Compiler
         return null;
     }
 
-    /** Reject statically certain incompatible class-typed positional arguments. */
+    /** Reject statically certain incompatible class-typed call arguments. */
     private function validateKnownTypedArguments(string $callable, array $params, array $args): void
     {
-        foreach ($args as $index => $arg) {
-            if (!($arg instanceof Node\Arg) || $arg->name !== null || $arg->unpack) return;
+        $names = $this->paramNames($params);
+        $positional = 0;
+        foreach ($args as $arg) {
+            if (!($arg instanceof Node\Arg)) continue;
+            if ($arg->unpack) return;
+            if ($arg->name !== null) {
+                $index = array_search($arg->name->toString(), $names, true);
+                if ($index === false) continue;
+            } else {
+                $index = $positional++;
+            }
             $param = $params[$index] ?? null;
             $declared = $param instanceof Node\Param ? $param->type : null;
             if ($declared instanceof Node\NullableType) $declared = $declared->type;
