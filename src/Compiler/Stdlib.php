@@ -2153,14 +2153,23 @@ function array_replace($array, ...$replacements) {
 function _aot_merge_recursive_two($a, $b) {
     $out = [];
     if (is_array($a)) {
-        foreach ($a as $k => $v) $out[$k] = $v;
+        $ak = array_keys($a);
+        $an = count($ak);
+        for ($i = 0; $i < $an; $i = $i + 1) {
+            $out[$ak[$i]] = __aot_array_raw_at($a, $i);
+        }
     }
     if (!is_array($b)) return $out;
-    foreach ($b as $k => $v) {
+    $bk = array_keys($b);
+    $bn = count($bk);
+    for ($i = 0; $i < $bn; $i = $i + 1) {
+        $k = $bk[$i];
+        $v = $b[$k];
+        $raw = __aot_array_raw_at($b, $i);
         if (is_int($k)) {
-            $out[] = $v;
+            $out[] = $raw;
         } elseif (!array_key_exists($k, $out)) {
-            $out[$k] = $v;
+            $out[$k] = $raw;
         } else {
             $old = $out[$k];
             if (is_array($old) && is_array($v)) {
@@ -2168,14 +2177,18 @@ function _aot_merge_recursive_two($a, $b) {
             } else {
                 $comb = [];
                 if (is_array($old)) {
-                    foreach ($old as $ov) $comb[] = $ov;
+                    $ok = array_keys($old);
+                    $on = count($ok);
+                    for ($j = 0; $j < $on; $j = $j + 1) $comb[] = __aot_array_raw_at($old, $j);
                 } else {
-                    $comb[] = $old;
+                    $comb[] = __aot_array_raw_at($out, array_search($k, array_keys($out)));
                 }
                 if (is_array($v)) {
-                    foreach ($v as $vv) $comb[] = $vv;
+                    $vk = array_keys($v);
+                    $vn = count($vk);
+                    for ($j = 0; $j < $vn; $j = $j + 1) $comb[] = __aot_array_raw_at($v, $j);
                 } else {
-                    $comb[] = $v;
+                    $comb[] = $raw;
                 }
                 $out[$k] = $comb;
             }
@@ -2196,11 +2209,15 @@ function array_merge_recursive(...$arrays) {
 function _aot_replace_recursive_two($base, $rep) {
     if (!is_array($base)) $base = [];
     if (!is_array($rep)) return $base;
-    foreach ($rep as $k => $v) {
+    $keys = array_keys($rep);
+    $n = count($keys);
+    for ($i = 0; $i < $n; $i = $i + 1) {
+        $k = $keys[$i];
+        $v = $rep[$k];
         if (is_array($v) && array_key_exists($k, $base) && is_array($base[$k])) {
             $base[$k] = _aot_replace_recursive_two($base[$k], $v);
         } else {
-            $base[$k] = $v;
+            $base[$k] = __aot_array_raw_at($rep, $i);
         }
     }
     return $base;
