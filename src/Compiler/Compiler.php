@@ -2801,9 +2801,9 @@ final class Compiler
                 $asm->call('rt_release');
                 $asm->addImm(X64::RSP, 32);
                 $asm->label($sameValue);
+                $this->emitLoadVarRawIntoRax($name);
+                $asm->movRR(X64::R10, X64::RAX);
                 $asm->movRFromBp(X64::R11, $valSlot);
-                $asm->movRFromBp(X64::R10, $this->scope->slot($name));
-                $asm->movRFromMem32(X64::R10, X64::R10, 8);
                 $asm->movMem32FromR(X64::R10, 8, X64::R11);
                 return;
             }
