@@ -7244,10 +7244,6 @@ final class Compiler
         foreach ($list->items as $i => $item) {
             if ($item === null) continue;
             if (!($item instanceof Node\ArrayItem)) continue;
-            if ($item->byRef) {
-                $this->unsupported($list);
-                continue;
-            }
             if ($item->key !== null) {
                 $this->compileExpr($item->key);
                 $asm->movToBp($keySlot, X64::RAX);
@@ -7255,13 +7251,37 @@ final class Compiler
                 $asm->movImm(X64::RAX, Value::encodeInt($i));
                 $asm->movToBp($keySlot, X64::RAX);
             }
+
+            $target = $item->value;
+            if ($item->byRef) {
+                // Promote the bucket selected by its actual PHP key to a
+                // persistent reference box. find_key returns the physical
+                // bucket position, which rt_array_ref_at consumes.
+                if (!($target instanceof Expr\\Variable) || !is_string($target->name)) {
+                    $this->unsupported($list);
+                    continue;
+                }
+                $asm->movRFromBp(X64::RCX, $arrSlot);
+                $asm->movRFromBp(X64::RDX, $keySlot);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_array_find_key');
+                $asm->addImm(X64::RSP, 32);
+                $asm->movRR(X64::RDX, X64::RAX);
+                $asm->movRFromBp(X64::RCX, $arrSlot);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_array_ref_at');
+                $asm->addImm(X64::RSP, 32);
+                $this->emitStoreRaxRawToVar($target->name);
+                $s->markBoxed($target->name);
+                $s->setType($target->name, null);
+                $s->setConstString($target->name, null);
+                continue;
+            }
             $asm->movRFromBp(X64::RCX, $arrSlot);
             $asm->movRFromBp(X64::RDX, $keySlot);
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_array_get');
             $asm->addImm(X64::RSP, 32);
-
-            $target = $item->value;
             if ($target instanceof Expr\Variable && is_string($target->name)) {
                 $this->emitStoreRaxToVar($target->name);
                 $s->setType($target->name, null);
