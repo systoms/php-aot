@@ -985,6 +985,29 @@ final class Runtime
 
         $asm->label('rt_array_set_raw_found');
         $asm->movRFromBp(X64::RAX, -48);
+        $asm->movRFromMem32(X64::RCX, X64::RAX, 8); // existing entry value
+        // If the entry is a reference box, assignment updates its contents
+        // rather than replacing the box and severing all aliases.
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->andImm(X64::R10, 0xF);
+        $asm->jne('rt_array_set_raw_replace');
+        $asm->movImm(X64::R10, 16);
+        $asm->cmpRR(X64::RCX, X64::R10);
+        $asm->jb('rt_array_set_raw_replace');
+        $asm->movRFromMem0(X64::R10, X64::RCX);
+        $asm->cmpImm(X64::R10, Value::TYPE_REF);
+        $asm->jne('rt_array_set_raw_replace');
+        $asm->movToBp(-56, X64::RCX); // reference box
+        $asm->movRFromMem32(X64::RCX, X64::RCX, 8);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::R10, -56);
+        $asm->movRFromBp(X64::R11, -24);
+        $asm->movMem32FromR(X64::R10, 8, X64::R11);
+        $asm->jmp('rt_array_set_raw_done');
+        $asm->label('rt_array_set_raw_replace');
+        $asm->movRFromBp(X64::RAX, -48);
         $asm->movRFromMem32(X64::RCX, X64::RAX, 8);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_release');
@@ -2561,6 +2584,18 @@ final class Runtime
 
         $asm->label('rt_array_get_found');
         $asm->movRFromBp(X64::RAX, -40);
+        $asm->movRFromMem32(X64::RAX, X64::RAX, 8);
+        // Array entries may hold reference boxes. Reads expose the referenced
+        // value, never the internal TYPE_REF pointer.
+        $asm->movRR(X64::R10, X64::RAX);
+        $asm->andImm(X64::R10, 0xF);
+        $asm->jne('rt_array_get_done');
+        $asm->movImm(X64::R10, 16);
+        $asm->cmpRR(X64::RAX, X64::R10);
+        $asm->jb('rt_array_get_done');
+        $asm->movRFromMem0(X64::R10, X64::RAX);
+        $asm->cmpImm(X64::R10, Value::TYPE_REF);
+        $asm->jne('rt_array_get_done');
         $asm->movRFromMem32(X64::RAX, X64::RAX, 8);
         $asm->jmp('rt_array_get_done');
         $asm->label('rt_array_get_missing');
