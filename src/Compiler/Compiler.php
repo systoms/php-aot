@@ -8043,9 +8043,9 @@ final class Compiler
                 }
             }
             foreach ($args as $arg) {
-                if ($arg instanceof Node\\Arg && $arg->name !== null) {
+                if ($arg instanceof Node\Arg && $arg->name !== null) {
                     if ($namedSignatureAmbiguous) {
-                        throw new \\RuntimeException(
+                        throw new \RuntimeException(
                             "Cannot resolve named arguments for dynamic method {$mname} with incompatible signatures"
                         );
                     }
