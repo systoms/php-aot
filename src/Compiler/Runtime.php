@@ -98,6 +98,7 @@ final class Runtime
         self::emitArrayLen($asm);
         self::emitArrayKeyAt($asm);
         self::emitArrayValAt($asm);
+        self::emitArrayRefAt($asm);
         self::emitArrayAppend($asm);
         self::emitArrayAppendArr($asm);
         self::emitArrayExtend($asm, $data);
@@ -2964,6 +2965,39 @@ final class Runtime
         $asm->movRFromMem32(X64::RAX, X64::RAX, 8);
         $asm->ret();
     }
+
+    /** Promote one array bucket to a persistent reference box. */
+    private static function emitArrayRefAt(X64 $asm): void
+    {
+        $asm->label('rt_array_ref_at');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 64);
+        $asm->movToBp(-8, X64::RCX);
+        $asm->sarImm(X64::RDX, 1);
+        $asm->movRFromMem32(X64::R10, X64::RCX, 8);
+        $asm->cmpRR(X64::RDX, X64::R10);
+        $asm->jae('rt_array_ref_at_missing');
+        $asm->movRFromMem32(X64::R10, X64::RCX, 24);
+        $asm->movRR(X64::R11, X64::RDX);
+        $asm->shlImm(X64::R11, 4);
+        $asm->addRR(X64::R10, X64::R11);
+        $asm->movToBp(-24, X64::R10);
+        $asm->movRFromMem32(X64::RCX, X64::R10, 8);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_box_ensure');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::R10, -24);
+        $asm->movMem32FromR(X64::R10, 8, X64::RAX);
+        $asm->jmp('rt_array_ref_at_done');
+        $asm->label('rt_array_ref_at_missing');
+        $asm->movImm(X64::RAX, 0);
+        $asm->label('rt_array_ref_at_done');
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+    }
+
 
     /** rt_array_append(array in RCX, value in RDX) -> assigned value. */
     private static function emitArrayAppend(X64 $asm): void
