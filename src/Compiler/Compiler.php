@@ -6489,24 +6489,41 @@ final class Compiler
             $fixups[] = ['kind' => 'lv', 'lv' => $lv, 'box' => $boxSlot];
             return $boxSlot;
         }
-        // ArrayDimFetch: detach the container chain once, remember base and
-        // key, read the current element into a box.
+        // ArrayDimFetch: detach the container chain once, then preserve an
+        // existing bucket reference box directly. Only a non-reference or
+        // missing bucket needs a temporary box plus post-call writeback.
         $baseSlot = $this->emitDetachContainerValue($lv->var);
         $keySlot = $this->allocTemps(1)[0];
-        if ($lv->dim !== null) {
-            $this->compileExpr($lv->dim);
-        } else {
-            $asm->movImm(X64::RAX, Value::encodeInt(0));
-        }
+        if ($lv->dim !== null) $this->compileExpr($lv->dim);
+        else $asm->movImm(X64::RAX, Value::encodeInt(0));
         $asm->movToBp($keySlot, X64::RAX);
+        $asm->movRFromBp(X64::RCX, $baseSlot);
+        $asm->movRFromBp(X64::RDX, $keySlot);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_array_find_key');
+        $asm->addImm(X64::RSP, 32);
+        $boxSlot = $this->allocTemps(1)[0];
+        $found = $this->scope->label('byref_dim_found');
+        $done = $this->scope->label('byref_dim_done');
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->jne($found);
+        // Missing key: preserve the previous snapshot/writeback behavior.
         $asm->movRFromBp(X64::RCX, $baseSlot);
         $asm->movRFromBp(X64::RDX, $keySlot);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_dim_get');
         $asm->addImm(X64::RSP, 32);
-        $boxSlot = $this->allocTemps(1)[0];
         $this->emitMakeBoxFromRax($boxSlot);
         $fixups[] = ['kind' => 'dim', 'base' => $baseSlot, 'key' => $keySlot, 'box' => $boxSlot];
+        $asm->jmp($done);
+        $asm->label($found);
+        $asm->movRR(X64::RDX, X64::RAX); // tagged physical bucket position
+        $asm->movRFromBp(X64::RCX, $baseSlot);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_array_ref_at');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp($boxSlot, X64::RAX);
+        $asm->label($done);
         return $boxSlot;
     }
 
