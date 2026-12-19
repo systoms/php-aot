@@ -728,16 +728,8 @@ final class Compiler
             $asm->leaRip(X64::R10, $label);
             $asm->movMem0FromR(X64::R10, X64::RAX);
         }
-        foreach ($this->staticLocalDefaults as $label => $defaultExpr) {
-            if ($defaultExpr !== null) {
-                $this->compileExpr($defaultExpr);
-            } else {
-                $asm->movImm(X64::RAX, Value::NULL_);
-            }
-            $this->emitShareRax();
-            $asm->leaRip(X64::R10, $label);
-            $asm->movMem0FromR(X64::R10, X64::RAX);
-        }
+        // Static locals are initialized lazily at their declaration site on
+        // first execution. Their zero-filled data slots are left untouched here.
         foreach ($this->staticPropDefaults as $label => $defaultExpr) {
             if ($defaultExpr !== null) {
                 $this->compileExpr($defaultExpr);
@@ -3221,7 +3213,33 @@ final class Compiler
             return;
         }
         if ($node instanceof Stmt\Const_) return;   // collected and initialized at startup
-        if ($node instanceof Stmt\Static_) return;  // handled via compile-time global aliases
+        if ($node instanceof Stmt\Static_) {
+            foreach ($node->vars as $sv) {
+                if (!($sv->var instanceof Expr\Variable) || !is_string($sv->var->name)) continue;
+                $name = $sv->var->name;
+                $label = $this->scope->getGlobalAlias($name);
+                if ($label === null) continue;
+                $already = $this->scope->label('static_local_initialized');
+                // Zero means not initialized. Mark before evaluating the
+                // initializer so recursive entry cannot evaluate it twice.
+                $asm->leaRip(X64::R10, $label);
+                $asm->movRFromMem0(X64::RAX, X64::R10);
+                $asm->cmpImm(X64::RAX, 0);
+                $asm->jne($already);
+                $asm->movImm(X64::RAX, Value::UNDEF_);
+                $asm->movMem0FromR(X64::R10, X64::RAX);
+                if ($sv->default !== null) {
+                    $this->compileExpr($sv->default);
+                } else {
+                    $asm->movImm(X64::RAX, Value::NULL_);
+                }
+                $this->emitShareRax();
+                $asm->leaRip(X64::R10, $label);
+                $asm->movMem0FromR(X64::R10, X64::RAX);
+                $asm->label($already);
+            }
+            return;
+        }
         if ($node instanceof Stmt\Use_ || $node instanceof Stmt\GroupUse) return;
         if ($node instanceof Stmt\Global_) {
             foreach ($node->vars as $var) {
