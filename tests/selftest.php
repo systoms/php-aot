@@ -175,6 +175,8 @@ $tests = [
     // ---- batch: dynamic dispatch / PHP 8 / traits ----
     'dynoverride' => ["<?php class A { function name(){ return \"A\"; } function greet(){ return \$this->name(); } } class B extends A { function name(){ return \"B\"; } } function callGreet(A \$a){ return \$a->greet(); } echo (new B())->greet(), callGreet(new B()), callGreet(new A());", "BBA", 0],
     'dynprop' => ["<?php class A { function name(){ return \"A\"; } } class B extends A { function name(){ return \"B\"; } } class Holder { public A \$item; function __construct(\$i){ \$this->item=\$i; } } echo (new Holder(new B()))->item->name(); class Factory { function make(): B { return new B(); } } echo (new Factory())->make()->name();", "BB", 0],
+    'typed_property_accepts_subclass' => ['<?php class PropertyBase {} class PropertyChild extends PropertyBase {} class PropertyHolder { public PropertyBase $item; } $h = new PropertyHolder(); $h->item = new PropertyChild(); echo "ok";', 'ok', 0],
+    'typed_property_accepts_interface' => ['<?php interface PropertyContract {} class PropertyImpl implements PropertyContract {} class PropertyHolder { public PropertyContract $item; } $h = new PropertyHolder(); $h->item = new PropertyImpl(); echo "ok";', 'ok', 0],
     'nullable_class_param_dispatch' => [<<<'SRC'
 <?php
 class NullableBase { public function label() { return 'base'; } }
