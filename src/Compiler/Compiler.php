@@ -240,7 +240,7 @@ final class Compiler
      * each reachable library body is scanned for its own dependencies. This
      * avoids emitting hundreds of unused helpers for small applications.
      *
-     * @param array<string,Stmt\\Function_> $stdlib
+     * @param array<string,Stmt\Function_> $stdlib
      * @return array<string,bool>
      */
     private function reachableStdlibFunctions(array $ast, array $stdlib): array
@@ -253,21 +253,21 @@ final class Compiler
             while ($todo) {
                 $node = array_pop($todo);
                 if (!($node instanceof Node)) continue;
-                if ($node instanceof Expr\\FuncCall) {
-                    if ($node->name instanceof Node\\Name) {
-                        $name = strtolower(ltrim($node->name->toString(), '\\\\'));
+                if ($node instanceof Expr\FuncCall) {
+                    if ($node->name instanceof Node\Name) {
+                        $name = strtolower(ltrim($node->name->toString(), '\\'));
                         if (isset($known[$name])) $queue[$name] = true;
                         $resolved = $node->name->getAttribute('namespacedName');
-                        if ($resolved instanceof Node\\Name) {
-                            $name = strtolower(ltrim($resolved->toString(), '\\\\'));
+                        if ($resolved instanceof Node\Name) {
+                            $name = strtolower(ltrim($resolved->toString(), '\\'));
                             if (isset($known[$name])) $queue[$name] = true;
                         }
                     }
                 }
                 // Callback names passed as strings (array_map('trim', ...),
                 // call_user_func('strlen', ...), and similar APIs).
-                if ($node instanceof Scalar\\String_) {
-                    $name = strtolower(ltrim($node->value, '\\\\'));
+                if ($node instanceof Scalar\String_) {
+                    $name = strtolower(ltrim($node->value, '\\'));
                     if (isset($known[$name])) $queue[$name] = true;
                 }
                 foreach ($node->getSubNodeNames() as $subName) {
