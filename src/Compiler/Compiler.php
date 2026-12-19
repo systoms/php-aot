@@ -3810,6 +3810,7 @@ final class Compiler
             && is_string($node->valueVar->name);
         $wb = $byRef ? $s->label('fe_wb') : null;
         $keySlot = $byRef ? $s->scratch(12) : 0;
+        $nextKeySlot = $byRef ? $s->scratch(12) : 0;
         $deletedCurrent = $byRef ? $s->label('fe_inc_deleted_current') : null;
         $incDone = $byRef ? $s->label('fe_inc_done') : null;
         $breakWb = $byRef ? $s->label('fe_break_wb') : null;
@@ -3849,6 +3850,17 @@ final class Compiler
             } else {
                 $this->unsupported($node->valueVar);
             }
+        }
+        // Preserve both the current and immediate successor keys. If the
+        // current bucket is removed, the successor may shift to its slot.
+        if ($byRef) {
+            $asm->movRFromBp(X64::RCX, $ptrSlot);
+            $asm->movRFromBp(X64::RDX, $idxSlot);
+            $asm->addImm(X64::RDX, 2);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_array_key_at');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movToBp($nextKeySlot, X64::RAX);
         }
         // Preserve the current key: unset() compacts the entry array.
         if ($byRef || ($node->keyVar !== null && $node->keyVar instanceof Expr\Variable && is_string($node->keyVar->name))) {
@@ -3890,6 +3902,16 @@ final class Compiler
             $asm->movToBp($idxSlot, X64::RAX);
             $asm->jmp($incDone);
             $asm->label($deletedCurrent);
+            // Prefer the next original key if it survived compaction. This
+            // handles deleting the current bucket together with earlier ones.
+            $asm->movRFromBp(X64::RCX, $ptrSlot);
+            $asm->movRFromBp(X64::RDX, $nextKeySlot);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_array_find_key');
+            $asm->addImm(X64::RSP, 32);
+            $asm->testRR(X64::RAX, X64::RAX);
+            $asm->je($incDone);
+            $asm->movToBp($idxSlot, X64::RAX);
             $asm->label($incDone);
         } else {
             $asm->movRFromBp(X64::RAX, $idxSlot);
