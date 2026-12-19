@@ -2197,6 +2197,11 @@ SRC, '11011111', 0],
     'reference_array_change_key_case_preserves_alias' =>
         ['<?php $v = 2; $a = ["X" => &$v]; $b = array_change_key_case($a); $v = 9; echo $b["x"] . "|" . $v;', '9|9', 0],
 
+    'stdlib_reachability_keeps_transitive_dependencies' =>
+        ['<?php echo str_replace("A", "B", strtoupper("a"));', 'B', 0],
+    'stdlib_reachability_keeps_string_callbacks' =>
+        ['<?php echo call_user_func("strtolower", "ABC");', 'abc', 0],
+
     'reference_array_merge_recursive_preserves_nonconflicting_alias' =>
         ['<?php $v = 2; $a = ["left" => &$v]; $b = array_merge_recursive($a, ["right" => 3]); $v = 9; echo $b["left"] . "|" . $v;', '9|9', 0],
     'reference_array_merge_recursive_preserves_conflicting_alias' =>
