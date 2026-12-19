@@ -3924,8 +3924,9 @@ final class Compiler
         array_pop($this->continueDepthStack);
 
         if ($byRef) {
+            // Bucket boxes are updated immediately by assignments through the
+            // loop variable; deferred writeback would incorrectly undo unset().
             $asm->label($wb);
-            $this->emitForeachArrayWriteback($ptrSlot, $keySlot, $node->valueVar->name);
         }
         $asm->label($inc);
         if ($byRef) {
@@ -3989,7 +3990,6 @@ final class Compiler
         if ($byRef) {
             $asm->jmp($end);
             $asm->label($breakWb);
-            $this->emitForeachArrayWriteback($ptrSlot, $keySlot, $node->valueVar->name);
             $asm->jmp($end);
         }
         $asm->label($end);
