@@ -2209,6 +2209,11 @@ SRC, '11011111', 0],
     'reference_array_replace_recursive_preserves_replacement_alias' =>
         ['<?php $v = 2; $r = ["n" => ["x" => &$v]]; $a = ["n" => ["y" => 1]]; $b = array_replace_recursive($a, $r); $v = 9; echo $b["n"]["x"] . "|" . $v;', '9|9', 0],
 
+    'variadic_byref_function_updates_original' => ['<?php function variadicRefFunction(&...$values) { $values[0] = 9; } $value = 1; variadicRefFunction($value); echo $value;', '9', 0],
+    'variadic_byref_method_updates_original' => ['<?php class VariadicRefMethod { function collect(&...$values) { $values[0] = 9; } } $value = 1; (new VariadicRefMethod())->collect($value); echo $value;', '9', 0],
+    'variadic_byref_closure_updates_original' => ['<?php $collect = function (&...$values) { $values[0] = 9; }; $value = 1; $collect($value); echo $value;', '9', 0],
+    'dynamic_closure_unpack' => ['<?php $f = function ($value) { echo $value; }; $args = [1]; $f(...$args);', '1', 0],
+
 
 
 
@@ -2291,10 +2296,6 @@ $errorTests = [
     'err_unknown_named_argument' => ['<?php function namedTarget($value) {} namedTarget(missing: 1);', 'Unknown named parameter $missing'],
     'err_duplicate_named_argument' => ['<?php function namedTarget($value) {} namedTarget(1, value: 2);', 'Named parameter $value overwrites a previous argument'],
     'err_positional_after_named_argument' => ['<?php function namedTarget($value, $other) {} namedTarget(value: 1, 2);', 'Cannot use positional argument after named argument'],
-    'variadic_byref_function_updates_original' => ['<?php function variadicRefFunction(&...$values) { $values[0] = 9; } $value = 1; variadicRefFunction($value); echo $value;', '9', 0],
-    'variadic_byref_method_updates_original' => ['<?php class VariadicRefMethod { function collect(&...$values) { $values[0] = 9; } } $value = 1; (new VariadicRefMethod())->collect($value); echo $value;', '9', 0],
-    'variadic_byref_closure_updates_original' => ['<?php $collect = function (&...$values) { $values[0] = 9; }; $value = 1; $collect($value); echo $value;', '9', 0],
-    'dynamic_closure_unpack' => ['<?php $f = function ($value) { echo $value; }; $args = [1]; $f(...$args);', '1', 0],
     'err_unknown_receiver_ambiguous_named_method' => ['<?php class DynamicNamedA { function run($left) {} } class DynamicNamedB { function run($right) {} } function invokeUnknown($obj) { $obj->run(left: 1); }', 'Cannot resolve named arguments for dynamic method run with incompatible signatures'],
     'err_variadic_named_argument_capture' => ['<?php function variadicNamed($first, ...$rest) {} variadicNamed(first: 1, extra: 2);', 'Named arguments captured by variadic parameters are not supported'],
     'err_named_function_class_param_type' => ['<?php class NamedExpected {} class NamedWrong {} function namedTyped($plain, NamedExpected $item) {} namedTyped(item: new NamedWrong(), plain: 1);', 'Argument 2 passed to namedtyped must be an instance of NamedExpected, NamedWrong given'],
