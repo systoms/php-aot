@@ -2094,6 +2094,12 @@ SRC, '11011111', 0],,
     'reference_destructure_missing_key_does_not_alias_first_bucket' =>
         ['<?php $src = [5 => 10]; [0 => &$b] = $src; $b = 22; echo $src[5];', '10', 0],
 
+
+    'reference_bind_array_element_to_variable' =>
+        ['<?php $v = 3; $a = ["n" => [1]]; $a["n"][0] =& $v; $v = 8; echo $a["n"][0];', '8', 0],
+    'reference_bind_array_element_keeps_old_array_copy_separate' =>
+        ['<?php $v = 3; $a = [1]; $b = $a; $a[0] =& $v; $v = 8; echo $a[0] . "|" . $b[0];', '8|1', 0],
+
 ];
 
 // Optional --target=linux runs the suite against the ELF64 backend (inside
