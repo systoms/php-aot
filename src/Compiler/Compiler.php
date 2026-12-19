@@ -6143,6 +6143,9 @@ final class Compiler
             $asm->subImm(X64::RSP, 32);
             $asm->call($arg->unpack ? 'rt_array_extend' : 'rt_array_append');
             $asm->addImm(X64::RSP, 32);
+            // Both helpers return the current destination pointer. Keep the
+            // scratch slot in sync if a helper detached it through COW.
+            $asm->movToBp($arrSlot, X64::RAX);
         }
         return $arrSlot;
     }
