@@ -1750,16 +1750,17 @@ function array_filter($array, $callback = null, $mode = 0) {
     if (!is_array($array)) {
         throw new \\TypeError('array_filter(): Argument #1 ($array) must be of type array');
     }
-    foreach ($array as $k => $v) {
-        if ($callback === null) {
-            if ($v) $out[$k] = $v;
-        } elseif ($mode === 2) {
-            if ($callback($k)) $out[$k] = $v;
-        } elseif ($mode === 1) {
-            if ($callback($v, $k)) $out[$k] = $v;
-        } else {
-            if ($callback($v)) $out[$k] = $v;
-        }
+    $keys = array_keys($array);
+    $n = count($keys);
+    for ($i = 0; $i < $n; $i = $i + 1) {
+        $k = $keys[$i];
+        $v = $array[$k];
+        $keep = false;
+        if ($callback === null) $keep = (bool)$v;
+        elseif ($mode === 2) $keep = (bool)$callback($k);
+        elseif ($mode === 1) $keep = (bool)$callback($v, $k);
+        else $keep = (bool)$callback($v);
+        if ($keep) $out[$k] = __aot_array_raw_at($array, $i);
     }
     return $out;
 }
@@ -1780,7 +1781,7 @@ function array_combine($keys, $values) {
     $n = count($ks);
     if ($n !== count($vs)) return $out;
     for ($i = 0; $i < $n; $i = $i + 1) {
-        $out[$ks[$i]] = $vs[$i];
+        $out[$ks[$i]] = __aot_array_raw_at($vs, $i);
     }
     return $out;
 }
@@ -1798,7 +1799,11 @@ function array_unique($array, $flags = 2) {
     $out = [];
     if (!is_array($array)) return $out;
     $seen = [];
-    foreach ($array as $k => $v) {
+    $keys = array_keys($array);
+    $n = count($keys);
+    for ($i = 0; $i < $n; $i = $i + 1) {
+        $k = $keys[$i];
+        $v = $array[$k];
         $dup = false;
         foreach ($seen as $s) {
             if (_aot_unique_eq($v, $s, $flags)) {
@@ -1808,7 +1813,7 @@ function array_unique($array, $flags = 2) {
         }
         if (!$dup) {
             $seen[] = $v;
-            $out[$k] = $v;
+            $out[$k] = __aot_array_raw_at($array, $i);
         }
     }
     return $out;
@@ -1980,9 +1985,13 @@ function array_chunk($array, $length, $preserve_keys = false) {
     if (!is_array($array) || $length < 1) return $out;
     $chunk = [];
     $cnt = 0;
-    foreach ($array as $k => $v) {
-        if ($preserve_keys) $chunk[$k] = $v;
-        else $chunk[] = $v;
+    $keys = array_keys($array);
+    $n = count($keys);
+    for ($i = 0; $i < $n; $i = $i + 1) {
+        $k = $keys[$i];
+        $raw = __aot_array_raw_at($array, $i);
+        if ($preserve_keys) $chunk[$k] = $raw;
+        else $chunk[] = $raw;
         $cnt = $cnt + 1;
         if ($cnt >= $length) {
             $out[] = $chunk;
