@@ -42,6 +42,7 @@ foreach ($paths as $path) {
 
     // One warm-up pass, excluded from the timing samples.
     for ($run = -1; $run < $iterations; $run++) {
+        $start = microtime(true);
         $source = file_get_contents($path);
         $ast = $parser->parse($source);
         $asm = new X64();
@@ -49,7 +50,6 @@ foreach ($paths as $path) {
         $compiler = new Compiler($asm, $data);
         $compiler->setBaseDir(dirname(realpath($path)), realpath($path));
 
-        $start = microtime(true);
         $compiler->compileProgram($ast ?: []);
         $code = $asm->code();
         $blob = $data->blob();
