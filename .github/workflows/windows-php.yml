@@ -21,9 +21,21 @@ jobs:
       matrix:
         php: ['7.4', '8.4']
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: fix/comprehensive-aot-correctness-2026-12-19
+      # This repository advertises SHA-256 Git objects, while the Windows
+      # runner's Git client initializes SHA-1 repositories. Downloading the
+      # GitHub source archive avoids the incompatible Git fetch protocol.
+      - name: Download source archive
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'php-aot-source.zip'
+          $extract = Join-Path $env:RUNNER_TEMP 'php-aot-source'
+          Invoke-WebRequest -Uri 'https://api.github.com/repos/systoms/php-aot/zipball/fix/comprehensive-aot-correctness-2026-12-19' -OutFile $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+          $root = Get-ChildItem -LiteralPath $extract -Directory | Select-Object -First 1
+          if (-not $root) { throw 'GitHub source archive did not contain a repository directory.' }
+          Get-ChildItem -LiteralPath $root.FullName -Force | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $env:GITHUB_WORKSPACE -Recurse -Force
+          }
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
