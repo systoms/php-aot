@@ -2029,6 +2029,18 @@ final class Runtime
         $asm->jne('rt_key_eq_false');
         $asm->lea(X64::R8, X64::RCX, 16);        // bytesA
         $asm->lea(X64::R9, X64::RDX, 16);        // bytesB
+        // Fast reject: for >= 8-byte keys compare the first qword in one shot
+        // (safe: each string object owns >= len bytes). Most unequal same-
+        // length keys differ within the first 8 bytes.
+        $asm->cmpImm(X64::R10, 8);
+        $asm->jl('rt_key_eq_loop0');
+        $asm->movRFromMem0(X64::RAX, X64::R8);
+        $asm->movRFromMem0(X64::RCX, X64::R9);
+        $asm->cmpRR(X64::RAX, X64::RCX);
+        $asm->jne('rt_key_eq_false');
+        $asm->movImm(X64::R11, 8);               // index
+        $asm->jmp('rt_key_eq_loop');
+        $asm->label('rt_key_eq_loop0');
         $asm->movImm(X64::R11, 0);               // index
         $asm->label('rt_key_eq_loop');
         $asm->cmpRR(X64::R11, X64::R10);

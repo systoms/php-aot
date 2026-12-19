@@ -3966,6 +3966,21 @@ final class Compiler
         // Reference assignment: $b = &$a.
         if ($node instanceof Expr\AssignRef) { $this->compileAssignRef($node); return; }
 
+        // Most frequent expression kinds first: hoisted ahead of the rarer
+        // unary/cast/nullsafe/match checks so the common compileExpr calls
+        // (function/method calls, subscripting, property access, array
+        // literals, new) pay fewer instanceof dispatches. None of these is a
+        // subclass of the branches above or below (Nullsafe* are distinct).
+        if ($node instanceof Expr\FuncCall) { $this->compileFuncCall($node); return; }
+        if ($node instanceof Expr\MethodCall) { $this->compileMethodCall($node); return; }
+        if ($node instanceof Expr\ArrayDimFetch) { $this->compileArrayDimFetch($node); return; }
+        if ($node instanceof Expr\PropertyFetch) { $this->compilePropertyFetch($node); return; }
+        if ($node instanceof Expr\StaticPropertyFetch) { $this->compileStaticPropertyFetch($node); return; }
+        if ($node instanceof Expr\StaticCall) { $this->compileStaticCall($node); return; }
+        if ($node instanceof Expr\ClassConstFetch) { $this->compileClassConstFetch($node); return; }
+        if ($node instanceof Expr\New_) { $this->compileNew($node); return; }
+        if ($node instanceof Expr\Array_) { $this->compileArrayCreate($node); return; }
+
         // Pre/post increment & decrement.
         if ($node instanceof Expr\PostInc || $node instanceof Expr\PreInc ||
             $node instanceof Expr\PostDec || $node instanceof Expr\PreDec) {
@@ -4014,6 +4029,9 @@ final class Compiler
         }
         // Null coalescing.
         if ($node instanceof Expr\BinaryOp\Coalesce) { $this->compileCoalesce($node); return; }
+        // Generic binary operators (arithmetic/concat/comparison/bitwise).
+        // Must stay after the specific BinaryOp subclasses above.
+        if ($node instanceof Expr\BinaryOp) { $this->compileBinaryOp($node); return; }
         // Ternary.
         if ($node instanceof Expr\Ternary) { $this->compileTernary($node); return; }
         // isset() / empty().
@@ -4031,17 +4049,7 @@ final class Compiler
             $this->compileCast($node);
             return;
         }
-        if ($node instanceof Expr\BinaryOp) { $this->compileBinaryOp($node); return; }
-        if ($node instanceof Expr\FuncCall) { $this->compileFuncCall($node); return; }
-        if ($node instanceof Expr\Array_) { $this->compileArrayCreate($node); return; }
-        if ($node instanceof Expr\ArrayDimFetch) { $this->compileArrayDimFetch($node); return; }
-        if ($node instanceof Expr\PropertyFetch) { $this->compilePropertyFetch($node); return; }
-        if ($node instanceof Expr\StaticPropertyFetch) { $this->compileStaticPropertyFetch($node); return; }
-        if ($node instanceof Expr\MethodCall) { $this->compileMethodCall($node); return; }
-        if ($node instanceof Expr\StaticCall) { $this->compileStaticCall($node); return; }
-        if ($node instanceof Expr\New_) { $this->compileNew($node); return; }
         if ($node instanceof Expr\Clone_) { $this->compileClone($node); return; }
-        if ($node instanceof Expr\ClassConstFetch) { $this->compileClassConstFetch($node); return; }
         if ($node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction) {
             $this->compileClosureCreate($node); return;
         }
