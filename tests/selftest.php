@@ -2181,6 +2181,15 @@ SRC, '11011111', 0],
     'reference_array_unique_preserves_kept_alias' =>
         ['<?php $a = [1, 2]; $v =& $a[1]; $b = array_unique($a); $v = 9; echo $b[1] . "|" . $v;', '9|9', 0],
 
+    'reference_array_diff_preserves_retained_alias' =>
+        ['<?php $v = 2; $a = ["x" => &$v, "y" => 3]; $b = array_diff($a, [3]); $v = 9; echo $b["x"] . "|" . $v;', '9|9', 0],
+    'reference_array_intersect_preserves_retained_alias' =>
+        ['<?php $v = 2; $a = ["x" => &$v, "y" => 3]; $b = array_intersect($a, [2]); $v = 9; echo $b["x"] . "|" . $v;', '9|9', 0],
+    'reference_array_diff_key_preserves_retained_alias' =>
+        ['<?php $v = 2; $a = ["x" => &$v, "y" => 3]; $b = array_diff_key($a, ["y" => 1]); $v = 9; echo $b["x"] . "|" . $v;', '9|9', 0],
+    'reference_array_intersect_key_preserves_retained_alias' =>
+        ['<?php $v = 2; $a = ["x" => &$v, "y" => 3]; $b = array_intersect_key($a, ["x" => 1]); $v = 9; echo $b["x"] . "|" . $v;', '9|9', 0],
+
     'reference_array_merge_recursive_preserves_nonconflicting_alias' =>
         ['<?php $v = 2; $a = ["left" => &$v]; $b = array_merge_recursive($a, ["right" => 3]); $v = 9; echo $b["left"] . "|" . $v;', '9|9', 0],
     'reference_array_merge_recursive_preserves_conflicting_alias' =>
