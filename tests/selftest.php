@@ -1941,6 +1941,7 @@ $errorTests = [
     'err_static_property_class_type' => ['<?php class ExpectedItem {} class WrongItem {} class Holder { public static ExpectedItem $item; } Holder::$item = new WrongItem();', 'Cannot assign WrongItem to static property Holder::$item of type ExpectedItem'],
     'err_function_class_param_type' => ['<?php class ExpectedItem {} class WrongItem {} function needsExpected(ExpectedItem $item) {} needsExpected(new WrongItem());', 'Argument 1 passed to needsexpected must be an instance of ExpectedItem, WrongItem given'],
     'err_method_class_param_type' => ['<?php class ExpectedArg {} class WrongArg {} class MethodTarget { function needs(ExpectedArg $item) {} } (new MethodTarget())->needs(new WrongArg());', 'Argument 1 passed to MethodTarget::needs must be an instance of ExpectedArg, WrongArg given'],
+    'err_static_method_class_param_type' => ['<?php class ExpectedStaticArg {} class WrongStaticArg {} class StaticTarget { static function needs(ExpectedStaticArg $item) {} } StaticTarget::needs(new WrongStaticArg());', 'Argument 1 passed to StaticTarget::needs must be an instance of ExpectedStaticArg, WrongStaticArg given'],
 ];
 foreach ($errorTests as $name => [$src, $needle]) {
     try {
