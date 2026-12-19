@@ -1953,7 +1953,7 @@ final class Compiler
             // sub's above, argc = [rsp+48], argv = [rsp+56]. Save both into
             // globals for rt_cmdline/argv().
             $asm->subImm(X64::RSP, 40);
-            $asm->movRFromMem32(X64::RAX, X64::RSP, 48);   // argc
+            $asm->movRFromRsp32(X64::RAX, 48);             // argc
             $asm->leaRip(X64::R10, '__aot_argc');
             $asm->movMem0FromR(X64::R10, X64::RAX);
             $asm->movRR(X64::RAX, X64::RSP);
@@ -4736,10 +4736,13 @@ final class Compiler
             'PHP_QUERY_RFC3986' => 2,
         ];
         if (isset($ints[$raw])) return ['int', $ints[$raw]];
+        // Platform-specific string constants. The compiled program must match
+        // the target OS, not the host that drives the compiler: a Linux ELF
+        // uses "/" and ":" while a Windows PE uses "\" and ";".
         $strs = [
-            'PHP_EOL' => "\r\n",
-            'DIRECTORY_SEPARATOR' => '\\',
-            'PATH_SEPARATOR' => ';',
+            'PHP_EOL' => ($this->target === 'elf') ? "\n" : "\r\n",
+            'DIRECTORY_SEPARATOR' => ($this->target === 'elf') ? '/' : '\\',
+            'PATH_SEPARATOR' => ($this->target === 'elf') ? ':' : ';',
         ];
         if (isset($strs[$raw])) return ['str', $strs[$raw]];
         return null;

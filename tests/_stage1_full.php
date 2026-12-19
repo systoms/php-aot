@@ -250,6 +250,7 @@ require '../src/Compiler/DataSection.php';
 require '../src/Backend/Buffer.php';
 require '../src/Backend/X64.php';
 require '../src/Backend/PE.php';
+require '../src/Backend/ELF.php';
 require '../src/Compiler/Runtime.php';
 require '../src/Compiler/GeneratorRuntime.php';
 require '../src/Compiler/Stdlib.php';

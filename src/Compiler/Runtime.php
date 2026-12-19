@@ -1143,20 +1143,32 @@ final class Runtime
             $asm->push(X64::RDI);
             $asm->push(X64::RSI);
             $asm->push(X64::RBX);
-            $asm->movRR(X64::R10, X64::RCX);
-            $asm->addImm(X64::R10, 15);
-            $asm->andImm(X64::R10, -16);           // aligned size
-            $asm->movRR(X64::RBX, X64::R10);
+            // size_class = next power of two >= requested size (min 32). The
+            // 16-byte header in front of the block stores this capacity so
+            // rt_os_realloc can grow in place instead of alloc+copy+leak on
+            // every append (the byte-by-byte code buffer would leak O(n^2)).
+            $asm->movImm(X64::RBX, 32);
+            $asm->label('rt_os_alloc_class');
+            $asm->cmpRR(X64::RBX, X64::RCX);
+            $asm->jae('rt_os_alloc_class_done');
+            $asm->shlImm(X64::RBX, 1);
+            $asm->jmp('rt_os_alloc_class');
+            $asm->label('rt_os_alloc_class_done');
+            // total = size_class + 16 (both 16-aligned).
+            $asm->movRR(X64::R10, X64::RBX);
+            $asm->addImm(X64::R10, 16);
             $asm->leaRip(X64::R9, '__aot_linux_cur');
             $asm->movRFromMem0(X64::R11, X64::R9);
             $asm->movRR(X64::RAX, X64::R11);
-            $asm->addRR(X64::RAX, X64::RBX);
+            $asm->addRR(X64::RAX, X64::R10);
             $asm->leaRip(X64::R8, '__aot_linux_end');
             $asm->movRFromMem0(X64::RDI, X64::R8);
             $asm->cmpRR(X64::RAX, X64::RDI);
             $asm->ja('rt_os_alloc_slow');
-            $asm->movMem0FromR(X64::R9, X64::RAX);
+            $asm->movMem0FromR(X64::R9, X64::RAX);   // cur += total
+            $asm->movMem0FromR(X64::R11, X64::RBX);  // [block] = size_class
             $asm->movRR(X64::RAX, X64::R11);
+            $asm->addImm(X64::RAX, 16);              // return block + 16
             $asm->pop(X64::RBX);
             $asm->pop(X64::RSI);
             $asm->pop(X64::RDI);
@@ -1164,13 +1176,18 @@ final class Runtime
             $asm->pop(X64::R9);
             $asm->ret();
             $asm->label('rt_os_alloc_slow');
-            // chunk = max(aligned_size, 1 MiB)
+            // chunk = max(size_class + 16, 1 MiB)
             $asm->movRR(X64::R11, X64::RBX);
+            $asm->addImm(X64::R11, 16);
             $asm->movImm(X64::R8, 1048576);
             $asm->cmpRR(X64::R11, X64::R8);
             $asm->jae('rt_os_alloc_big');
             $asm->movRR(X64::R11, X64::R8);
             $asm->label('rt_os_alloc_big');
+            // The raw syscall clobbers RCX and R11; stash the chunk length on
+            // the stack and read it back afterwards. RBX (size_class) survives
+            // the syscall untouched.
+            $asm->push(X64::R11);                 // save chunk length
             // mmap(0, chunk, PROT_READ|WRITE, MAP_PRIVATE|ANON, -1, 0)
             $asm->movImm(X64::RAX, 9);            // SYS_mmap
             $asm->zero(X64::RDI);                 // addr = NULL
@@ -1182,14 +1199,19 @@ final class Runtime
             $asm->syscall();
             $asm->movRR(X64::R8, X64::RAX);       // block
             $asm->movRR(X64::R9, X64::R8);
-            $asm->addRR(X64::R9, X64::RBX);       // cur = block + aligned_size
+            $asm->addRR(X64::R9, X64::RBX);       // block + size_class
+            $asm->addImm(X64::R9, 16);            // + header = cur
             $asm->leaRip(X64::RDI, '__aot_linux_cur');
             $asm->movMem0FromR(X64::RDI, X64::R9);
             $asm->movRR(X64::R9, X64::R8);
-            $asm->addRR(X64::R9, X64::R11);       // end = block + chunk
+            $asm->movRFromMem0(X64::R10, X64::RSP); // chunk (saved on stack)
+            $asm->addRR(X64::R9, X64::R10);       // end = block + chunk
             $asm->leaRip(X64::RDI, '__aot_linux_end');
             $asm->movMem0FromR(X64::RDI, X64::R9);
-            $asm->movRR(X64::RAX, X64::R8);       // return block
+            $asm->movMem0FromR(X64::R8, X64::RBX);// [block] = size_class
+            $asm->movRR(X64::RAX, X64::R8);
+            $asm->addImm(X64::RAX, 16);           // return block + 16
+            $asm->addImm(X64::RSP, 8);            // pop saved chunk
             $asm->pop(X64::RBX);
             $asm->pop(X64::RSI);
             $asm->pop(X64::RDI);
@@ -1225,6 +1247,13 @@ final class Runtime
             $asm->push(X64::RDI);
             $asm->push(X64::RSI);
             $asm->push(X64::RBX);
+            // usable = [ptr - 16] (the size class written by rt_os_alloc).
+            $asm->movRR(X64::R10, X64::RCX);
+            $asm->subImm(X64::R10, 16);
+            $asm->movRFromMem0(X64::R10, X64::R10);
+            // If newsize fits the current class, grow in place (no copy/leak).
+            $asm->cmpRR(X64::R10, X64::R8);
+            $asm->jae('rt_os_realloc_inplace');
             $asm->movRR(X64::RDI, X64::RCX);      // ptr
             $asm->movRR(X64::RSI, X64::RDX);      // oldsize
             $asm->movRR(X64::RCX, X64::R8);       // newsize
@@ -1241,6 +1270,9 @@ final class Runtime
             $asm->call('rt_os_memcpy');
             $asm->addImm(X64::RSP, 40);
             $asm->movRR(X64::RAX, X64::RBX);
+            $asm->jmp('rt_os_realloc_done');
+            $asm->label('rt_os_realloc_inplace');
+            $asm->movRR(X64::RAX, X64::RCX);      // return ptr unchanged
             $asm->label('rt_os_realloc_done');
             $asm->pop(X64::RBX);
             $asm->pop(X64::RSI);
@@ -1595,7 +1627,12 @@ final class Runtime
             $asm->subImm(X64::RSP, 40); $asm->call('rt_os_put'); $asm->addImm(X64::RSP, 40);
             $asm->jmp('lrt_wr');
             $asm->label('lrt_done');
-            $asm->movRR(X64::RSP, X64::RBP);
+            // Reclaim the 64-byte local area, then pop the saved regs in the
+            // reverse of their push order (rbp, rbx, rsi, rdi). A naive
+            // `mov rsp,rbp; pop rbp` would skip rbx/rsi/rdi; popping rdi/rsi/
+            // rbx/rbp after mov rsp,rbp reads the wrong slots and corrupts the
+            // return address (the original epilogue segfaulted on return).
+            $asm->addImm(X64::RSP, 64);
             $asm->pop(X64::RDI);
             $asm->pop(X64::RSI);
             $asm->pop(X64::RBX);
@@ -4068,6 +4105,10 @@ final class Runtime
         $asm->movImm(X64::RAX, 79);
         $asm->syscall();
         $asm->testRR(X64::RAX, X64::RAX); $asm->jl('rt_cwd_fail');
+        // getcwd returns the buffer pointer on success, NOT a length; measure
+        // the NUL-terminated string explicitly before wrapping it.
+        $asm->movRR(X64::RCX, X64::RBP); $asm->subImm(X64::RCX, 4096);
+        $asm->subImm(X64::RSP, 32); $asm->call('rt_cstrlen'); $asm->addImm(X64::RSP, 32);
         $asm->movRR(X64::RDX, X64::RAX);
         $asm->movRR(X64::RCX, X64::RBP); $asm->subImm(X64::RCX, 4096);
         $asm->subImm(X64::RSP, 32); $asm->call('rt_new_string'); $asm->addImm(X64::RSP, 32);
