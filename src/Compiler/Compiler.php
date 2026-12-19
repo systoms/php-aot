@@ -6840,6 +6840,9 @@ final class Compiler
             if (!$spread) $this->validateKnownFunctionArgumentTypes($name, $node->args);
             $variadic = $this->functionVariadic[$name] ?? false;
             if ($spread) {
+                if (!empty($this->functionParamByRef[$name])) {
+                    throw new \\RuntimeException('Argument unpacking for by-reference parameters is not supported');
+                }
                 $this->emitApplyFn($this->functions[$name], $node->args,
                     $this->functionParamCounts[$name] ?? 0, $variadic);
                 return;
@@ -8000,6 +8003,9 @@ final class Compiler
             $variadic = true;
         }
         if ($this->hasSpreadArgs($args)) {
+            if (isset($cls) && $cls !== null && !empty($byRef)) {
+                throw new \\RuntimeException('Argument unpacking for by-reference parameters is not supported');
+            }
             $targetSlot = $this->allocTemps(1)[0];
             // Dynamic dispatch: RAX = [obj+8] (tagged class id), R10 = slot.
             $asm->movRFromBp(X64::R10, $objSlot);
@@ -8207,6 +8213,9 @@ final class Compiler
                 $asm->movMem0FromR(X64::R10, X64::RAX);
             }
             if ($spread) {
+                if (!empty($byRef)) {
+                    throw new \\RuntimeException('Argument unpacking for by-reference parameters is not supported');
+                }
                 $this->emitApplyFn($meta['label'], $node->args, count($meta['params']), $variadic);
                 return;
             }
@@ -8230,6 +8239,9 @@ final class Compiler
         $asm->movRFromBp(X64::RAX, $this->scope->slot('this'));
         $asm->movToBp($slot, X64::RAX);
         if ($spread) {
+            if (!empty($byRef)) {
+                throw new \\RuntimeException('Argument unpacking for by-reference parameters is not supported');
+            }
             $arrSlot = $this->buildArgsArray($node->args);
             $metaVal = count($meta['params']) | ($variadic ? (1 << 20) : 0);
             $asm->leaRip(X64::RCX, $meta['label']);
