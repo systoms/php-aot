@@ -2136,6 +2136,16 @@ SRC, '11011111', 0],,
         ['<?php $a = ["n" => [1, 2]]; $v =& $a["n"][0]; unset($a["n"][0]); $v = 9; echo $v . "|" . $a["n"][1] . "|" . count($a["n"]);', '9|2|1', 0],
     'reference_array_pop_cow_copy_preserves_other_bucket' =>
         ['<?php $a = [1]; $v =& $a[0]; $b = $a; $p = array_pop($a); $v = 9; echo $p . "|" . $b[0] . "|" . count($a);', '1|9|0', 0],
+    'reference_array_shift_keeps_shifted_alias' =>
+        ['<?php $a = [1, 2]; $v =& $a[1]; array_shift($a); $v = 9; echo $a[0] . "|" . $v;', '9|9', 0],
+    'reference_array_shift_removed_alias_survives' =>
+        ['<?php $a = [1, 2]; $v =& $a[0]; array_shift($a); $v = 9; echo $v . "|" . $a[0];', '9|2', 0],
+    'reference_array_unshift_keeps_existing_alias' =>
+        ['<?php $a = [1, 2]; $v =& $a[1]; array_unshift($a, 0); $v = 9; echo $a[2] . "|" . $v;', '9|9', 0],
+    'reference_array_splice_removed_alias_survives' =>
+        ['<?php $a = [1, 2, 3]; $v =& $a[1]; $removed = array_splice($a, 1, 1); $v = 9; echo $v . "|" . count($a) . "|" . $a[1];', '9|2|3', 0],
+    'reference_array_splice_keeps_shifted_alias' =>
+        ['<?php $a = [1, 2, 3]; $v =& $a[2]; array_splice($a, 0, 1); $v = 9; echo $a[1] . "|" . $v;', '9|9', 0],
 
 ];
 
