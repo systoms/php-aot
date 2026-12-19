@@ -7418,30 +7418,42 @@ final class Compiler
         $asm->movRFromBp(X64::R10, $objSlot);
         $asm->movMem32FromR(X64::R10, 8, X64::R11);
 
-        // Apply the declaring class's property defaults (subclass defaults are
-        // not known statically; the subclass constructor can set them).
-        $oldClassCtx = $this->currentClass;
-        $oldFnCtx = $this->currentFunctionName;
-        $oldMethodCtx = $this->currentMethodName;
-        $oldTraitCtx = $this->currentTraitName;
-        $this->currentClass = $cls;
-        $this->currentFunctionName = '';
-        $this->currentMethodName = '';
-        $this->currentTraitName = null;
-        foreach ($info['propDefaults'] as $pname => $defaultExpr) {
-            if (!isset($info['propIndex'][$pname])) continue;
-            $off = 16 + $info['propIndex'][$pname] * 8;
-            $this->compileExpr($defaultExpr);
-            $this->emitShareRax();
-            $asm->movToBp($valSlot, X64::RAX);
-            $asm->movRFromBp(X64::R10, $objSlot);
-            $asm->movRFromBp(X64::R11, $valSlot);
-            $asm->movMem32FromR(X64::R10, $off, X64::R11);
+        // Initialize defaults for the actual late-static-bound class.
+        $asm->movRFromBp(X64::R10, $thisSlot);
+        $asm->movRFromMem32(X64::R11, X64::R10, 8); // runtime class id
+        $defaultDone = $this->scope->label('lsbdefaults');
+        foreach ($this->classes as $defaultClassName => $defaultInfo) {
+            $defaultNext = $this->scope->label('lsbnext');
+            $defaultClassId = $defaultInfo['classId'] ?? null;
+            if ($defaultClassId === null) continue;
+            $asm->cmpImm(X64::R11, $defaultClassId);
+            $asm->jne($defaultNext);
+            $oldClassCtx = $this->currentClass;
+            $oldFnCtx = $this->currentFunctionName;
+            $oldMethodCtx = $this->currentMethodName;
+            $oldTraitCtx = $this->currentTraitName;
+            $this->currentClass = $defaultClassName;
+            $this->currentFunctionName = '';
+            $this->currentMethodName = '';
+            $this->currentTraitName = null;
+            foreach ($defaultInfo['propDefaults'] ?? [] as $pname => $defaultExpr) {
+                if (!isset($defaultInfo['propIndex'][$pname])) continue;
+                $off = 16 + $defaultInfo['propIndex'][$pname] * 8;
+                $this->compileExpr($defaultExpr);
+                $this->emitShareRax();
+                $asm->movToBp($valSlot, X64::RAX);
+                $asm->movRFromBp(X64::R10, $objSlot);
+                $asm->movRFromBp(X64::R11, $valSlot);
+                $asm->movMem32FromR(X64::R10, $off, X64::R11);
+            }
+            $this->currentClass = $oldClassCtx;
+            $this->currentFunctionName = $oldFnCtx;
+            $this->currentMethodName = $oldMethodCtx;
+            $this->currentTraitName = $oldTraitCtx;
+            $asm->jmp($defaultDone);
+            $asm->label($defaultNext);
         }
-        $this->currentClass = $oldClassCtx;
-        $this->currentFunctionName = $oldFnCtx;
-        $this->currentMethodName = $oldMethodCtx;
-        $this->currentTraitName = $oldTraitCtx;
+        $asm->label($defaultDone);
 
         $ctor = $info['methods']['__construct'] ?? null;
         if ($ctor !== null && isset($this->methodSlots['__construct'])) {
@@ -7522,29 +7534,41 @@ final class Compiler
         $asm->movRFromBp(X64::R10, $objSlot);
         $asm->movMem32FromR(X64::R10, 8, X64::R11);
 
-        // Apply the declaring class's property defaults.
-        $oldClassCtx = $this->currentClass;
-        $oldFnCtx = $this->currentFunctionName;
-        $oldMethodCtx = $this->currentMethodName;
-        $oldTraitCtx = $this->currentTraitName;
-        $this->currentClass = $cls;
-        $this->currentFunctionName = '';
-        $this->currentMethodName = '';
-        $this->currentTraitName = null;
-        foreach ($info['propDefaults'] as $pname => $defaultExpr) {
-            if (!isset($info['propIndex'][$pname])) continue;
-            $off = 16 + $info['propIndex'][$pname] * 8;
-            $this->compileExpr($defaultExpr);
-            $this->emitShareRax();
-            $asm->movToBp($valSlot, X64::RAX);
-            $asm->movRFromBp(X64::R10, $objSlot);
-            $asm->movRFromBp(X64::R11, $valSlot);
-            $asm->movMem32FromR(X64::R10, $off, X64::R11);
+        // Initialize defaults for the actual late-static-bound class.
+        $asm->movRFromBp(X64::R11, $clsSlot); // late-static-bound class id
+        $defaultDone = $this->scope->label('lsbdefaults');
+        foreach ($this->classes as $defaultClassName => $defaultInfo) {
+            $defaultNext = $this->scope->label('lsbnext');
+            $defaultClassId = $defaultInfo['classId'] ?? null;
+            if ($defaultClassId === null) continue;
+            $asm->cmpImm(X64::R11, $defaultClassId);
+            $asm->jne($defaultNext);
+            $oldClassCtx = $this->currentClass;
+            $oldFnCtx = $this->currentFunctionName;
+            $oldMethodCtx = $this->currentMethodName;
+            $oldTraitCtx = $this->currentTraitName;
+            $this->currentClass = $defaultClassName;
+            $this->currentFunctionName = '';
+            $this->currentMethodName = '';
+            $this->currentTraitName = null;
+            foreach ($defaultInfo['propDefaults'] ?? [] as $pname => $defaultExpr) {
+                if (!isset($defaultInfo['propIndex'][$pname])) continue;
+                $off = 16 + $defaultInfo['propIndex'][$pname] * 8;
+                $this->compileExpr($defaultExpr);
+                $this->emitShareRax();
+                $asm->movToBp($valSlot, X64::RAX);
+                $asm->movRFromBp(X64::R10, $objSlot);
+                $asm->movRFromBp(X64::R11, $valSlot);
+                $asm->movMem32FromR(X64::R10, $off, X64::R11);
+            }
+            $this->currentClass = $oldClassCtx;
+            $this->currentFunctionName = $oldFnCtx;
+            $this->currentMethodName = $oldMethodCtx;
+            $this->currentTraitName = $oldTraitCtx;
+            $asm->jmp($defaultDone);
+            $asm->label($defaultNext);
         }
-        $this->currentClass = $oldClassCtx;
-        $this->currentFunctionName = $oldFnCtx;
-        $this->currentMethodName = $oldMethodCtx;
-        $this->currentTraitName = $oldTraitCtx;
+        $asm->label($defaultDone);
 
         $ctor = $info['methods']['__construct'] ?? null;
         if ($ctor !== null && isset($this->methodSlots['__construct'])) {
