@@ -3833,23 +3833,35 @@ final class Compiler
         $this->breakDepthStack[] = $this->tryDepth;
         $this->continueDepthStack[] = $this->tryDepth;
 
-        // value = rt_array_val_at(array, position)
-        $asm->movRFromBp(X64::RCX, $ptrSlot);
-        $asm->movRFromBp(X64::RDX, $idxSlot);
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_array_val_at');
-        $asm->addImm(X64::RSP, 32);
-        if ($node->valueVar instanceof Expr\Variable && is_string($node->valueVar->name)) {
-            $this->emitStoreRaxToVar($node->valueVar->name);
+        // By-reference foreach binds the variable to the bucket's box.
+        if ($byRef) {
+            $asm->movRFromBp(X64::RCX, $ptrSlot);
+            $asm->movRFromBp(X64::RDX, $idxSlot);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_array_ref_at');
+            $asm->addImm(X64::RSP, 32);
+            $this->emitStoreRaxRawToVar($node->valueVar->name);
+            $s->markBoxed($node->valueVar->name);
             $s->setConstString($node->valueVar->name, null);
             if ($elemCls !== null) $s->setType($node->valueVar->name, $elemCls);
-        } elseif ($node->valueVar instanceof Expr\List_) {
-            $slots = $this->listSlots(0);
-            if ($slots !== null) {
-                $asm->movToBp($slots[0], X64::RAX);
-                $this->compileListFromSlot($node->valueVar, 0);
-            } else {
-                $this->unsupported($node->valueVar);
+        } else {
+            $asm->movRFromBp(X64::RCX, $ptrSlot);
+            $asm->movRFromBp(X64::RDX, $idxSlot);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_array_val_at');
+            $asm->addImm(X64::RSP, 32);
+            if ($node->valueVar instanceof Expr\\Variable && is_string($node->valueVar->name)) {
+                $this->emitStoreRaxToVar($node->valueVar->name);
+                $s->setConstString($node->valueVar->name, null);
+                if ($elemCls !== null) $s->setType($node->valueVar->name, $elemCls);
+            } elseif ($node->valueVar instanceof Expr\\List_) {
+                $slots = $this->listSlots(0);
+                if ($slots !== null) {
+                    $asm->movToBp($slots[0], X64::RAX);
+                    $this->compileListFromSlot($node->valueVar, 0);
+                } else {
+                    $this->unsupported($node->valueVar);
+                }
             }
         }
         // Preserve both the current and immediate successor keys. If the
