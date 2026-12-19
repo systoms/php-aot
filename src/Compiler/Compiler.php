@@ -9198,6 +9198,14 @@ final class Compiler
             $asm->addImm(X64::RSP, 32);
             $sourceBox = $this->allocTemps(1)[0];
             $this->emitMakeBoxFromRax($sourceBox);
+            // A missing source dimension becomes a real reference bucket too.
+            $asm->movRFromBp(X64::RCX, $sourceBase);
+            $asm->movRFromBp(X64::RDX, $sourceKey);
+            $asm->movRFromBp(X64::R8, $sourceBox);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_array_bind_ref');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movToBp($sourceBase, X64::RAX);
             $asm->jmp($sourceReady);
             $asm->label($sourceFound);
             $asm->movRR(X64::RDX, X64::RAX);
