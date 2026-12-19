@@ -1644,7 +1644,11 @@ function array_merge(...$arrays) {
     $out = [];
     foreach ($arrays as $arr) {
         if (!is_array($arr)) continue;
-        foreach ($arr as $k => $v) {
+        $keys = array_keys($arr);
+        $n = count($keys);
+        for ($i = 0; $i < $n; $i = $i + 1) {
+            $k = $keys[$i];
+            $v = __aot_array_raw_at($arr, $i);
             if (is_int($k)) $out[] = $v;
             else $out[$k] = $v;
         }
@@ -1670,7 +1674,7 @@ function array_slice($array, $offset, $length = null, $preserve_keys = false) {
     $i = 0;
     while ($i < $length && $offset + $i < $n) {
         $k = $keys[$offset + $i];
-        $v = $vals[$offset + $i];
+        $v = __aot_array_raw_at($vals, $offset + $i);
         if ($preserve_keys || !is_int($k)) $out[$k] = $v;
         else $out[] = $v;
         $i = $i + 1;
@@ -1685,13 +1689,13 @@ function array_reverse($array, $preserve_keys = false) {
         $keys = array_keys($array);
         $vals = array_values($array);
         for ($i = count($vals) - 1; $i >= 0; $i = $i - 1) {
-            $out[$keys[$i]] = $vals[$i];
+            $out[$keys[$i]] = __aot_array_raw_at($vals, $i);
         }
         return $out;
     }
     $vals = array_values($array);
     for ($i = count($vals) - 1; $i >= 0; $i = $i - 1) {
-        $out[] = $vals[$i];
+        $out[] = __aot_array_raw_at($vals, $i);
     }
     return $out;
 }
@@ -2124,11 +2128,15 @@ function array_pad($array, $size, $value) {
 function array_replace($array, ...$replacements) {
     $out = [];
     if (is_array($array)) {
-        foreach ($array as $k => $v) $out[$k] = $v;
+        $keys = array_keys($array);
+        $n = count($keys);
+        for ($i = 0; $i < $n; $i = $i + 1) $out[$keys[$i]] = __aot_array_raw_at($array, $i);
     }
     foreach ($replacements as $rep) {
         if (!is_array($rep)) continue;
-        foreach ($rep as $k => $v) $out[$k] = $v;
+        $keys = array_keys($rep);
+        $n = count($keys);
+        for ($i = 0; $i < $n; $i = $i + 1) $out[$keys[$i]] = __aot_array_raw_at($rep, $i);
     }
     return $out;
 }
@@ -2335,14 +2343,14 @@ function sort(&$array, $flags = 0) {
     for ($i = 0; $i < $n; $i = $i + 1) {
         for ($j = 0; $j + 1 < $n - $i; $j = $j + 1) {
             if (_aot_sort_cmp($vals[$j], $vals[$j + 1], $flags) > 0) {
-                $t = $vals[$j];
-                $vals[$j] = $vals[$j + 1];
+                $t = __aot_array_raw_at($vals, $j);
+                $vals[$j] = __aot_array_raw_at($vals, $j + 1);
                 $vals[$j + 1] = $t;
             }
         }
     }
     foreach ($keys as $k) unset($array[$k]);
-    for ($i = 0; $i < $n; $i = $i + 1) $array[$i] = $vals[$i];
+    for ($i = 0; $i < $n; $i = $i + 1) $array[$i] = __aot_array_raw_at($vals, $i);
     return true;
 }
 
@@ -2354,8 +2362,8 @@ function rsort(&$array, $flags = 0) {
     for ($i = 0; $i < $n; $i = $i + 1) {
         for ($j = 0; $j + 1 < $n - $i; $j = $j + 1) {
             if (_aot_sort_cmp($vals[$j], $vals[$j + 1], $flags) < 0) {
-                $t = $vals[$j];
-                $vals[$j] = $vals[$j + 1];
+                $t = __aot_array_raw_at($vals, $j);
+                $vals[$j] = __aot_array_raw_at($vals, $j + 1);
                 $vals[$j + 1] = $t;
             }
         }
@@ -2373,8 +2381,8 @@ function asort(&$array, $flags = 0) {
     for ($i = 0; $i < $n; $i = $i + 1) {
         for ($j = 0; $j + 1 < $n - $i; $j = $j + 1) {
             if (_aot_sort_cmp($vals[$j], $vals[$j + 1], $flags) > 0) {
-                $tv = $vals[$j];
-                $vals[$j] = $vals[$j + 1];
+                $tv = __aot_array_raw_at($vals, $j);
+                $vals[$j] = __aot_array_raw_at($vals, $j + 1);
                 $vals[$j + 1] = $tv;
                 $tk = $keys[$j];
                 $keys[$j] = $keys[$j + 1];
@@ -2384,7 +2392,7 @@ function asort(&$array, $flags = 0) {
     }
     $oldKeys = array_keys($array);
     foreach ($oldKeys as $k) unset($array[$k]);
-    for ($i = 0; $i < $n; $i = $i + 1) $array[$keys[$i]] = $vals[$i];
+    for ($i = 0; $i < $n; $i = $i + 1) $array[$keys[$i]] = __aot_array_raw_at($vals, $i);
     return true;
 }
 
@@ -2396,8 +2404,8 @@ function arsort(&$array, $flags = 0) {
     for ($i = 0; $i < $n; $i = $i + 1) {
         for ($j = 0; $j + 1 < $n - $i; $j = $j + 1) {
             if (_aot_sort_cmp($vals[$j], $vals[$j + 1], $flags) < 0) {
-                $tv = $vals[$j];
-                $vals[$j] = $vals[$j + 1];
+                $tv = __aot_array_raw_at($vals, $j);
+                $vals[$j] = __aot_array_raw_at($vals, $j + 1);
                 $vals[$j + 1] = $tv;
                 $tk = $keys[$j];
                 $keys[$j] = $keys[$j + 1];
@@ -2422,8 +2430,8 @@ function ksort(&$array, $flags = 0) {
                 $tk = $keys[$j];
                 $keys[$j] = $keys[$j + 1];
                 $keys[$j + 1] = $tk;
-                $tv = $vals[$j];
-                $vals[$j] = $vals[$j + 1];
+                $tv = __aot_array_raw_at($vals, $j);
+                $vals[$j] = __aot_array_raw_at($vals, $j + 1);
                 $vals[$j + 1] = $tv;
             }
         }
@@ -2445,8 +2453,8 @@ function krsort(&$array, $flags = 0) {
                 $tk = $keys[$j];
                 $keys[$j] = $keys[$j + 1];
                 $keys[$j + 1] = $tk;
-                $tv = $vals[$j];
-                $vals[$j] = $vals[$j + 1];
+                $tv = __aot_array_raw_at($vals, $j);
+                $vals[$j] = __aot_array_raw_at($vals, $j + 1);
                 $vals[$j + 1] = $tv;
             }
         }
@@ -2465,8 +2473,8 @@ function usort(&$array, $callback) {
     for ($i = 0; $i < $n; $i = $i + 1) {
         for ($j = 0; $j + 1 < $n - $i; $j = $j + 1) {
             if ($callback($vals[$j], $vals[$j + 1]) > 0) {
-                $t = $vals[$j];
-                $vals[$j] = $vals[$j + 1];
+                $t = __aot_array_raw_at($vals, $j);
+                $vals[$j] = __aot_array_raw_at($vals, $j + 1);
                 $vals[$j + 1] = $t;
             }
         }
@@ -2636,8 +2644,8 @@ function _aot_nat_sort(&$array, $fold) {
     for ($i = 0; $i < $n; $i = $i + 1) {
         for ($j = 0; $j + 1 < $n - $i; $j = $j + 1) {
             if (_aot_natcmp($vals[$j], $vals[$j + 1], $fold) > 0) {
-                $tv = $vals[$j];
-                $vals[$j] = $vals[$j + 1];
+                $tv = __aot_array_raw_at($vals, $j);
+                $vals[$j] = __aot_array_raw_at($vals, $j + 1);
                 $vals[$j + 1] = $tv;
                 $tk = $keys[$j];
                 $keys[$j] = $keys[$j + 1];
@@ -2667,8 +2675,8 @@ function uasort(&$array, $callback) {
     for ($i = 0; $i < $n; $i = $i + 1) {
         for ($j = 0; $j + 1 < $n - $i; $j = $j + 1) {
             if ($callback($vals[$j], $vals[$j + 1]) > 0) {
-                $tv = $vals[$j];
-                $vals[$j] = $vals[$j + 1];
+                $tv = __aot_array_raw_at($vals, $j);
+                $vals[$j] = __aot_array_raw_at($vals, $j + 1);
                 $vals[$j + 1] = $tv;
                 $tk = $keys[$j];
                 $keys[$j] = $keys[$j + 1];
@@ -2693,8 +2701,8 @@ function uksort(&$array, $callback) {
                 $tk = $keys[$j];
                 $keys[$j] = $keys[$j + 1];
                 $keys[$j + 1] = $tk;
-                $tv = $vals[$j];
-                $vals[$j] = $vals[$j + 1];
+                $tv = __aot_array_raw_at($vals, $j);
+                $vals[$j] = __aot_array_raw_at($vals, $j + 1);
                 $vals[$j + 1] = $tv;
             }
         }
