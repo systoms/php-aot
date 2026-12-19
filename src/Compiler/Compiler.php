@@ -7390,7 +7390,64 @@ final class Compiler
      * the runtime class of $this (via __aot_class_props) and dispatch the
      * constructor through the vtable so subclass constructors run.
      */
-    private function compileNewStatic(Expr\New_ $node): void
+            // The constructor signature belongs to the runtime class, not
+        // necessarily the lexical class containing "new static".
+        $ctorDone = $this->scope->label('lsb_ctor_done');
+        $asm->movRFromBp(X64::R10, $objSlot);
+        $asm->movRFromMem32(X64::R11, X64::R10, 8);
+        foreach ($this->classes as $ctorClassName => $ctorClassInfo) {
+            $ctorClassId = $ctorClassInfo['classId'] ?? null;
+            if ($ctorClassId === null) continue;
+            $ctorNext = $this->scope->label('lsb_ctor_next');
+            $asm->cmpImm(X64::R11, $ctorClassId);
+            $asm->jne($ctorNext);
+            $ctor = $ctorClassInfo['methods']['__construct'] ?? null;
+            if ($ctor !== null && isset($this->methodSlots['__construct'])) {
+                $ctorParams = $ctor['params'] ?? [];
+                $variadic = !empty($ctor['variadic']);
+                if ($this->hasSpreadArgs($node->args)) {
+                    if (!empty($this->paramByRefFlags($ctorParams))) {
+                        throw new \\RuntimeException('Argument unpacking for by-reference constructor parameters is not supported');
+                    }
+                    $arrSlot = $this->buildArgsArray($node->args);
+                    $targetSlot = $this->allocTemps(1)[0];
+                    $asm->movRFromBp(X64::R10, $objSlot);
+            $asm->movRFromMem32(X64::RAX, X64::R10, 8);
+                    $asm->movImm(X64::R10, $this->methodSlots['__construct']);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_dispatch');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->movToBp($targetSlot, X64::RAX);
+                    $meta = count($ctorParams) | ($variadic ? (1 << 20) : 0);
+                    $this->emitApplyMeth($targetSlot, $arrSlot, $objSlot, $meta);
+                    $this->freeTemps(1);
+                    $this->freeTemps(1);
+                } else {
+                    $frame = $this->emitCallArgs($node->args, [X64::RDX, X64::R8, X64::R9],
+                        count($ctorParams), $this->paramNames($ctorParams), $variadic,
+                        $this->paramByRefFlags($ctorParams));
+                    $fix = $this->pendingRefFixups;
+                    $fixBase = $this->pendingRefTempBase;
+                    $asm->movRFromBp(X64::R10, $objSlot);
+            $asm->movRFromMem32(X64::RAX, X64::R10, 8);
+                    $asm->movImm(X64::R10, $this->methodSlots['__construct']);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_dispatch');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->movRR(X64::R11, X64::RAX);
+                    $asm->movRFromBp(X64::RCX, $objSlot);
+                    $asm->callReg(X64::R11);
+                    $asm->addImm(X64::RSP, $frame);
+                    if (!empty($fix)) $this->emitByRefFixups($fix, $fixBase);
+                }
+            } elseif (!empty($node->args)) {
+                // A runtime subclass without a constructor cannot consume
+                // constructor arguments; retain the no-ctor path for zero args.
+            }
+            $asm->jmp($ctorDone);
+            $asm->label($ctorNext);
+        }
+        $asm->label($ctorDone);private function compileNewStatic(Expr\New_ $node): void
     {
         $asm = $this->asm;
         $cls = $this->currentClass;
@@ -7528,7 +7585,61 @@ final class Compiler
      * `new static(args)` inside a static method: the runtime class id comes
      * from the __aot_lsb_class slot set by emitStaticCall (no $this available).
      */
-    private function compileNewStaticLsb(Expr\New_ $node): void
+            // The constructor signature belongs to the runtime class, not
+        // necessarily the lexical class containing "new static".
+        $ctorDone = $this->scope->label('lsb_ctor_done');
+        $asm->movRFromBp(X64::R11, $clsSlot);
+        foreach ($this->classes as $ctorClassName => $ctorClassInfo) {
+            $ctorClassId = $ctorClassInfo['classId'] ?? null;
+            if ($ctorClassId === null) continue;
+            $ctorNext = $this->scope->label('lsb_ctor_next');
+            $asm->cmpImm(X64::R11, $ctorClassId);
+            $asm->jne($ctorNext);
+            $ctor = $ctorClassInfo['methods']['__construct'] ?? null;
+            if ($ctor !== null && isset($this->methodSlots['__construct'])) {
+                $ctorParams = $ctor['params'] ?? [];
+                $variadic = !empty($ctor['variadic']);
+                if ($this->hasSpreadArgs($node->args)) {
+                    if (!empty($this->paramByRefFlags($ctorParams))) {
+                        throw new \\RuntimeException('Argument unpacking for by-reference constructor parameters is not supported');
+                    }
+                    $arrSlot = $this->buildArgsArray($node->args);
+                    $targetSlot = $this->allocTemps(1)[0];
+                    $asm->movRFromBp(X64::RAX, $clsSlot);
+                    $asm->movImm(X64::R10, $this->methodSlots['__construct']);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_dispatch');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->movToBp($targetSlot, X64::RAX);
+                    $meta = count($ctorParams) | ($variadic ? (1 << 20) : 0);
+                    $this->emitApplyMeth($targetSlot, $arrSlot, $objSlot, $meta);
+                    $this->freeTemps(1);
+                    $this->freeTemps(1);
+                } else {
+                    $frame = $this->emitCallArgs($node->args, [X64::RDX, X64::R8, X64::R9],
+                        count($ctorParams), $this->paramNames($ctorParams), $variadic,
+                        $this->paramByRefFlags($ctorParams));
+                    $fix = $this->pendingRefFixups;
+                    $fixBase = $this->pendingRefTempBase;
+                    $asm->movRFromBp(X64::RAX, $clsSlot);
+                    $asm->movImm(X64::R10, $this->methodSlots['__construct']);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_dispatch');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->movRR(X64::R11, X64::RAX);
+                    $asm->movRFromBp(X64::RCX, $objSlot);
+                    $asm->callReg(X64::R11);
+                    $asm->addImm(X64::RSP, $frame);
+                    if (!empty($fix)) $this->emitByRefFixups($fix, $fixBase);
+                }
+            } elseif (!empty($node->args)) {
+                // A runtime subclass without a constructor cannot consume
+                // constructor arguments; retain the no-ctor path for zero args.
+            }
+            $asm->jmp($ctorDone);
+            $asm->label($ctorNext);
+        }
+        $asm->label($ctorDone);private function compileNewStaticLsb(Expr\New_ $node): void
     {
         $asm = $this->asm;
         $cls = $this->currentClass;
