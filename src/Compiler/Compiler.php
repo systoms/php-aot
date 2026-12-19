@@ -3850,11 +3850,11 @@ final class Compiler
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_array_val_at');
             $asm->addImm(X64::RSP, 32);
-            if ($node->valueVar instanceof Expr\\Variable && is_string($node->valueVar->name)) {
+            if ($node->valueVar instanceof Expr\Variable && is_string($node->valueVar->name)) {
                 $this->emitStoreRaxToVar($node->valueVar->name);
                 $s->setConstString($node->valueVar->name, null);
                 if ($elemCls !== null) $s->setType($node->valueVar->name, $elemCls);
-            } elseif ($node->valueVar instanceof Expr\\List_) {
+            } elseif ($node->valueVar instanceof Expr\List_) {
                 $slots = $this->listSlots(0);
                 if ($slots !== null) {
                     $asm->movToBp($slots[0], X64::RAX);
