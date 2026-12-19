@@ -1153,7 +1153,7 @@ final class Compiler
             if ($node instanceof Stmt\Trait_) {
                 $traitName = $node->name->toString();
                 foreach ($node->stmts as $traitSt) {
-                    if ($traitSt instanceof Stmt\ClassMethod) {
+                    if ($traitSt instanceof Node) {
                         $traitSt->setAttribute('aot_trait', $traitName);
                     }
                 }
