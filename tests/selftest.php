@@ -2121,6 +2121,12 @@ SRC, '11011111', 0],,
         ['<?php $a = [3]; $b = $a; $v =& $a[0]; $v = 8; echo $a[0] . "|" . $b[0];', '8|3', 0],
     'reference_bind_variable_to_missing_array_element' =>
         ['<?php $a = []; $v =& $a[2]; $v = 6; echo $a[2] . "|" . $v;', '6|6', 0],
+    'reference_unset_array_bucket_keeps_external_alias' =>
+        ['<?php $a = [1]; $v =& $a[0]; unset($a[0]); $v = 9; echo $v . "|" . count($a);', '9|0', 0],
+    'reference_unset_array_bucket_then_reinsert_is_independent' =>
+        ['<?php $a = [1]; $v =& $a[0]; unset($a[0]); $a[0] = 5; $v = 9; echo $a[0] . "|" . $v;', '5|9', 0],
+    'reference_unset_bucket_cow_copy_retains_alias' =>
+        ['<?php $a = [1]; $v =& $a[0]; $b = $a; unset($a[0]); $v = 9; echo count($a) . "|" . $b[0] . "|" . $v;', '0|9|9', 0],
 
 ];
 
