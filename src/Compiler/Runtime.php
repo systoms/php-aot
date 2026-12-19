@@ -2986,13 +2986,13 @@ final class Runtime
         $asm->cmpRR(X64::RCX, X64::R10);
         $asm->jb('rt_array_extend_done');
         $asm->cmpRR(X64::RDX, X64::R10);
-        $asm->jb('rt_array_extend_done');
+        $asm->jb('rt_array_extend_invalid');
         $asm->movRFromMem0(X64::RAX, X64::RCX);
         $asm->cmpImm(X64::RAX, Value::TYPE_ARRAY);
         $asm->jne('rt_array_extend_done');
         $asm->movRFromMem0(X64::RAX, X64::RDX);
         $asm->cmpImm(X64::RAX, Value::TYPE_ARRAY);
-        $asm->jne('rt_array_extend_done');
+        $asm->jne('rt_array_extend_invalid');
 
         // Detach a shared destination before appending to it.
         $asm->movRFromBp(X64::RCX, -8);
@@ -3049,6 +3049,14 @@ final class Runtime
         $asm->addImm(X64::RAX, 1);
         $asm->movToBp(-32, X64::RAX);
         $asm->jmp('rt_array_extend_loop');
+
+        $asm->label('rt_array_extend_invalid');
+        // Unpacking a non-array is a runtime error, not an empty spread.
+        // Route the original value through the active exception handler.
+        $asm->movRFromBp(X64::RCX, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_throw');
+        $asm->addImm(X64::RSP, 32);
 
         $asm->label('rt_array_extend_done');
         $asm->movRFromBp(X64::RAX, -8);
