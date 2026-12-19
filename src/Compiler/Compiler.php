@@ -3892,6 +3892,7 @@ final class Compiler
         $deletedCurrent = $byRef ? $s->label('fe_inc_deleted_current') : null;
         $incDone = $byRef ? $s->label('fe_inc_done') : null;
         $incNoAnchor = $byRef ? $s->label('fe_inc_no_anchor') : null;
+        $incPrevAnchor = $byRef ? $s->label('fe_inc_prev_anchor') : null;
         $breakWb = $byRef ? $s->label('fe_break_wb') : null;
 
         // length = rt_array_len(array)
@@ -4029,11 +4030,12 @@ final class Compiler
             $asm->call('rt_array_find_key');
             $asm->addImm(X64::RSP, 32);
             $asm->testRR(X64::RAX, X64::RAX);
-            $asm->je($incDone);
+            $asm->je($incPrevAnchor);
             // The successor may have shifted after earlier buckets were
             // removed; resume at its current physical position.
             $asm->movToBp($idxSlot, X64::RAX);
             $asm->jmp($incDone);
+            $asm->label($incPrevAnchor);
             // If the immediate successor was also deleted, resume just after
             // the preceding key when it survived. This compensates for
             // compaction caused by deleting earlier entries in the same body.
