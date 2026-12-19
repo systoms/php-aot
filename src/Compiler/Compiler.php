@@ -2924,6 +2924,7 @@ final class Compiler
         $asm->movRFromBp(X64::RCX, $objSlot);
         $asm->movRFromBp(X64::RDX, $nameSlot);
         $asm->movRFromBp(X64::R8, $valSlot);
+        $asm->zero(X64::R9); // raw write transfers ownership.
         $asm->subImm(X64::RSP, 32);
         $asm->call('__aot_prop_set_dyn');
         $asm->addImm(X64::RSP, 32);
@@ -7871,7 +7872,7 @@ final class Compiler
             $asm->movRFromBp(X64::RCX, $objSlot);
             $asm->movRFromBp(X64::RDX, $nameSlot);
             $asm->movRFromBp(X64::R8, $valSlot);
-            $asm->movImm(X64::R9, 1); // RHS was shared; balance old ownership even for same pointer.
+            $asm->movImm(X64::R9, $share ? 1 : 0); // Whether the RHS acquired a separate owner.
             $asm->subImm(X64::RSP, 32);
             $asm->call('__aot_prop_set_dyn');
             $asm->addImm(X64::RSP, 32);
