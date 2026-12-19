@@ -2161,6 +2161,17 @@ SRC, '11011111', 0],,
         ['<?php $a = [1, 2, 3]; $v =& $a[2]; $b = $a; array_splice($a, 0, 1); $v = 9; echo $a[1] . "|" . $b[2] . "|" . $v;', '9|9|9', 0],
     'reference_array_shift_preserves_associative_alias' =>
         ['<?php $a = ["x" => 1, "y" => 2]; $v =& $a["y"]; array_shift($a); $v = 9; echo $a["y"] . "|" . $v;', '9|9', 0],
+    'reference_array_slice_preserves_alias' =>
+        ['<?php $a = [1, 2]; $v =& $a[1]; $b = array_slice($a, 1); $v = 9; echo $b[0] . "|" . $v;', '9|9', 0],
+    'reference_array_reverse_preserves_alias' =>
+        ['<?php $a = [1, 2]; $v =& $a[0]; $b = array_reverse($a); $v = 9; echo $b[1] . "|" . $v;', '9|9', 0],
+    'reference_array_merge_preserves_alias' =>
+        ['<?php $a = [1, 2]; $v =& $a[1]; $b = array_merge($a); $v = 9; echo $b[1] . "|" . $v;', '9|9', 0],
+    'reference_array_replace_preserves_alias' =>
+        ['<?php $a = ["x" => 1]; $v =& $a["x"]; $b = array_replace($a, ["y" => 2]); $v = 9; echo $b["x"] . "|" . $v;', '9|9', 0],
+    'reference_sort_preserves_moved_alias' =>
+        ['<?php $a = [2, 1]; $v =& $a[0]; sort($a); $v = 9; echo $a[1] . "|" . $v;', '9|9', 0],
+
 
 
 
