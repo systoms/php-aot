@@ -9118,6 +9118,34 @@ final class Compiler
     private function compileAssignRef(Expr\AssignRef $node): void
     {
         $asm = $this->asm;
+        // Bind an array bucket to a variable's reference box. Detach the
+        // container chain, then replace the bucket pointer through the COW
+        // setter; do not overwrite the previous bucket's reference box.
+        if ($node->var instanceof Expr\ArrayDimFetch
+            && $node->expr instanceof Expr\Variable && is_string($node->expr->name)) {
+            $source = $node->expr->name;
+            $this->scope->setConstString($source, null);
+            $this->emitBoxVar($source);
+            $this->emitLoadVarRawIntoRax($source);
+            $boxSlot = $this->allocTemps(1)[0];
+            $asm->movToBp($boxSlot, X64::RAX);
+            $baseSlot = $this->emitDetachContainerValue($node->var->var);
+            $keySlot = $this->allocTemps(1)[0];
+            if ($node->var->dim !== null) $this->compileExpr($node->var->dim);
+            else $asm->movImm(X64::RAX, Value::encodeInt(0));
+            $asm->movToBp($keySlot, X64::RAX);
+            $asm->movRFromBp(X64::RCX, $baseSlot);
+            $asm->movRFromBp(X64::RDX, $keySlot);
+            $asm->movRFromBp(X64::R8, $boxSlot);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_array_set');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movToBp($baseSlot, X64::RAX);
+            $this->emitLValueRawStore($node->var->var, $baseSlot);
+            $asm->movRFromBp(X64::RAX, $boxSlot);
+            $this->freeTemps(3);
+            return;
+        }
         if (!($node->var instanceof Expr\Variable) || !is_string($node->var->name)
             || !($node->expr instanceof Expr\Variable) || !is_string($node->expr->name)) {
             $this->unsupported($node);
