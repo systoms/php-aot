@@ -7465,40 +7465,56 @@ final class Compiler
         $asm->label($defaultDone);
 
         $ctor = $info['methods']['__construct'] ?? null;
-        if ($ctor !== null && isset($this->methodSlots['__construct'])) {
-            $variadic = !empty($ctor['variadic']);
+        if (isset($this->methodSlots['__construct'])) {
+            $variadic = $ctor !== null && !empty($ctor['variadic']);
+            $ctorParams = $ctor['params'] ?? [];
             if ($this->hasSpreadArgs($node->args)) {
-                if (!empty($this->paramByRefFlags($ctor['params']))) {
-                    throw new \RuntimeException('Argument unpacking for by-reference parameters is not supported');
+                if ($ctor === null) {
+                    throw new \\RuntimeException('Cannot unpack arguments for a late-static constructor with an unknown signature');
+                }
+                if (!empty($this->paramByRefFlags($ctorParams))) {
+                    throw new \\RuntimeException('Argument unpacking for by-reference parameters is not supported');
                 }
                 $arrSlot = $this->buildArgsArray($node->args);
                 $targetSlot = $this->allocTemps(1)[0];
                 $asm->movRFromBp(X64::R10, $objSlot);
-                $asm->movRFromMem32(X64::RAX, X64::R10, 8);
+            $asm->movRFromMem32(X64::RAX, X64::R10, 8);
                 $asm->movImm(X64::R10, $this->methodSlots['__construct']);
                 $asm->subImm(X64::RSP, 32);
                 $asm->call('rt_dispatch');
                 $asm->addImm(X64::RSP, 32);
                 $asm->movToBp($targetSlot, X64::RAX);
-                $meta = count($ctor['params']) | ($variadic ? (1 << 20) : 0);
+                $skipCtor = $this->scope->label('lsb_no_ctor');
+                $asm->leaRip(X64::R11, 'rt_method_missing');
+                $asm->cmpRR(X64::RAX, X64::R11);
+                $asm->je($skipCtor);
+                $meta = count($ctorParams) | ($variadic ? (1 << 20) : 0);
                 $this->emitApplyMeth($targetSlot, $arrSlot, $objSlot, $meta);
+                $asm->label($skipCtor);
                 $this->freeTemps(1);
                 $this->freeTemps(1);
             } else {
+                $targetParams = $ctor !== null ? count($ctorParams) : count($node->args);
+                $paramNames = $ctor !== null ? $this->paramNames($ctorParams) : null;
                 $frame = $this->emitCallArgs($node->args, [X64::RDX, X64::R8, X64::R9],
-                    count($ctor['params']), $this->paramNames($ctor['params']), $variadic,
-                    $this->paramByRefFlags($ctor['params']));
+                    $targetParams, $paramNames, $variadic,
+                    $ctor !== null ? $this->paramByRefFlags($ctorParams) : []);
                 $fix = $this->pendingRefFixups;
                 $fixBase = $this->pendingRefTempBase;
                 $asm->movRFromBp(X64::R10, $objSlot);
-                $asm->movRFromMem32(X64::RAX, X64::R10, 8);
+            $asm->movRFromMem32(X64::RAX, X64::R10, 8);
                 $asm->movImm(X64::R10, $this->methodSlots['__construct']);
                 $asm->subImm(X64::RSP, 32);
                 $asm->call('rt_dispatch');
                 $asm->addImm(X64::RSP, 32);
+                $skipCtor = $this->scope->label('lsb_no_ctor');
+                $asm->leaRip(X64::R11, 'rt_method_missing');
+                $asm->cmpRR(X64::RAX, X64::R11);
+                $asm->je($skipCtor);
                 $asm->movRR(X64::R11, X64::RAX);
                 $asm->movRFromBp(X64::RCX, $objSlot);
                 $asm->callReg(X64::R11);
+                $asm->label($skipCtor);
                 $asm->addImm(X64::RSP, $frame);
                 if (!empty($fix)) $this->emitByRefFixups($fix, $fixBase);
             }
@@ -7589,11 +7605,15 @@ final class Compiler
         $asm->label($defaultDone);
 
         $ctor = $info['methods']['__construct'] ?? null;
-        if ($ctor !== null && isset($this->methodSlots['__construct'])) {
-            $variadic = !empty($ctor['variadic']);
+        if (isset($this->methodSlots['__construct'])) {
+            $variadic = $ctor !== null && !empty($ctor['variadic']);
+            $ctorParams = $ctor['params'] ?? [];
             if ($this->hasSpreadArgs($node->args)) {
-                if (!empty($this->paramByRefFlags($ctor['params']))) {
-                    throw new \RuntimeException('Argument unpacking for by-reference parameters is not supported');
+                if ($ctor === null) {
+                    throw new \\RuntimeException('Cannot unpack arguments for a late-static constructor with an unknown signature');
+                }
+                if (!empty($this->paramByRefFlags($ctorParams))) {
+                    throw new \\RuntimeException('Argument unpacking for by-reference parameters is not supported');
                 }
                 $arrSlot = $this->buildArgsArray($node->args);
                 $targetSlot = $this->allocTemps(1)[0];
@@ -7603,13 +7623,21 @@ final class Compiler
                 $asm->call('rt_dispatch');
                 $asm->addImm(X64::RSP, 32);
                 $asm->movToBp($targetSlot, X64::RAX);
-                $meta = count($ctor['params']) | ($variadic ? (1 << 20) : 0);
+                $skipCtor = $this->scope->label('lsb_no_ctor');
+                $asm->leaRip(X64::R11, 'rt_method_missing');
+                $asm->cmpRR(X64::RAX, X64::R11);
+                $asm->je($skipCtor);
+                $meta = count($ctorParams) | ($variadic ? (1 << 20) : 0);
                 $this->emitApplyMeth($targetSlot, $arrSlot, $objSlot, $meta);
+                $asm->label($skipCtor);
+                $this->freeTemps(1);
                 $this->freeTemps(1);
             } else {
+                $targetParams = $ctor !== null ? count($ctorParams) : count($node->args);
+                $paramNames = $ctor !== null ? $this->paramNames($ctorParams) : null;
                 $frame = $this->emitCallArgs($node->args, [X64::RDX, X64::R8, X64::R9],
-                    count($ctor['params']), $this->paramNames($ctor['params']), $variadic,
-                    $this->paramByRefFlags($ctor['params']));
+                    $targetParams, $paramNames, $variadic,
+                    $ctor !== null ? $this->paramByRefFlags($ctorParams) : []);
                 $fix = $this->pendingRefFixups;
                 $fixBase = $this->pendingRefTempBase;
                 $asm->movRFromBp(X64::RAX, $clsSlot);
@@ -7617,9 +7645,14 @@ final class Compiler
                 $asm->subImm(X64::RSP, 32);
                 $asm->call('rt_dispatch');
                 $asm->addImm(X64::RSP, 32);
+                $skipCtor = $this->scope->label('lsb_no_ctor');
+                $asm->leaRip(X64::R11, 'rt_method_missing');
+                $asm->cmpRR(X64::RAX, X64::R11);
+                $asm->je($skipCtor);
                 $asm->movRR(X64::R11, X64::RAX);
                 $asm->movRFromBp(X64::RCX, $objSlot);
                 $asm->callReg(X64::R11);
+                $asm->label($skipCtor);
                 $asm->addImm(X64::RSP, $frame);
                 if (!empty($fix)) $this->emitByRefFixups($fix, $fixBase);
             }
