@@ -1877,6 +1877,9 @@ final class Compiler
 
         if ($raw['parent'] !== null) {
             $parent = $this->resolveClass($raw['parent'], $seen);
+            if (!empty($parent['final'])) {
+                throw new \RuntimeException("Class {$name} may not extend final class {$raw['parent']}");
+            }
             $props = $parent['props'];
             $propDefaults = $parent['propDefaults'];
             $propTypes = $parent['propTypes'] ?? [];
@@ -1926,7 +1929,12 @@ final class Compiler
             $staticPropTypes[$p] = $t;
         }
         foreach ($raw['methods'] as $m => $meta) {
-            $methods[$m] = $meta; // child overrides parent
+            if (isset($methods[$m]) && !empty($methods[$m]['final'])) {
+                throw new \RuntimeException(
+                    "Method {$raw['parent']}::{$m}() is final and cannot be overridden by {$name}"
+                );
+            }
+            $methods[$m] = $meta; // child overrides a non-final parent method
         }
         foreach ($raw['consts'] as $c => $v) {
             $consts[$c] = $v;
@@ -1961,6 +1969,7 @@ final class Compiler
             'consts'       => $consts,
             'ancestors'    => $ancestors,
             'abstract'     => $abstract,
+            'final'        => !empty($raw['final']),
             'interfaces'   => $interfaces,
             'enum'         => !empty($raw['enum']),
             'backed'       => !empty($raw['backed']),
