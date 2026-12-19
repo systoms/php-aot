@@ -1932,6 +1932,8 @@ $errorTests = [
     'err_interface_constant_conflict' => ['<?php interface A { const X = 1; } interface B { const X = 2; } interface C extends A, B {}', 'Interface constant conflict'],
     'err_void_return_value' => ['<?php function bad(): void { if (true) { return 1; } }', 'A void function bad must not return a value'],
     'err_never_return_contract' => ['<?php function bad(): never { throw new Exception(); }', 'Return type never on function bad is not supported'],
+    'err_property_class_type' => ['<?php class ExpectedItem {} class WrongItem {} class Holder { public ExpectedItem $item; } $h = new Holder(); $h->item = new WrongItem();', 'Cannot assign WrongItem to property Holder::$item of type ExpectedItem'],
+    'err_promoted_property_class_type' => ['<?php class ExpectedItem {} class WrongItem {} class Holder { public function __construct(public ExpectedItem $item) { $this->item = new WrongItem(); } }', 'Cannot assign WrongItem to property Holder::$item of type ExpectedItem'],
 ];
 foreach ($errorTests as $name => [$src, $needle]) {
     try {
