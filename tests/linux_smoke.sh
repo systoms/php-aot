@@ -11,14 +11,14 @@ trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
 
 compile() { # $1=php-src-file  $2=out-exe
-  "$PHP" bin/aot compile "$1" -o "$2" --target linux >/dev/null 2>&1
+  "$PHP" bin/aot compile "$1" -o "$2" --target linux >/dev/null
 }
 
 check() { # $1=name $2=expected $3=php-body
   local src="$TMP/$1.php" exe="$TMP/$1"
   printf '<?php\n%s\n' "$3" > "$src"
   if ! compile "$src" "$exe"; then echo "FAIL $1 (compile)"; FAIL=$((FAIL+1)); return; fi
-  chmod +x "$exe"
+  if ! chmod +x "$exe"; then echo "FAIL $1 (chmod)"; FAIL=$((FAIL+1)); return; fi
   local out rc
   out=$("$exe" 2>&1); rc=$?
   if [ "$out" = "$2" ] && [ "$rc" = "0" ]; then echo "PASS $1"; PASS=$((PASS+1));
@@ -50,8 +50,10 @@ if ! compile "$TMP/info.php" "$TMP/info"; then
   echo "FAIL argv_cwd_realpath (compile)"
   FAIL=$((FAIL+1))
 else
-  chmod +x "$TMP/info"
-  if ! "$TMP/info" >"$TMP/info.out" 2>&1; then
+  if ! chmod +x "$TMP/info"; then
+    echo "FAIL argv_cwd_realpath (chmod)"
+    FAIL=$((FAIL+1))
+  elif ! "$TMP/info" >"$TMP/info.out" 2>&1; then
     echo "FAIL argv_cwd_realpath (execution)"
     FAIL=$((FAIL+1))
   else
