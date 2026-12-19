@@ -2675,6 +2675,12 @@ final class Runtime
     /** rt_array_set(array in RCX, key in RDX, value in R8) -> array. */
     private static function emitArraySet(X64 $asm): void
     {
+        // Internal variant used only when binding a bucket to a reference
+        // box: replace the bucket pointer even if its old value is a box.
+        $asm->label('rt_array_bind_ref');
+        $asm->movImm(X64::R9, 1);
+        $asm->jmp('rt_array_set');
+
         $asm->label('rt_array_set');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
@@ -2682,6 +2688,7 @@ final class Runtime
         $asm->movToBp(-8, X64::RCX);             // array
         $asm->movToBp(-16, X64::RDX);            // key
         $asm->movToBp(-24, X64::R8);             // value
+        $asm->movToBp(-80, X64::R9);             // bind-ref mode
         // Copy-on-write: detach a shared receiver, and register the stored
         // value as an owner of its (possibly array) payload.
         $asm->subImm(X64::RSP, 32);
@@ -2764,6 +2771,9 @@ final class Runtime
         $asm->jmp('rt_array_set_loop');
 
         $asm->label('rt_array_set_found');
+        $asm->movRFromBp(X64::R10, -80);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne('rt_array_set_replace');
         // A reference-valued entry is an alias shared by every array copy.
         // Update its box contents instead of replacing the entry pointer.
         $asm->movRFromBp(X64::RAX, -48);
