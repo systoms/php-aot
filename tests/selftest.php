@@ -370,6 +370,21 @@ $x = @$undefined;
 $s = counter() . "|" . counter() . "|" . counter() . "|" . GREET . "|" . SUM . "|" . fact(4) . "|" . tick() . "|" . tick() . "|" . (empty($x) ? "E" : "N");
 echo $s;
 SRC, "1|2|3|hi|5|24|0|0,1|E", 0],
+    'staticlocals_lazy' => [<<<'SRC'
+<?php
+function initValue() { echo 'I'; return 7; }
+function neverCalled() { static $v = initValue(); return $v; }
+function conditionalInit($run) {
+    if ($run) {
+        static $v = initValue();
+        return $v;
+    }
+    return 0;
+}
+echo 'start|';
+echo conditionalInit(false) . '|';
+echo 'done';
+SRC, 'start|0|done', 0],
     'namespaces' => [<<<'SRC'
 <?php
 namespace App\Util;
