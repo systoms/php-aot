@@ -98,6 +98,7 @@ final class Runtime
         self::emitArrayLen($asm);
         self::emitArrayKeyAt($asm);
         self::emitArrayValAt($asm);
+        self::emitArrayRawAt($asm);
         self::emitArrayRefAt($asm);
         self::emitArrayAppend($asm);
         self::emitArrayAppendArr($asm);
@@ -2969,6 +2970,24 @@ final class Runtime
         $asm->movImm(X64::RAX, Value::NULL_);
         $asm->ret();
         $asm->label('rt_array_val_at_ok');
+        $asm->movRFromMem32(X64::RAX, X64::RCX, 24);
+        $asm->shlImm(X64::RDX, 4);
+        $asm->addRR(X64::RAX, X64::RDX);
+        $asm->movRFromMem32(X64::RAX, X64::RAX, 8);
+        $asm->ret();
+    }
+
+    /** Return the raw stored bucket value, preserving TYPE_REF box identity. */
+    private static function emitArrayRawAt(X64 $asm): void
+    {
+        $asm->label('rt_array_raw_at');
+        $asm->sarImm(X64::RDX, 1);
+        $asm->movRFromMem32(X64::R10, X64::RCX, 8);
+        $asm->cmpRR(X64::RDX, X64::R10);
+        $asm->jb('rt_array_raw_at_ok');
+        $asm->movImm(X64::RAX, Value::NULL_);
+        $asm->ret();
+        $asm->label('rt_array_raw_at_ok');
         $asm->movRFromMem32(X64::RAX, X64::RCX, 24);
         $asm->shlImm(X64::RDX, 4);
         $asm->addRR(X64::RAX, X64::RDX);
