@@ -6841,7 +6841,7 @@ final class Compiler
             $variadic = $this->functionVariadic[$name] ?? false;
             if ($spread) {
                 if (!empty($this->functionParamByRef[$name])) {
-                    throw new \\RuntimeException('Argument unpacking for by-reference parameters is not supported');
+                    throw new \RuntimeException('Argument unpacking for by-reference parameters is not supported');
                 }
                 $this->emitApplyFn($this->functions[$name], $node->args,
                     $this->functionParamCounts[$name] ?? 0, $variadic);
@@ -8004,7 +8004,7 @@ final class Compiler
         }
         if ($this->hasSpreadArgs($args)) {
             if (isset($cls) && $cls !== null && !empty($byRef)) {
-                throw new \\RuntimeException('Argument unpacking for by-reference parameters is not supported');
+                throw new \RuntimeException('Argument unpacking for by-reference parameters is not supported');
             }
             $targetSlot = $this->allocTemps(1)[0];
             // Dynamic dispatch: RAX = [obj+8] (tagged class id), R10 = slot.
@@ -8214,7 +8214,7 @@ final class Compiler
             }
             if ($spread) {
                 if (!empty($byRef)) {
-                    throw new \\RuntimeException('Argument unpacking for by-reference parameters is not supported');
+                    throw new \RuntimeException('Argument unpacking for by-reference parameters is not supported');
                 }
                 $this->emitApplyFn($meta['label'], $node->args, count($meta['params']), $variadic);
                 return;
@@ -8240,7 +8240,7 @@ final class Compiler
         $asm->movToBp($slot, X64::RAX);
         if ($spread) {
             if (!empty($byRef)) {
-                throw new \\RuntimeException('Argument unpacking for by-reference parameters is not supported');
+                throw new \RuntimeException('Argument unpacking for by-reference parameters is not supported');
             }
             $arrSlot = $this->buildArgsArray($node->args);
             $metaVal = count($meta['params']) | ($variadic ? (1 << 20) : 0);
