@@ -7808,7 +7808,7 @@ final class Compiler
                         $frame = $this->emitCallArgs($node->args, [X64::RDX, X64::R8, X64::R9],
                             count($ctorParams), $this->paramNames($ctorParams), $variadic,
                             $this->paramByRefFlags($ctorParams));
-                    } catch (\\RuntimeException $e) {
+                    } catch (\RuntimeException $e) {
                         // The runtime class may be a different subclass with a
                         // different constructor signature. Argument binding
                         // errors belong to this class-id branch at runtime,
@@ -7973,7 +7973,7 @@ final class Compiler
                         $frame = $this->emitCallArgs($node->args, [X64::RDX, X64::R8, X64::R9],
                             count($ctorParams), $this->paramNames($ctorParams), $variadic,
                             $this->paramByRefFlags($ctorParams));
-                    } catch (\\RuntimeException $e) {
+                    } catch (\RuntimeException $e) {
                         // See the instance-method path above: validate named
                         // arguments against the actual late-bound constructor.
                         $this->emitThrowBuiltinError($e->getMessage());
