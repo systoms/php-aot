@@ -7637,8 +7637,12 @@ final class Compiler
                     if (!empty($fix)) $this->emitByRefFixups($fix, $fixBase);
                 }
             } elseif (!empty($node->args)) {
-                // A runtime subclass without a constructor cannot consume
-                // constructor arguments; retain the no-ctor path for zero args.
+                // Match PHP's Error for arguments passed to a class without
+                // a constructor, while preserving argument evaluation.
+                foreach ($node->args as $arg) {
+                    if ($arg instanceof Node\Arg) $this->compileExpr($arg->value);
+                }
+                $this->emitThrowBuiltinError('Cannot pass constructor arguments to a class without a constructor');
             }
             $asm->jmp($ctorDone);
             $asm->label($ctorNext);
