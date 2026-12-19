@@ -6145,7 +6145,9 @@ final class Compiler
         $fixups = [];
         $asm->subImm(X64::RSP, $area);
         $regBase = 32 + $extra * 8;
-        for ($i = $total - 1; $i >= 0; $i--) {
+        // PHP evaluates call arguments from left to right. Store each result
+        // immediately in its final ABI slot so nested calls cannot reorder them.
+        for ($i = 0; $i < $total; $i++) {
             $arg = $args[$i] ?? null;
             if ($arg instanceof Node\Arg) {
                 if (!empty($byRef[$i]) && $arg->value instanceof Expr\Variable && is_string($arg->value->name)) {
