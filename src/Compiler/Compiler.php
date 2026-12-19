@@ -3885,14 +3885,16 @@ final class Compiler
         // Nested by-reference foreach loops must not share their saved
         // cursor keys: an inner loop otherwise overwrites the outer loop's
         // current/next/previous key and can skip buckets or corrupt aliases.
-        $keyBase = 128 + $depth * 3;
+        $keyBase = 128 + $depth * 4;
         $keySlot = $byRef ? $s->scratch($keyBase) : 0;
         $nextKeySlot = $byRef ? $s->scratch($keyBase + 1) : 0;
-        $prevKeySlot = $byRef ? $s->scratch($keyBase + 2) : 0;
+        $nextNextKeySlot = $byRef ? $s->scratch($keyBase + 2) : 0;
+        $prevKeySlot = $byRef ? $s->scratch($keyBase + 3) : 0;
         $deletedCurrent = $byRef ? $s->label('fe_inc_deleted_current') : null;
         $incDone = $byRef ? $s->label('fe_inc_done') : null;
         $incNoAnchor = $byRef ? $s->label('fe_inc_no_anchor') : null;
         $incPrevAnchor = $byRef ? $s->label('fe_inc_prev_anchor') : null;
+        $incNextNextAnchor = $byRef ? $s->label('fe_inc_next_next_anchor') : null;
         $breakWb = $byRef ? $s->label('fe_break_wb') : null;
 
         // length = rt_array_len(array)
@@ -3960,8 +3962,23 @@ final class Compiler
             $asm->addImm(X64::RSP, 32);
             $asm->movToBp($nextKeySlot, X64::RAX);
         }
-        // Preserve the preceding key as a recovery anchor when both the
-        // current and immediate successor buckets are removed.
+        // Preserve a second successor as a recovery anchor. A mutation may
+        // remove the current bucket and more than one following bucket.
+        if ($byRef) {
+            $asm->movRFromBp(X64::RCX, $ptrSlot);
+            $asm->movRFromBp(X64::RDX, $idxSlot);
+            $asm->addImm(X64::RDX, 4);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_array_key_at');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movRR(X64::RCX, X64::RAX);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_share');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movToBp($nextNextKeySlot, X64::RAX);
+        }
+        // Preserve the preceding key as a recovery anchor when the forward
+        // anchors have also been removed.
         if ($byRef) {
             $asm->movRFromBp(X64::RCX, $ptrSlot);
             $asm->movRFromBp(X64::RDX, $idxSlot);
@@ -4036,9 +4053,20 @@ final class Compiler
             $asm->movToBp($idxSlot, X64::RAX);
             $asm->jmp($incDone);
             $asm->label($incPrevAnchor);
-            // If the immediate successor was also deleted, resume just after
-            // the preceding key when it survived. This compensates for
-            // compaction caused by deleting earlier entries in the same body.
+            // If the immediate successor was deleted too, prefer the next
+            // saved successor before falling back to the preceding key.
+            $asm->movRFromBp(X64::RCX, $ptrSlot);
+            $asm->movRFromBp(X64::RDX, $nextNextKeySlot);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_array_find_key');
+            $asm->addImm(X64::RSP, 32);
+            $asm->testRR(X64::RAX, X64::RAX);
+            $asm->je($incNextNextAnchor);
+            $asm->movToBp($idxSlot, X64::RAX);
+            $asm->jmp($incDone);
+            $asm->label($incNextNextAnchor);
+            // If both saved successors are gone, resume just after the
+            // preceding key when it survived.
             $asm->movRFromBp(X64::RCX, $ptrSlot);
             $asm->movRFromBp(X64::RDX, $prevKeySlot);
             $asm->subImm(X64::RSP, 32);
@@ -4089,6 +4117,10 @@ final class Compiler
             $asm->call('rt_release');
             $asm->addImm(X64::RSP, 32);
             $asm->movRFromBp(X64::RCX, $nextKeySlot);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_release');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movRFromBp(X64::RCX, $nextNextKeySlot);
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_release');
             $asm->addImm(X64::RSP, 32);
