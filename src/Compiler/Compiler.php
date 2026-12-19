@@ -2814,6 +2814,16 @@ final class Compiler
             $label = $this->staticPropLabel($lv);
             if ($label !== null) {
                 $asm->leaRip(X64::R10, $label);
+                $asm->movRFromMem0(X64::RCX, X64::R10);
+                $asm->movRFromBp(X64::R11, $valSlot);
+                $sameValue = $this->scope->label('static_prop_raw_same');
+                $asm->cmpRR(X64::RCX, X64::R11);
+                $asm->je($sameValue);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_release');
+                $asm->addImm(X64::RSP, 32);
+                $asm->label($sameValue);
+                $asm->leaRip(X64::R10, $label);
                 $asm->movRFromBp(X64::R11, $valSlot);
                 $asm->movMem0FromR(X64::R10, X64::R11);
             }
