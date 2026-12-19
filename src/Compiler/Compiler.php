@@ -3809,6 +3809,7 @@ final class Compiler
             && $node->valueVar instanceof Expr\Variable
             && is_string($node->valueVar->name);
         $wb = $byRef ? $s->label('fe_wb') : null;
+        $keySlot = $byRef ? $s->scratch(12) : 0;
         $breakWb = $byRef ? $s->label('fe_break_wb') : null;
 
         // length = rt_array_len(array)
@@ -3847,15 +3848,18 @@ final class Compiler
                 $this->unsupported($node->valueVar);
             }
         }
-        // key = rt_array_key_at(array, position)
-        if ($node->keyVar !== null && $node->keyVar instanceof Expr\Variable && is_string($node->keyVar->name)) {
+        // Preserve the current key: unset() compacts the entry array.
+        if ($byRef || ($node->keyVar !== null && $node->keyVar instanceof Expr\\Variable && is_string($node->keyVar->name))) {
             $asm->movRFromBp(X64::RCX, $ptrSlot);
             $asm->movRFromBp(X64::RDX, $idxSlot);
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_array_key_at');
             $asm->addImm(X64::RSP, 32);
-            $this->emitStoreRaxToVar($node->keyVar->name);
-            $s->setConstString($node->keyVar->name, null);
+            if ($byRef) $asm->movToBp($keySlot, X64::RAX);
+            if ($node->keyVar !== null && $node->keyVar instanceof Expr\\Variable && is_string($node->keyVar->name)) {
+                $this->emitStoreRaxToVar($node->keyVar->name);
+                $s->setConstString($node->keyVar->name, null);
+            }
         }
 
         $this->compileStatements($node->stmts);
@@ -3867,12 +3871,29 @@ final class Compiler
 
         if ($byRef) {
             $asm->label($wb);
-            $this->emitForeachArrayWriteback($ptrSlot, $idxSlot, $node->valueVar->name);
+            $this->emitForeachArrayWriteback($ptrSlot, $keySlot, $node->valueVar->name);
         }
         $asm->label($inc);
-        $asm->movRFromBp(X64::RAX, $idxSlot);
-        $asm->addImm(X64::RAX, 2);            // tagged +1
-        $asm->movToBp($idxSlot, X64::RAX);
+        if ($byRef) {
+            // Re-find the current key after mutations. A deleted current key
+            // leaves the cursor at its old slot; a shifted current key advances.
+            $asm->movRFromBp(X64::RCX, $ptrSlot);
+            $asm->movRFromBp(X64::RDX, $keySlot);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_array_find_key');
+            $asm->addImm(X64::RSP, 32);
+            $asm->testRR(X64::RAX, X64::RAX);
+            $asm->je('fe_inc_deleted_current');
+            $asm->addImm(X64::RAX, 2);
+            $asm->movToBp($idxSlot, X64::RAX);
+            $asm->jmp('fe_inc_done');
+            $asm->label('fe_inc_deleted_current');
+            $asm->label('fe_inc_done');
+        } else {
+            $asm->movRFromBp(X64::RAX, $idxSlot);
+            $asm->addImm(X64::RAX, 2);
+            $asm->movToBp($idxSlot, X64::RAX);
+        }
 
         $asm->label($cond);
         if ($byRef) {
@@ -3905,16 +3926,19 @@ final class Compiler
         }
     }
 
-    /** Write the current value variable back into the array at the loop index. */
-    private function emitForeachArrayWriteback(int $ptrSlot, int $idxSlot, string $varName): void
+    /** Write back only while the original foreach key remains present. */
+    private function emitForeachArrayWriteback(int $ptrSlot, int $keySlot, string $varName): void
     {
         $asm = $this->asm;
+        $skip = $this->scope->label('fe_wb_deleted');
         $asm->movRFromBp(X64::RCX, $ptrSlot);
-        $asm->movRFromBp(X64::RDX, $idxSlot);
+        $asm->movRFromBp(X64::RDX, $keySlot);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_array_key_at');
+        $asm->call('rt_array_find_key');
         $asm->addImm(X64::RSP, 32);
-        $asm->movRR(X64::RDX, X64::RAX);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je($skip);
+        $asm->movRFromBp(X64::RDX, $keySlot);
         $this->emitLoadVarIntoRax($varName);
         $asm->movRR(X64::R8, X64::RAX);
         $asm->movRFromBp(X64::RCX, $ptrSlot);
@@ -3922,8 +3946,8 @@ final class Compiler
         $asm->call('rt_array_set');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp($ptrSlot, X64::RAX);
+        $asm->label($skip);
     }
-
     /** switch ($x) { case ...; default: ... } compiled as a jump chain. */
     private function compileSwitch(Stmt\Switch_ $node): void
     {
