@@ -5231,6 +5231,26 @@ final class Runtime
         $asm->addImm(X64::RSP, 32);
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->je('rt_array_unset_slow');
+        // Removing the final entry drops ownership of both its key and value.
+        // Recompute the entry address because rt_key_eq may clobber volatile regs.
+        $asm->movRFromBp(X64::RAX, -8);
+        $asm->movRFromMem32(X64::RAX, X64::RAX, 24);
+        $asm->movRFromBp(X64::R10, -56);
+        $asm->shlImm(X64::R10, 4);
+        $asm->addRR(X64::RAX, X64::R10);
+        $asm->movRFromMem0(X64::RCX, X64::RAX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::RAX, -8);
+        $asm->movRFromMem32(X64::RAX, X64::RAX, 24);
+        $asm->movRFromBp(X64::R10, -56);
+        $asm->shlImm(X64::R10, 4);
+        $asm->addRR(X64::RAX, X64::R10);
+        $asm->movRFromMem32(X64::RCX, X64::RAX, 8);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::R10, -56);
         $asm->movRFromBp(X64::R11, -8);
         $asm->movMem32FromR(X64::R11, 8, X64::R10); // count = last idx
@@ -5270,6 +5290,18 @@ final class Runtime
         $asm->jmp('rt_array_unset_loop');
 
         $asm->label('rt_array_unset_found');
+        // The removed entry no longer belongs to this array. Release both
+        // its key and value before compacting the remaining entries.
+        $asm->movRFromBp(X64::RAX, -40);
+        $asm->movRFromMem0(X64::RCX, X64::RAX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::RAX, -40);
+        $asm->movRFromMem32(X64::RCX, X64::RAX, 8);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
         // remaining = count - idx - 1
         $asm->movRFromBp(X64::R10, -24);
         $asm->movRFromBp(X64::R11, -32);
