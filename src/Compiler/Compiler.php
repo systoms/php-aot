@@ -7407,7 +7407,7 @@ final class Compiler
                 $variadic = !empty($ctor['variadic']);
                 if ($this->hasSpreadArgs($node->args)) {
                     if (!empty($this->paramByRefFlags($ctorParams))) {
-                        throw new \\RuntimeException('Argument unpacking for by-reference constructor parameters is not supported');
+                        throw new \RuntimeException('Argument unpacking for by-reference constructor parameters is not supported');
                     }
                     $arrSlot = $this->buildArgsArray($node->args);
                     $targetSlot = $this->allocTemps(1)[0];
@@ -7601,7 +7601,7 @@ final class Compiler
                 $variadic = !empty($ctor['variadic']);
                 if ($this->hasSpreadArgs($node->args)) {
                     if (!empty($this->paramByRefFlags($ctorParams))) {
-                        throw new \\RuntimeException('Argument unpacking for by-reference constructor parameters is not supported');
+                        throw new \RuntimeException('Argument unpacking for by-reference constructor parameters is not supported');
                     }
                     $arrSlot = $this->buildArgsArray($node->args);
                     $targetSlot = $this->allocTemps(1)[0];
@@ -7730,7 +7730,7 @@ final class Compiler
                 $variadic = !empty($ctor['variadic']);
                 if ($this->hasSpreadArgs($node->args)) {
                     if (!empty($this->paramByRefFlags($ctorParams))) {
-                        throw new \\RuntimeException('Argument unpacking for by-reference constructor parameters is not supported');
+                        throw new \RuntimeException('Argument unpacking for by-reference constructor parameters is not supported');
                     }
                     $arrSlot = $this->buildArgsArray($node->args);
                     $targetSlot = $this->allocTemps(1)[0];
