@@ -186,6 +186,19 @@ $tests = [
     'stricteq' => ["<?php echo (1===1?\"T\":\"F\"),(1===\"1\"?\"T\":\"F\"),(\"a\"===\"a\"?\"T\":\"F\"),(\"a\"===\"b\"?\"T\":\"F\"),(1!==1?\"T\":\"F\"),(1!==\"1\"?\"T\":\"F\"),((\"ab\".\"c\")===\"abc\"?\"T\":\"F\");", "TFTFFTT", 0],
     'traitbasic' => ["<?php trait Logger { public \$prefix=\"LOG\"; function log(\$m){ return \$this->prefix.\":\".\$m; } static function tag(){ return \"TAG\"; } } trait Counter { public \$n=0; function inc(){ \$this->n=\$this->n+1; return \$this->n; } } class Service { use Logger, Counter; function run(){ return \$this->log(\"x\").\"/\".\$this->inc().\$this->inc(); } } \$s=new Service(); echo \$s->run(),\"|\",Service::tag(),\"|\";", "LOG:x/12|TAG|", 0],
     'traitconflict' => ["<?php trait A { function hi(){ return \"A\"; } } trait B { function hi(){ return \"B\"; } } class Multi { use A, B { A::hi insteadof B; B::hi as hiB; } } echo (new Multi())->hi(),(new Multi())->hiB(),\"|\"; trait BaseT { function hello(){ return \"base\"; } } trait SubT { use BaseT; function sub(){ return \$this->hello().\"+sub\"; } } class UseSub { use SubT; } echo (new UseSub())->sub();", "AB|base+sub", 0],
+    'trait_alias_visibility' => [<<<'SRC'
+<?php
+trait AliasVisibilityTrait {
+    public function hidden() { return 'H'; }
+}
+class AliasVisibilityUser {
+    use AliasVisibilityTrait { hidden as private; }
+    public function inside() { return $this->hidden(); }
+}
+$o = new AliasVisibilityUser();
+echo $o->inside();
+try { $o->hidden(); } catch (Throwable $e) { echo '|blocked'; }
+SRC, 'H|blocked', 0],
 
     // ---- batch: variadics / spread / interfaces / abstract / enums ----
     'variadic1' => ["<?php function sum(...\$nums){ \$t=0; foreach(\$nums as \$n) \$t=\$t+\$n; return \$t; } function head(\$a,...\$rest){ return \$a.\":\".count(\$rest).\":\".implode(\",\",\$rest); } function multi(\$a,\$b,\$c,\$d,\$e,...\$more){ return \$a+\$b+\$c+\$d+\$e+count(\$more)*100; } function defs(\$a,\$b=10,...\$rest){ return \$a.\",\".\$b.\",\".implode(\",\",\$rest); } echo \"\".sum().\"|\".sum(5).\"|\".sum(1,2,3,4,5,6,7).\"|\".head(\"y\").\"|\".head(\"y\",10,20).\"|\".multi(1,2,3,4,5).\"|\".multi(1,2,3,4,5,6,7).\"|\".defs(1).\"|\".defs(1,2).\"|\".defs(1,2,3,4);", "0|5|28|y:0:|y:2:10,20|15|215|1,10,|1,2,|1,2,3,4", 0],
