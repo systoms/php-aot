@@ -235,24 +235,42 @@ function abs($n) {
 }
 
 function min(...$values) {
-    if (count($values) === 1 && is_array($values[0])) $values = $values[0];
+    if (count($values) === 0) {
+        throw new \\ValueError('min(): Argument #1 ($value) must contain at least one element');
+    }
+    if (count($values) === 1) {
+        if (!is_array($values[0])) {
+            throw new \\TypeError('min(): Argument #1 ($value) must be of type array, scalar given');
+        }
+        $values = $values[0];
+    }
     $found = false;
     $m = null;
     foreach ($values as $v) {
         if (!$found) { $m = $v; $found = true; }
         elseif ($v < $m) $m = $v;
     }
+    if (!$found) throw new \\ValueError('min(): Argument #1 ($value) must contain at least one element');
     return $m;
 }
 
 function max(...$values) {
-    if (count($values) === 1 && is_array($values[0])) $values = $values[0];
+    if (count($values) === 0) {
+        throw new \\ValueError('max(): Argument #1 ($value) must contain at least one element');
+    }
+    if (count($values) === 1) {
+        if (!is_array($values[0])) {
+            throw new \\TypeError('max(): Argument #1 ($value) must be of type array, scalar given');
+        }
+        $values = $values[0];
+    }
     $found = false;
     $m = null;
     foreach ($values as $v) {
         if (!$found) { $m = $v; $found = true; }
         elseif ($v > $m) $m = $v;
     }
+    if (!$found) throw new \\ValueError('max(): Argument #1 ($value) must contain at least one element');
     return $m;
 }
 
@@ -1686,10 +1704,12 @@ function array_sum($array) {
 function array_map($callback, ...$arrays) {
     $out = [];
     $n = count($arrays);
-    if ($n === 0) return $out;
+    if ($n === 0) {
+        throw new \\ArgumentCountError('array_map() expects at least 2 arguments, 1 given');
+    }
     if ($n === 1) {
         $arr = $arrays[0];
-        if (!is_array($arr)) return $out;
+        if (!is_array($arr)) throw new \\TypeError('array_map(): Argument #2 ($array) must be of type array');
         if ($callback === null) return $arr;
         foreach ($arr as $k => $v) {
             $out[$k] = $callback($v);
@@ -1699,7 +1719,7 @@ function array_map($callback, ...$arrays) {
     $max = 0;
     $vals = [];
     foreach ($arrays as $arr) {
-        if (!is_array($arr)) return $out;
+        if (!is_array($arr)) throw new \\TypeError('array_map(): Argument must be of type array');
         $c = count($arr);
         if ($c > $max) $max = $c;
         $vals[] = array_values($arr);
@@ -1718,7 +1738,9 @@ function array_map($callback, ...$arrays) {
 
 function array_filter($array, $callback = null, $mode = 0) {
     $out = [];
-    if (!is_array($array)) return $out;
+    if (!is_array($array)) {
+        throw new \\TypeError('array_filter(): Argument #1 ($array) must be of type array');
+    }
     foreach ($array as $k => $v) {
         if ($callback === null) {
             if ($v) $out[$k] = $v;
