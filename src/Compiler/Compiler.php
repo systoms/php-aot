@@ -350,11 +350,11 @@ final class Compiler
         while (!empty($stack)) {
             $node = array_pop($stack);
             if (!($node instanceof Node)) continue;
-            if ($node instanceof Stmt\\Function_ || $node instanceof Stmt\\ClassMethod
-                || $node instanceof Expr\\Closure || $node instanceof Expr\\ArrowFunction) {
+            if ($node instanceof Stmt\Function_ || $node instanceof Stmt\ClassMethod
+                || $node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction) {
                 foreach ($node->params as $param) {
                     if (!empty($param->variadic) && !empty($param->byRef)) {
-                        throw new \\RuntimeException(
+                        throw new \RuntimeException(
                             'Variadic by-reference parameters are not supported'
                         );
                     }
