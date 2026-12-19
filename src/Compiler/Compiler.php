@@ -108,6 +108,8 @@ final class Compiler
     private $functionVariadic = [];
     /** @var array<string,array<int,bool>> function name => param index => by-ref */
     private $functionParamByRef = [];
+    /** @var array<string,array<int,Node|null>> declared parameter types for known functions */
+    private $functionParamTypes = [];
     /** @var array<string,int> method name => vtable slot index */
     private $methodSlots = [];
     /** @var array<string,bool> method label => body contains static-context `new static` */
@@ -274,6 +276,7 @@ final class Compiler
             $this->functionParams[$lower] = $this->paramNames($fn->params);
             $this->functionVariadic[$lower] = $this->hasVariadic($fn->params);
             $this->functionParamByRef[$lower] = $this->paramByRefFlags($fn->params);
+            $this->functionParamTypes[$lower] = $this->paramTypes($fn->params);
             $stdlibToEmit[] = $fn;
         }
 
@@ -1231,6 +1234,7 @@ final class Compiler
                 $this->functionParams[$lower] = $this->paramNames($node->params);
                 $this->functionVariadic[$lower] = $this->hasVariadic($node->params);
                 $this->functionParamByRef[$lower] = $this->paramByRefFlags($node->params);
+                $this->functionParamTypes[$lower] = $this->paramTypes($node->params);
                 $this->functionGenerators[$lower] = $this->containsYield($node->stmts);
             }
             if ($node instanceof Stmt\Class_) {
@@ -6347,6 +6351,34 @@ final class Compiler
         if ($tmp !== null) $this->freeTemps(1);
     }
 
+    /**
+     * Validate positional arguments only when both sides have statically known
+     * class types. Dynamic, named and unpacked calls are deliberately not
+     * guessed at compile time.
+     */
+    private function validateKnownFunctionArgumentTypes(string $name, array $args): void
+    {
+        $types = $this->functionParamTypes[$name] ?? [];
+        if (empty($types)) return;
+        foreach ($args as $index => $arg) {
+            if (!($arg instanceof Node\\Arg) || $arg->name !== null || $arg->unpack) return;
+            $declared = $types[$index] ?? null;
+            if ($declared instanceof Node\\NullableType) $declared = $declared->type;
+            if (!($declared instanceof Node\\Name)) continue;
+            $expected = $declared->toString();
+            if (!isset($this->classes[$expected])) continue;
+            $actual = $this->inferClass($arg->value);
+            if ($actual === null || $actual === $expected) continue;
+            if (isset($this->classes[$actual])
+                && in_array($expected, $this->classes[$actual]['ancestors'] ?? [], true)) continue;
+            if ($this->implementsInterface($actual, $expected)) continue;
+            throw new \\RuntimeException(
+                "Argument " . ($index + 1) . " passed to " . $name
+                . " must be an instance of " . $expected . ", " . $actual . " given"
+            );
+        }
+    }
+
     private function compileFuncCall(Expr\FuncCall $node): void
     {
         $asm = $this->asm;
@@ -6754,6 +6786,7 @@ final class Compiler
             return;
         }
         if (isset($this->functions[$name])) {
+            if (!$spread) $this->validateKnownFunctionArgumentTypes($name, $node->args);
             $variadic = $this->functionVariadic[$name] ?? false;
             if ($spread) {
                 $this->emitApplyFn($this->functions[$name], $node->args,
