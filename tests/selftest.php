@@ -176,6 +176,7 @@ $tests = [
     'dynoverride' => ["<?php class A { function name(){ return \"A\"; } function greet(){ return \$this->name(); } } class B extends A { function name(){ return \"B\"; } } function callGreet(A \$a){ return \$a->greet(); } echo (new B())->greet(), callGreet(new B()), callGreet(new A());", "BBA", 0],
     'dynprop' => ["<?php class A { function name(){ return \"A\"; } } class B extends A { function name(){ return \"B\"; } } class Holder { public A \$item; function __construct(\$i){ \$this->item=\$i; } } echo (new Holder(new B()))->item->name(); class Factory { function make(): B { return new B(); } } echo (new Factory())->make()->name();", "BB", 0],
     'typed_property_accepts_subclass' => ['<?php class PropertyBase {} class PropertyChild extends PropertyBase {} class PropertyHolder { public PropertyBase $item; } $h = new PropertyHolder(); $h->item = new PropertyChild(); echo "ok";', 'ok', 0],
+    'typed_method_param_accepts_subclass' => ['<?php class MethodBase {} class MethodChild extends MethodBase {} class MethodTarget { function needs(MethodBase $item) { echo "ok"; } } (new MethodTarget())->needs(new MethodChild());', 'ok', 0],
     'typed_function_param_accepts_subclass' => ['<?php class ParamBase {} class ParamChild extends ParamBase {} function needsBase(ParamBase $item) { echo "ok"; } needsBase(new ParamChild());', 'ok', 0],
     'typed_property_accepts_interface' => ['<?php interface PropertyContract {} class PropertyImpl implements PropertyContract {} class PropertyHolder { public PropertyContract $item; } $h = new PropertyHolder(); $h->item = new PropertyImpl(); echo "ok";', 'ok', 0],
     'nullable_class_param_dispatch' => [<<<'SRC'
@@ -1939,6 +1940,7 @@ $errorTests = [
     'err_promoted_property_class_type' => ['<?php class ExpectedItem {} class WrongItem {} class Holder { public function __construct(public ExpectedItem $item) { $this->item = new WrongItem(); } }', 'Cannot assign WrongItem to property Holder::$item of type ExpectedItem'],
     'err_static_property_class_type' => ['<?php class ExpectedItem {} class WrongItem {} class Holder { public static ExpectedItem $item; } Holder::$item = new WrongItem();', 'Cannot assign WrongItem to static property Holder::$item of type ExpectedItem'],
     'err_function_class_param_type' => ['<?php class ExpectedItem {} class WrongItem {} function needsExpected(ExpectedItem $item) {} needsExpected(new WrongItem());', 'Argument 1 passed to needsexpected must be an instance of ExpectedItem, WrongItem given'],
+    'err_method_class_param_type' => ['<?php class ExpectedArg {} class WrongArg {} class MethodTarget { function needs(ExpectedArg $item) {} } (new MethodTarget())->needs(new WrongArg());', 'Argument 1 passed to MethodTarget::needs must be an instance of ExpectedArg, WrongArg given'],
 ];
 foreach ($errorTests as $name => [$src, $needle]) {
     try {
