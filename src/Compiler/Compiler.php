@@ -3811,6 +3811,7 @@ final class Compiler
         $wb = $byRef ? $s->label('fe_wb') : null;
         $keySlot = $byRef ? $s->scratch(12) : 0;
         $nextKeySlot = $byRef ? $s->scratch(12) : 0;
+        $prevKeySlot = $byRef ? $s->scratch(12) : 0;
         $deletedCurrent = $byRef ? $s->label('fe_inc_deleted_current') : null;
         $incDone = $byRef ? $s->label('fe_inc_done') : null;
         $breakWb = $byRef ? $s->label('fe_break_wb') : null;
@@ -3868,6 +3869,21 @@ final class Compiler
             $asm->addImm(X64::RSP, 32);
             $asm->movToBp($nextKeySlot, X64::RAX);
         }
+        // Preserve the preceding key as a recovery anchor when both the
+        // current and immediate successor buckets are removed.
+        if ($byRef) {
+            $asm->movRFromBp(X64::RCX, $ptrSlot);
+            $asm->movRFromBp(X64::RDX, $idxSlot);
+            $asm->subImm(X64::RDX, 2);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_array_key_at');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movRR(X64::RCX, X64::RAX);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_share');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movToBp($prevKeySlot, X64::RAX);
+        }
         // Preserve the current key: unset() compacts the entry array.
         if ($byRef || ($node->keyVar !== null && $node->keyVar instanceof Expr\Variable && is_string($node->keyVar->name))) {
             $asm->movRFromBp(X64::RCX, $ptrSlot);
@@ -3922,7 +3938,18 @@ final class Compiler
             $asm->call('rt_array_find_key');
             $asm->addImm(X64::RSP, 32);
             $asm->testRR(X64::RAX, X64::RAX);
+            $asm->jne($incDone);
+            // If the immediate successor was also deleted, resume just after
+            // the preceding key when it survived. This compensates for
+            // compaction caused by deleting earlier entries in the same body.
+            $asm->movRFromBp(X64::RCX, $ptrSlot);
+            $asm->movRFromBp(X64::RDX, $prevKeySlot);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_array_find_key');
+            $asm->addImm(X64::RSP, 32);
+            $asm->testRR(X64::RAX, X64::RAX);
             $asm->je($incDone);
+            $asm->addImm(X64::RAX, 2);
             $asm->movToBp($idxSlot, X64::RAX);
             $asm->label($incDone);
         } else {
@@ -3960,6 +3987,10 @@ final class Compiler
             $asm->call('rt_release');
             $asm->addImm(X64::RSP, 32);
             $asm->movRFromBp(X64::RCX, $nextKeySlot);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_release');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movRFromBp(X64::RCX, $prevKeySlot);
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_release');
             $asm->addImm(X64::RSP, 32);
