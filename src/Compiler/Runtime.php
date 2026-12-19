@@ -99,7 +99,7 @@ final class Runtime
         self::emitArrayValAt($asm);
         self::emitArrayAppend($asm);
         self::emitArrayAppendArr($asm);
-        self::emitArrayExtend($asm);
+        self::emitArrayExtend($asm, $data);
         self::emitApplyFn($asm);
         self::emitApplyMeth($asm);
         self::emitEq($asm);
@@ -2972,8 +2972,9 @@ final class Runtime
      * Appends every element of src to dst in order. Integer keys are
      * reindexed (append), string keys are preserved (matching PHP spread).
      */
-    private static function emitArrayExtend(X64 $asm): void
+    private static function emitArrayExtend(X64 $asm, DataSection $data): void
     {
+        $spreadError = $data->addCString('Only arrays and Traversables can be unpacked', 'err_unpack_type');
         $asm->label('rt_array_extend');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
@@ -3052,8 +3053,13 @@ final class Runtime
 
         $asm->label('rt_array_extend_invalid');
         // Unpacking a non-array is a runtime error, not an empty spread.
-        // Route the original value through the active exception handler.
-        $asm->movRFromBp(X64::RCX, -16);
+        // Throw a readable runtime error through the active exception handler.
+        $asm->leaRip(X64::RCX, $spreadError);
+        $asm->movImm(X64::RDX, strlen('Only arrays and Traversables can be unpacked'));
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_new_string');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRR(X64::RCX, X64::RAX);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_throw');
         $asm->addImm(X64::RSP, 32);
