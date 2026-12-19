@@ -175,6 +175,13 @@ $tests = [
     // ---- batch: dynamic dispatch / PHP 8 / traits ----
     'dynoverride' => ["<?php class A { function name(){ return \"A\"; } function greet(){ return \$this->name(); } } class B extends A { function name(){ return \"B\"; } } function callGreet(A \$a){ return \$a->greet(); } echo (new B())->greet(), callGreet(new B()), callGreet(new A());", "BBA", 0],
     'dynprop' => ["<?php class A { function name(){ return \"A\"; } } class B extends A { function name(){ return \"B\"; } } class Holder { public A \$item; function __construct(\$i){ \$this->item=\$i; } } echo (new Holder(new B()))->item->name(); class Factory { function make(): B { return new B(); } } echo (new Factory())->make()->name();", "BB", 0],
+    'nullable_class_param_dispatch' => [<<<'SRC'
+<?php
+class NullableBase { public function label() { return 'base'; } }
+class NullableChild extends NullableBase { public function label() { return 'child'; } }
+function nullableLabel(?NullableBase $value) { return $value->label(); }
+echo nullableLabel(new NullableChild());
+SRC, 'child', 0],
     'parentcall' => ["<?php class A { public \$x; function __construct(\$x){ \$this->x=\$x; } function get(){ return \$this->x; } } class B extends A { function __construct(\$x){ parent::__construct(\$x*2); } function get(){ return parent::get()+1; } } echo (new B(5))->get() . \"|\";", "11|", 0],
     'promotion' => ["<?php class User { function __construct(public string \$name, private int \$age=18){} function info(){ return \$this->name.\":\".\$this->age; } } \$u=new User(\"Ann\"); echo \$u->name,\"/\",\$u->info(),\"/\",(new User(age:30,name:\"Bob\"))->info();", "Ann/Ann:18/Bob:30", 0],
     'namedargs' => ["<?php function f(\$a,\$b=2,\$c=3){ return \$a.\"-\".\$b.\"-\".\$c; } echo f(1),\",\",f(1,c:9),\",\",f(b:5,a:4),\"|\"; class M { function m(\$x,\$y){ return \$x*\$y; } } echo (new M())->m(y:6,x:7);", "1-2-3,1-2-9,4-5-3|42", 0],
