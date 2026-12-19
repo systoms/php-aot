@@ -2115,6 +2115,12 @@ SRC, '11011111', 0],,
         ['<?php $a = [10, 20]; $b = $a; $a[0] =& $b[1]; $b[1] = 42; echo $a[0] . "|" . $a[1] . "|" . $b[1];', '42|20|42', 0],
     'reference_bind_missing_array_element_as_source' =>
         ['<?php $a = []; $b = [1]; $b[0] =& $a[4]; $b[0] = 9; echo $a[4] . "|" . $b[0];', '9|9', 0],
+    'reference_bind_variable_to_array_element' =>
+        ['<?php $a = [3]; $v =& $a[0]; $v = 8; echo $a[0] . "|" . $v;', '8|8', 0],
+    'reference_bind_variable_to_array_element_keeps_cow_copy' =>
+        ['<?php $a = [3]; $b = $a; $v =& $a[0]; $v = 8; echo $a[0] . "|" . $b[0];', '8|3', 0],
+    'reference_bind_variable_to_missing_array_element' =>
+        ['<?php $a = []; $v =& $a[2]; $v = 6; echo $a[2] . "|" . $v;', '6|6', 0],
 
 ];
 
