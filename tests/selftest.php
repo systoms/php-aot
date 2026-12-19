@@ -261,7 +261,7 @@ class ReadonlyArrayBox {
     public function replace() { $this->items = [9]; }
 }
 $b = new ReadonlyArrayBox();
-try { $b->replace(); } catch (\\Throwable $e) {}
+try { $b->replace(); } catch (\Throwable $e) {}
 echo $b->items[0];
 SRC, '5', 0],
     'property_hooks' => [<<<'SRC'
