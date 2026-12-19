@@ -7502,10 +7502,32 @@ final class Compiler
         $asm->movRFromMem0(X64::RAX, X64::R10);
     }
 
+    private function validateKnownStaticPropertyClassAssignment(Expr\\StaticPropertyFetch $target, ?Node $valueExpr): void
+    {
+        if ($valueExpr === null || !($target->class instanceof Node\\Name)
+            || !($target->name instanceof Node\\VarLikeIdentifier
+                || $target->name instanceof Node\\Identifier)) return;
+        $className = $this->resolveClassName($target->class);
+        if ($className === null || !isset($this->classes[$className])) return;
+        $propertyName = $target->name->toString();
+        $expected = $this->classes[$className]['staticPropTypes'][$propertyName] ?? null;
+        if (!is_string($expected) || $expected === '') return;
+        $actual = $this->inferClass($valueExpr);
+        if ($actual === null || $actual === $expected) return;
+        if (isset($this->classes[$actual])
+            && in_array($expected, $this->classes[$actual]['ancestors'] ?? [], true)) return;
+        if ($this->implementsInterface($actual, $expected)) return;
+        throw new \\RuntimeException(
+            "Cannot assign " . $actual . " to static property " . $className . "::$" . $propertyName
+            . " of type " . $expected
+        );
+    }
+
     private function compileStaticPropertyAssign(Expr\StaticPropertyFetch $target, ?Node $valueExpr, ?int $valueSlot = null, bool $share = true): void
     {
         $asm = $this->asm;
         $label = $this->staticPropLabel($target);
+        $this->validateKnownStaticPropertyClassAssignment($target, $valueExpr);
         if ($label === null) {
             $this->unsupported($target);
             $asm->movImm(X64::RAX, Value::NULL_);
@@ -7636,8 +7658,7 @@ final class Compiler
         if ($actual === null || $actual === $expected) return;
         if (isset($this->classes[$actual])
             && in_array($expected, $this->classes[$actual]['ancestors'] ?? [], true)) return;
-        if (isset($this->classes[$actual])
-            && in_array($expected, $this->classes[$actual]['interfaces'] ?? [], true)) return;
+        if ($this->implementsInterface($actual, $expected)) return;
         throw new \\RuntimeException(
             "Cannot assign " . $actual . " to property " . $className . "::$" . $propertyName
             . " of type " . $expected
