@@ -6319,7 +6319,7 @@ final class Compiler
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp($arrSlot, X64::RAX);
         foreach ($args as $arg) {
-            if (!($arg instanceof Node\\Arg)) continue;
+            if (!($arg instanceof Node\Arg)) continue;
             $this->compileExpr($arg->value);
             if ($arg->name !== null) {
                 // Preserve explicit named arguments as string-keyed entries.
