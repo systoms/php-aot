@@ -296,7 +296,18 @@ final class Runtime
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
         $asm->subImm(X64::RSP, 80);                 // 64-byte digit buffer + align
-        $asm->movToBp(-8, X64::RCX);                // save tagged arg
+
+        // A reference box is an implementation detail, not a PHP object.
+        // Unwrap it before scalar/heap-type dispatch so string coercion of
+        // foreach-by-reference values and array buckets sees the real value.
+        $asm->cmpImm(X64::RCX, 16);
+        $asm->jb('rts_unbox_done');
+        $asm->movRFromMem0(X64::R10, X64::RCX);
+        $asm->cmpImm(X64::R10, Value::TYPE_REF);
+        $asm->jne('rts_unbox_done');
+        $asm->movRFromMem32(X64::RCX, X64::RCX, 8);
+        $asm->label('rts_unbox_done');
+        $asm->movToBp(-8, X64::RCX);                // save unboxed tagged arg
 
         // Is it an integer?
         $asm->movRR(X64::R10, X64::RCX);
