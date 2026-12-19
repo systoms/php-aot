@@ -1,0 +1,107 @@
+#!/usr/bin/env php
+<?php
+/**
+ * aot — self-hosted AOT compiler written in pure PHP.
+ *
+ * Usage:
+ *   php bin/aot compile <input.php> [-o <out.exe>] [--target pe|elf]
+ *   php bin/aot run     <input.php>            (compile, emit, execute)
+ *   php bin/aot selftest
+ */
+require __DIR__ . '/../vendor/autoload.php';
+
+use Aot\Backend\X64;
+use Aot\Backend\PE;
+use Aot\Compiler\Compiler;
+use Aot\Compiler\DataSection;
+use Aot\Compiler\Runtime;
+use PhpParser\ParserFactory;
+use PhpParser\Error as ParseError;
+
+function out(string $s): void { fwrite(STDOUT, $s . PHP_EOL); }
+function fail(string $s): void { fwrite(STDERR, "error: {$s}" . PHP_EOL); exit(1); }
+
+// -------------------------------------------------------------------------
+$cmd = $argv[1] ?? 'help';
+
+if ($cmd === 'help' || $cmd === '-h' || $cmd === '--help') {
+    out('aot — pure-PHP self-hosted AOT compiler');
+    out('  php bin/aot compile <file.php> [-o out.exe]');
+    out('  php bin/aot run     <file.php>');
+    out('  php bin/aot selftest');
+    exit(0);
+}
+
+if ($cmd === 'compile' || $cmd === 'run') {
+    $input = $argv[2] ?? null;
+    if ($input === null) fail('missing input file');
+    if (!is_file($input)) fail("no such file: {$input}");
+    $source = file_get_contents($input);
+
+    // Instrument DataSection to record labels+offsets by reflecting on it.
+    // We compile once with a subclass-like hook: simplest is to expose labels
+    // through a static collector we inject here.
+    $GLOBALS['__aot_data_labels'] = [];
+
+    $parser = (new ParserFactory())->createForNewestSupportedVersion();
+    $ast = $parser->parse($source);
+    $asm = new X64();
+    $data = new DataSection();
+    $compiler = new Compiler($asm, $data);
+    $realInput = realpath($input);
+    $compiler->setBaseDir(dirname($realInput !== false ? $realInput : $input), $realInput !== false ? $realInput : $input);
+    try {
+        $compiler->compileProgram($ast);
+    } catch (\Throwable $e) {
+        fail($e->getMessage());
+    }
+
+    // Collect data labels through the public accessor (no runtime reflection).
+    $offsets = $data->offsets();
+    foreach ($offsets as $label => $off) $GLOBALS['__aot_data_labels'][$label] = $off;
+
+    $imports = Runtime::imports();
+    $code = $asm->code();
+    $layout = PE::layout($imports, strlen($code));
+    $overrides = $layout['iatRvas'];
+    foreach ($imports as $fn => $dll) {
+        if (isset($layout['iatRvas'][$fn])) $overrides[$fn] = $layout['iatRvas'][$fn];
+    }
+    $dataBase = $layout['rdataRva'] + $layout['userDataOffset'];
+    foreach ($offsets as $label => $off) $overrides[$label] = $dataBase + $off;
+
+    $asm->link(0x1000, $overrides);
+    $code = $asm->code();
+    $entryOffset = $asm->labels()['_start'];
+    $exe = PE::build($code, $imports, $data->blob(), $layout['iatRvas'], $entryOffset);
+
+    $out = null;
+    for ($i = 3; $i < count($argv); $i++) {
+        if ($argv[$i] === '-o' && isset($argv[$i + 1])) $out = $argv[$i + 1];
+    }
+    if ($out === null) $out = preg_replace('/\.php$/i', '', $input) . '.exe';
+    file_put_contents($out, $exe);
+
+    $u = $compiler->unsupportedReport();
+    out("compiled: {$out} (" . strlen($exe) . " bytes)");
+    if (!empty($u)) {
+        $parts = [];
+        foreach ($u as $k => $v) $parts[] = "{$k}x{$v}";
+        out('skipped unsupported nodes: ' . implode(', ', $parts));
+    }
+
+    if ($cmd === 'run') {
+        $escaped = escapeshellarg($out);
+        $code2 = 0;
+        passthru("{$escaped}", $code2);
+        exit($code2);
+    }
+    exit(0);
+}
+
+if ($cmd === 'selftest') {
+    require __DIR__ . '/../tests/selftest.php';
+    exit(0);
+}
+
+fail("unknown command: {$cmd}");

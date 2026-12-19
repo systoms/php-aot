@@ -1,0 +1,16 @@
+# Composer dependencies (restore with: composer install)
+/vendor/
+
+# IDE / assistant workspace metadata
+/.idea/
+/.vscode/
+/.workbuddy/
+
+# Build and test artifacts
+*.exe
+tests/_selftest_*.bin
+tests/_labels.txt
+tests/_samp_out.txt
+tests/_samp_out.exe
+tests/_stage1_mem.*
+*.log

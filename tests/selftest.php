@@ -1,0 +1,1880 @@
+<?php
+/**
+ * Self-test suite: compile each fixture to native code, execute it, and
+ * compare stdout and exit code against expectations.
+ */
+require __DIR__ . '/../vendor/autoload.php';
+
+use Aot\Backend\X64;
+use Aot\Backend\PE;
+use Aot\Compiler\Compiler;
+use Aot\Compiler\DataSection;
+use Aot\Compiler\Runtime;
+use PhpParser\ParserFactory;
+
+function compileSource(string $source, ?string $baseDir = null): string
+{
+    $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($source);
+    $asm = new X64();
+    $data = new DataSection();
+    $compiler = new Compiler($asm, $data);
+    if ($baseDir !== null) $compiler->setBaseDir($baseDir);
+    $compiler->compileProgram($ast);
+
+    $imports = Runtime::imports();
+    $code = $asm->code();
+    $layout = PE::layout($imports, strlen($code));
+
+    $offsets = $data->offsets();
+
+    $ov = $layout['iatRvas'];
+    foreach ($imports as $fn => $dll) {
+        if (isset($layout['iatRvas'][$fn])) $ov[$fn] = $layout['iatRvas'][$fn];
+    }
+    $base = $layout['rdataRva'] + $layout['userDataOffset'];
+    foreach ($offsets as $label => $off) $ov[$label] = $base + $off;
+
+    $asm->link(0x1000, $ov);
+    $code = $asm->code();
+    return PE::build($code, $imports, $data->blob(), $layout['iatRvas'], $asm->labels()['_start']);
+}
+
+/** @return array{out:string,code:int} */
+function runExe(string $exePath): array
+{
+    $outFile = $exePath . '.out';
+    $cmd = escapeshellarg($exePath) . ' > ' . escapeshellarg($outFile) . ' 2>&1';
+    passthru($cmd, $code);
+    $out = is_file($outFile) ? file_get_contents($outFile) : '';
+    @unlink($outFile);
+    // Normalize CRLF to LF for portable comparison.
+    $out = str_replace("\r\n", "\n", $out);
+    return ['out' => $out, 'code' => $code];
+}
+
+$tests = [
+    'arithmetic' => ["<?php echo 40+2;", "42", 0],
+    'submuldiv'  => ["<?php echo 20-3; echo 6*7; echo 100/4; echo 17%5;", "1742252", 0],
+    'string'     => ["<?php echo \"hello\"; echo \"a\".\"b\".\"c\"; echo strlen(\"abcdef\");", "helloabc6", 0],
+    // echo true prints "1", echo false prints "" (PHP semantics: no newline).
+    'compare'    => ["<?php echo 3<5; echo 3>5; echo 4==4; echo 4!=5;", "111", 0],
+    'variables'  => ["<?php \$x=7; \$y=8; echo \$x+\$y;", "15", 0],
+    'ifelse'     => ["<?php \$x=3; if(\$x<5){echo \"LT\";}else{echo \"GE\";}", "LT", 0],
+    'while'      => ["<?php \$i=0; while(\$i<3){echo \$i; \$i=\$i+1;}", "012", 0],
+    'for'        => ["<?php for(\$j=0;\$j<3;\$j=\$j+1){echo \"x\";}", "xxx", 0],
+    'function'   => ["<?php function add(\$a,\$b){return \$a+\$b;} echo add(11,31);", "42", 0],
+    'returncode' => ["<?php return 42;", "", 42],
+    'array'      => ["<?php \$a=[10,20,30]; echo count(\$a); echo \$a[0]; echo \$a[2]; \$a[1]=99; echo \$a[1];", "3103099", 0],
+    'object'     => ["<?php class P{public \$x; function __construct(\$v){\$this->x=\$v;} function get(){return \$this->x;}} \$p=new P(7); echo \$p->x; echo \$p->get();", "77", 0],
+    'inherit'    => ["<?php class A{public \$n; function __construct(\$v){\$this->n=\$v;} function f(){return \$this->n;}} class B extends A{function g(){return \$this->n+1;}} \$b=new B(4); echo \$b->f(); echo \$b->g();", "45", 0],
+    'const'      => ["<?php class C{const K=55;} echo C::K;", "55", 0],
+    'arrow'      => ["<?php \$b=10; \$f=fn(\$x)=>\$x+\$b; echo \$f(5);", "15", 0],
+    'closure'    => ["<?php \$b=3; \$f=function(\$x)use(\$b){return \$x*\$b;}; echo \$f(7);", "21", 0],
+    'staticmethod' => ["<?php class M{static function twice(\$x){return \$x*2;}} echo M::twice(21);", "42", 0],
+    'nestedclosure' => ["<?php \$o=5; \$mk=function(\$a)use(\$o){\$in=function(\$b)use(\$a,\$o){return \$a+\$b+\$o;}; return \$in(2);}; echo \$mk(3);", "10", 0],
+
+    // ---- batch: expression constructs ----
+    'bitwise'    => ["<?php echo 6&3; echo 6|3; echo 6^3; echo ~6;", "275-7", 0],
+    'shift'      => ["<?php echo 1<<4; echo 64>>3; echo -8>>1;", "168-4", 0],
+    'unary'      => ["<?php echo -5; echo +7; echo !0; echo !5; echo !\"\"; echo !\"0\";", "-57111", 0],
+    'logic'      => ["<?php echo (3&&4); echo (0||9); echo (0&&5); echo (1||0);", "111", 0],
+    'ternary'    => ["<?php \$x=6; echo (\$x>3?100:200); echo (\$x<3?100:200);", "100200", 0],
+    'coalesce'   => ["<?php echo (null??42); echo (7??42);", "427", 0],
+    'assignop'   => ["<?php \$v=10; \$v+=5; echo \$v; \$v-=3; echo \$v; \$v*=2; echo \$v; \$v%=7; echo \$v;", "1512243", 0],
+    'concatassign' => ["<?php \$s=\"a\"; \$s.=\"b\"; \$s.=\"c\"; echo \$s;", "abc", 0],
+    'incdec'     => ["<?php \$n=5; echo \$n++; echo \$n; echo ++\$n; echo \$n--; echo \$n;", "56776", 0],
+    'issetempty' => ["<?php \$y=null; echo isset(\$y); \$y=3; echo isset(\$y); echo empty(\$y); \$e=0; echo empty(\$e);", "11", 0],
+
+    // ---- batch: statement & type constructs ----
+    'foreach'    => ["<?php \$a=[10,20,30]; \$s=0; foreach(\$a as \$v){ \$s=\$s+\$v; } echo \$s;", "60", 0],
+    'foreachkey' => ["<?php \$a=[10,20]; foreach(\$a as \$k=>\$v){ echo \$k; echo \$v; }", "010120", 0],
+    'switch'     => ["<?php \$x=2; switch(\$x){case 1: echo \"one\"; break; case 2: echo \"two\"; break; default: echo \"other\";}", "two", 0],
+    'interp'     => ["<?php \$n=5; \$m=7; echo \"a=\$n b=\$m!\"; echo \"[\$n]\";", "a=5 b=7![5]", 0],
+    'instanceof' => ["<?php class A{} class B extends A{} \$b=new B(); echo (\$b instanceof B); echo (\$b instanceof A); echo (\$b instanceof stdClass); echo (5 instanceof B);", "11", 0],
+
+    // ---- batch: exceptions ----
+    'throwcatch' => ["<?php try { throw \"boom\"; } catch (Exception \$e) { echo \$e; }", "boom", 0],
+    'throwclass' => ["<?php class A{} class B{} try { throw new A(); } catch (B \$e) { echo \"b\"; } catch (A \$e) { echo \"a\"; }", "a", 0],
+    'throwcross' => ["<?php function f(){ throw \"deep\"; } function g(){ f(); } try { g(); } catch (Exception \$e) { echo \$e; }", "deep", 0],
+    'tryfinally' => ["<?php try { echo \"a\"; } finally { echo \"b\"; }", "ab", 0],
+    'catchfinally' => ["<?php try { throw \"x\"; } catch (Exception \$e) { echo \"c\"; } finally { echo \"f\"; }", "cf", 0],
+    'nestedtry' => ["<?php try { try { throw \"in\"; } finally { echo \"f\"; } } catch (Exception \$e) { echo \$e; }", "fin", 0],
+    'tryreturn' => ["<?php function f(){ try { return 42; } catch (Exception \$e) { return 0; } } echo f(); try { throw \"x\"; } catch (Exception \$e) { echo \"caught\"; }", "42caught", 0],
+    'trybreak' => ["<?php \$s=0; for(\$i=0;\$i<5;\$i++){ try { if(\$i==2) continue; if(\$i==4) break; \$s=\$s+\$i; } catch(Exception \$e){} } echo \$s;", "4", 0],
+    'catchthrowfinally' => ["<?php try { throw \"a\"; } catch (Exception \$e) { echo \"c\"; throw \"b\"; } finally { echo \"f\"; }", "cf", 255],
+    'throwuncaught' => ["<?php throw \"u\";", "", 255],
+    'throwbuiltin' => ["<?php try { throw new RuntimeException(\"bad\"); } catch (Exception \$e) { echo \$e->getMessage(); } class MyEx extends Exception {} try { throw new MyEx(\"mine\"); } catch (MyEx \$e) { echo \$e->getMessage(); }", "badmine", 0],
+
+    // ---- batch: include / require ----
+    'include_stmt' => ["<?php include __DIR__ . '/inc_lib.php'; echo inc_add(20,22); echo (new IncHolder(7))->value();", "427", 0],
+    'include_once' => ["<?php include_once __DIR__ . '/inc_lib.php'; include_once __DIR__ . '/inc_lib.php'; echo inc_add(1,2);", "3", 0],
+    'include_expr' => ["<?php \$v = include __DIR__ . '/inc_ret.php'; echo \$v;", "99", 0],
+    'include_relative' => ["<?php include 'inc_lib.php'; echo inc_add(5,6);", "11", 0],
+    'include_nested' => ["<?php include __DIR__ . '/inc_outer.php'; echo inc_outer_val();", "77", 0],
+    'include_in_func' => ["<?php function f(){ include __DIR__ . '/inc_frag.php'; } f();", "frag", 0],
+    'include_missing' => ["<?php \$x = include __DIR__ . '/no_such_file.php'; echo empty(\$x);", "1", 0],
+    'include_short_destructure' => ["<?php include __DIR__ . '/inc_destructure.php'; echo inc_destructure_vals();", "alpha|beta", 0],
+
+    // ---- batch: finally on control flow ----
+    'tryreturnfinally' => ["<?php function f(){ try { return 42; } finally { echo \"f\"; } } echo f();", "f42", 0],
+    'finallyoverride' => ["<?php function f(){ try { return 1; } finally { return 2; } } echo f();", "2", 0],
+    'finallyreturnvalue' => ["<?php function f(){ try { return 65; } finally { echo 1+2; } } echo f();", "365", 0],
+    'finallyloop' => ["<?php \$s=0; for(\$i=0;\$i<4;\$i++){ try { if(\$i==2) continue; if(\$i==3) break; \$s=\$s+\$i; } finally { echo \"[\$i]\"; } } echo \"s=\$s\";", "[0][1][2][3]s=1", 0],
+    'finallycatchreturn' => ["<?php function g(){ try { throw \"e\"; } catch (Exception \$e) { return 7; } finally { echo \"cf\"; } } echo g();", "cf7", 0],
+    'finallynested' => ["<?php function h(){ try { try { return 1; } finally { echo \"in\"; } } finally { echo \"out\"; } } echo h();", "inout1", 0],
+
+    // ---- batch: destructuring & inline HTML ----
+    'listbasic' => ["<?php list(\$a,\$b)=[10,20]; echo \$a; echo \$b;", "1020", 0],
+    'listshort' => ["<?php [\$x,\$y]=[3,4]; echo \$x; echo \$y;", "34", 0],
+    'listnested' => ["<?php [[\$a,\$b],\$c]=[[1,2],3]; echo \$a; echo \$b; echo \$c;", "123", 0],
+    'listkeyed' => ["<?php \$s=[10,20]; [1=>\$a,0=>\$b]=\$s; echo \$a; echo \$b;", "2010", 0],
+    'listholemissing' => ["<?php list(\$a,,\$c)=[1,2,3]; echo \$a; echo \$c; list(\$m,\$n)=[5]; echo \$m; echo empty(\$n);", "1351", 0],
+    'foreachlist' => ["<?php foreach([[1,2],[3,4]] as [\$a,\$b]){ echo \$a+\$b; }", "37", 0],
+    'listarraytarget' => ["<?php list(\$a[0]) = [11]; echo \$a[0];", "11", 0],
+    'inlinehtml' => ["<?php echo \"a\"; ?>HTML<?php echo \"b\";", "aHTMLb", 0],
+
+    // ---- batch: associative arrays ----
+    'assoc_literal' => ["<?php \$a=['x'=>1,'y'=>2]; echo \$a['x']; echo \$a['y']; echo count(\$a);", "122", 0],
+    'assoc_update' => ["<?php \$a=['x'=>1]; \$a['y']=2; \$a['x']=9; echo count(\$a); echo \$a['x']; echo \$a['y'];", "292", 0],
+    'assoc_foreach' => ["<?php \$a=['a'=>1,'b'=>2]; foreach(\$a as \$k=>\$v){ echo \"\$k=\$v;\"; }", "a=1;b=2;", 0],
+    'assoc_list' => ["<?php \$a=['y'=>20,'x'=>10]; ['x'=>\$x,'y'=>\$y]=\$a; echo \$x; echo \$y;", "1020", 0],
+    'assoc_append' => ["<?php \$a=[]; \$a[]='p'; \$a[]='q'; echo \$a[0]; echo \$a[1]; echo count(\$a);", "pq2", 0],
+    'assoc_grow' => ["<?php \$a=[]; for(\$i=0;\$i<40;\$i++){ \$a[\"k\$i\"]=\$i; } echo count(\$a); echo \$a['k39'];", "4039", 0],
+    'assoc_nested' => ["<?php \$a=['nested'=>['inner'=>7]]; echo \$a['nested']['inner']; if(isset(\$a['missing'])){echo \"bad\";}else{echo \"no\";} echo empty(\$a['missing']);", "7no1", 0],
+    'assoc_keycompare' => ["<?php \$a=[]; \$a['foo']=55; \$k='fo'.'o'; echo \$a[\$k];", "55", 0],
+    'assoc_alias_grow' => ["<?php \$a=[]; \$b=& \$a; for(\$i=0;\$i<20;\$i++){ \$a[\"v\$i\"]=\$i; } echo \$b['v19'];", "19", 0],
+
+    // ---- batch: argument defaults, varargs-by-stack, stdlib ----
+    'argdefault' => ["<?php function f(\$a,\$b=10,\$c=3){return \$a+\$b+\$c;} function r(\$a,\$b=null){ if(\$b===null) \$b=\$a*2; return \$a+\$b; } echo \"\" . f(1) . \"|\" . f(1,2) . \"|\" . f(1,2,3) . \"|\" . r(5) . \"|\" . r(5,1);", "14|6|6|15|6", 0],
+    'argmany' => ["<?php function many(\$a,\$b,\$c,\$d,\$e,\$f=100){return \$a+\$b+\$c+\$d+\$e+\$f;} class K{public \$v; function __construct(\$a=1){\$this->v=\$a;} function add(\$a,\$b,\$c,\$d,\$e=5){return \$this->v+\$a+\$b+\$c+\$d+\$e;}} \$k=new K(); echo \"\" . many(1,2,3,4,5) . \"|\" . many(1,2,3,4,5,6) . \"|\" . \$k->add(1,2,3,4) . \"|\" . (new K(10))->add(1,2,3,4,5);", "115|21|16|25", 0],
+    'argclosure' => ["<?php \$f=fn(\$a,\$b=10,\$c=100)=>\$a+\$b+\$c; \$g=function(\$a,\$b=2){return \$a*\$b;}; echo \"\" . \$f(1) . \"|\" . \$f(1,2) . \"|\" . \$g(5) . \"|\" . \$g(5,3);", "111|103|10|15", 0],
+    'argdefaultref' => ["<?php function f(\$a,\$b=\$a*2,\$c=\$b+1){return \"\$a-\$b-\$c\";} echo f(3),\"|\",f(3,4);", "3-6-7|3-4-5", 0],
+    'cmpstrings' => ["<?php echo (\"abc\"===\"abc\"?\"1\":\"0\") . (\"abc\"===\"abd\"?\"1\":\"0\") . (\"abc\"==\"abd\"?\"1\":\"0\") . (\"abc\"!=\"abd\"?\"1\":\"0\") . (\"abc\"!==\"abc\"?\"1\":\"0\");", "10010", 0],
+    'truthy' => ["<?php function t(\$v){ if(\$v) return \"T\"; else return \"F\"; } echo t(0),t(1),t(\"\"),t(\"0\"),t(\"x\"),t([]),t([0]),t(null),t(false),t(true);", "FTFFTFTFFT", 0],
+    'elseifchain' => ["<?php function h(\$a,\$b){ if(\$a>\$b) return \"G\"; elseif(\$a<\$b) return \"L\"; else return \"E\"; } echo h(3,1),h(1,3),h(2,2);", "GLE", 0],
+    'useroverride' => ["<?php function strtolower(\$s){ return \"U:\" . \$s; } echo strtolower(\"Abc\");", "U:Abc", 0],
+    'stdstrings1' => ["<?php echo substr(\"hello\",1,3),\"|\",substr(\"hello\",-2),\"|\",substr(\"hello\",2,0),\"|\"; echo strtoupper(\"aBc\"),\",\",strtolower(\"AbC\"),\"|\"; echo trim(\"  x  \"),\",\",trim(\"--x--\",\"-\"),\",\",ltrim(\"  y\"),\",\",rtrim(\"z  \"),\"|\"; echo str_repeat(\"ab\",3),\",\",str_replace(\"l\",\"L\",\"hello\"),\"|\"; echo \"\" . strpos(\"hello\",\"l\") . \",\" . strpos(\"hello\",\"l\",3) . \",\" . (strpos(\"hello\",\"z\")===false?\"N\":\"F\") . \"|\"; echo implode(\"-\", explode(\",\", \"a,b,c\")),\",\",implode(\"+\", [1,2,3]),\"|\"; echo (str_contains(\"abc\",\"bc\")?\"T\":\"F\") . (str_starts_with(\"abc\",\"ab\")?\"T\":\"F\") . (str_ends_with(\"abc\",\"bc\")?\"T\":\"F\"),\"|\";", "ell|lo||ABC,abc|x,x,y,z|ababab,heLLo|2,3,N|a-b-c,1+2+3|TTT|", 0],
+    'stdstrings2' => ["<?php echo \"\" . ord(\"A\"),\",\",chr(66),\",\",ucfirst(\"abc\"),\",\",lcfirst(\"XY\"),\"|\"; echo dirname(\"/a/b/c\"),\",\",basename(\"/a/b/c\"),\",\",dirname(\"x\"),\",\",basename(\"x\"),\"|\"; echo \"\" . intval(\" -42x\"),\",\",(is_numeric(\"12.5\")?\"T\":\"F\"),(is_numeric(\"abc\")?\"T\":\"F\"),\"|\"; \$s=\"xyz\"; echo \$s[0],\$s[3],\"|\";", "65,B,Abc,xY|/a/b,c,.,x|-42,TF|x|", 0],
+    'stdlibarrays1' => ["<?php \$a=[\"x\"=>1,\"y\"=>2,3]; echo implode(\",\", array_keys(\$a)) . \"|\" . implode(\",\", array_values(\$a)) . \"|\"; echo (in_array(2,\$a)?\"T\":\"F\") . (in_array(\"2\",\$a,true)?\"T\":\"F\") . (array_search(\"2\",[\"1\",\"2\",\"3\"])===1?\"T\":\"F\") . \"|\"; \$m=array_merge([\"a\"=>1,10],[\"a\"=>2,\"b\"=>3,20]); echo count(\$m) . \":\" . \$m[\"a\"] . \":\" . \$m[0] . \":\" . \$m[1] . \":\" . \$m[\"b\"] . \"|\"; echo implode(\",\", array_slice([10,20,30,40],1,2)) . \";\" . implode(\",\", array_slice([10,20,30,40],-2)) . \"|\"; echo implode(\",\", array_reverse([1,2,3])) . \"|\" . array_sum([1,2,3,4]) . \"|\"; echo implode(\",\", array_map(fn(\$x) => \$x*2, [1,2,3])) . \"|\" . implode(\",\", array_filter([0,1,2,0,3])) . \"|\";", "x,y,0|1,2,3|TFT|4:2:10:20:3|20,30;30,40|3,2,1|10|2,4,6|1,2,3|", 0],
+    'stdlibarrays2' => ["<?php echo (array_key_exists(\"x\", [\"x\"=>null])?\"T\":\"F\") . (array_key_exists(\"z\", [\"x\"=>1])?\"T\":\"F\") . \"|\"; \$st=[1,2,3]; \$v=array_pop(\$st); echo \$v . \",\" . count(\$st) . \",\" . array_push(\$st,9) . \",\" . implode(\":\",\$st) . \"|\"; echo implode(\",\", array_unique([1,2,1,3,2])) . \"|\" . implode(\",\", range(1,5)) . \"|\" . implode(\",\", range(5,1,2)) . \"|\"; echo implode(\",\", array_fill(2,3,\"x\")) . \"|\" . implode(\",\", array_combine([\"a\",\"b\"],[1,2])) . \"|\" . implode(\",\", array_flip([\"a\"=>1,\"b\"=>2])) . \"|\" . implode(\",\", str_split(\"abcdef\",2)) . \"|\";", "TF|3,2,3,1:2:9|1,2,3|1,2,3,4,5|5,3,1|x,x,x|1,2|a,b|ab,cd,ef|", 0],
+    'arrayautokey' => ["<?php \$a=[\"x\"=>1,\"y\"=>2,3,4]; echo implode(\",\", array_keys(\$a)) . \"|\" . implode(\",\", array_values(\$a)) . \"|\"; \$b=[5=>\"a\",\"b\"]; echo implode(\",\", array_keys(\$b)) . \"=\" . implode(\",\", array_values(\$b));", "x,y,0,1|1,2,3,4|5,6=a,b", 0],
+
+    // ---- batch: dynamic dispatch / PHP 8 / traits ----
+    'dynoverride' => ["<?php class A { function name(){ return \"A\"; } function greet(){ return \$this->name(); } } class B extends A { function name(){ return \"B\"; } } function callGreet(A \$a){ return \$a->greet(); } echo (new B())->greet(), callGreet(new B()), callGreet(new A());", "BBA", 0],
+    'dynprop' => ["<?php class A { function name(){ return \"A\"; } } class B extends A { function name(){ return \"B\"; } } class Holder { public A \$item; function __construct(\$i){ \$this->item=\$i; } } echo (new Holder(new B()))->item->name(); class Factory { function make(): B { return new B(); } } echo (new Factory())->make()->name();", "BB", 0],
+    'parentcall' => ["<?php class A { public \$x; function __construct(\$x){ \$this->x=\$x; } function get(){ return \$this->x; } } class B extends A { function __construct(\$x){ parent::__construct(\$x*2); } function get(){ return parent::get()+1; } } echo (new B(5))->get() . \"|\";", "11|", 0],
+    'promotion' => ["<?php class User { function __construct(public string \$name, private int \$age=18){} function info(){ return \$this->name.\":\".\$this->age; } } \$u=new User(\"Ann\"); echo \$u->name,\"/\",\$u->info(),\"/\",(new User(age:30,name:\"Bob\"))->info();", "Ann/Ann:18/Bob:30", 0],
+    'namedargs' => ["<?php function f(\$a,\$b=2,\$c=3){ return \$a.\"-\".\$b.\"-\".\$c; } echo f(1),\",\",f(1,c:9),\",\",f(b:5,a:4),\"|\"; class M { function m(\$x,\$y){ return \$x*\$y; } } echo (new M())->m(y:6,x:7);", "1-2-3,1-2-9,4-5-3|42", 0],
+    'nullsafe' => ["<?php class Node { public ?Node \$next; public int \$v; function __construct(\$v){ \$this->v=\$v; } function get(\$x=0){ return \$this->v+\$x; } } \$a=new Node(1); echo \$a->next?->v ?? \"N\", \"|\"; \$b=new Node(5); \$a->next=\$b; echo \$a->next?->v ?? \"N\", \"|\", \$a?->get(2) ?? -1, \"|\"; \$c=\$a->next->next; echo \$c?->v ?? \"X\", \"|\"; echo \$a?->next?->next?->v ?? \"Z\";", "N|5|3|X|Z", 0],
+    'matchbasic' => ["<?php function f(\$x){ return match(\$x){ 1,2=>\"low\", 3=>\"mid\", default=>\"high\" }; } echo f(1),f(2),f(3),f(9),\"|\"; echo match(true){ true=>\"T\", default=>\"F\" };", "lowlowmidhigh|T", 0],
+    'matchstrict' => ["<?php echo match(\"2\"){ 2=>\"int\", \"2\"=>\"str\", default=>\"d\" },\"|\",match(0){ \"0\"=>\"s\", 0=>\"i\" },\"|\";", "str|i|", 0],
+    'matchnomatch' => ["<?php try { echo match(5){ 1=>\"a\" }; } catch (Exception \$e) { echo \$e; }", "Unhandled match", 0],
+    'coalesceassign' => ["<?php \$x=null; \$x??=\"a\"; \$x??=\"b\"; echo \$x,\"|\"; \$n=null; \$n??=7; echo \$n.\"|\"; \$arr=[]; \$arr[\"k\"]??=\"v\"; echo \$arr[\"k\"],\"|\"; \$u[\"a\"]??=9; echo \$u[\"a\"];", "a|7|v|9", 0],
+    'stricteq' => ["<?php echo (1===1?\"T\":\"F\"),(1===\"1\"?\"T\":\"F\"),(\"a\"===\"a\"?\"T\":\"F\"),(\"a\"===\"b\"?\"T\":\"F\"),(1!==1?\"T\":\"F\"),(1!==\"1\"?\"T\":\"F\"),((\"ab\".\"c\")===\"abc\"?\"T\":\"F\");", "TFTFFTT", 0],
+    'traitbasic' => ["<?php trait Logger { public \$prefix=\"LOG\"; function log(\$m){ return \$this->prefix.\":\".\$m; } static function tag(){ return \"TAG\"; } } trait Counter { public \$n=0; function inc(){ \$this->n=\$this->n+1; return \$this->n; } } class Service { use Logger, Counter; function run(){ return \$this->log(\"x\").\"/\".\$this->inc().\$this->inc(); } } \$s=new Service(); echo \$s->run(),\"|\",Service::tag(),\"|\";", "LOG:x/12|TAG|", 0],
+    'traitconflict' => ["<?php trait A { function hi(){ return \"A\"; } } trait B { function hi(){ return \"B\"; } } class Multi { use A, B { A::hi insteadof B; B::hi as hiB; } } echo (new Multi())->hi(),(new Multi())->hiB(),\"|\"; trait BaseT { function hello(){ return \"base\"; } } trait SubT { use BaseT; function sub(){ return \$this->hello().\"+sub\"; } } class UseSub { use SubT; } echo (new UseSub())->sub();", "AB|base+sub", 0],
+
+    // ---- batch: variadics / spread / interfaces / abstract / enums ----
+    'variadic1' => ["<?php function sum(...\$nums){ \$t=0; foreach(\$nums as \$n) \$t=\$t+\$n; return \$t; } function head(\$a,...\$rest){ return \$a.\":\".count(\$rest).\":\".implode(\",\",\$rest); } function multi(\$a,\$b,\$c,\$d,\$e,...\$more){ return \$a+\$b+\$c+\$d+\$e+count(\$more)*100; } function defs(\$a,\$b=10,...\$rest){ return \$a.\",\".\$b.\",\".implode(\",\",\$rest); } echo \"\".sum().\"|\".sum(5).\"|\".sum(1,2,3,4,5,6,7).\"|\".head(\"y\").\"|\".head(\"y\",10,20).\"|\".multi(1,2,3,4,5).\"|\".multi(1,2,3,4,5,6,7).\"|\".defs(1).\"|\".defs(1,2).\"|\".defs(1,2,3,4);", "0|5|28|y:0:|y:2:10,20|15|215|1,10,|1,2,|1,2,3,4", 0],
+    'variadic2' => ["<?php \$fn=function(...\$xs){ return implode(\"-\",\$xs); }; \$af=fn(...\$xs)=>count(\$xs); class V { public \$base=100; function add(...\$xs){ \$t=\$this->base; foreach(\$xs as \$x) \$t+=\$x; return \$t; } static function cat(...\$xs){ return implode(\":\",\$xs); } function __construct(...\$parts){ \$this->base=count(\$parts); } } \$v=new V(1,2,3); echo \"\".\$fn().\",\".\$fn(9).\",\".\$fn(1,2,3,4,5).\"|\".\$af(1,2,3).\"|\".\$v->base.\"|\".\$v->add(1,2).\"|\".V::cat(\"a\",\"b\");", ",9,1-2-3-4-5|3|3|6|a:b", 0],
+    'spreadcall' => ["<?php function sum(...\$xs){ \$t=0; foreach(\$xs as \$n) \$t+=\$n; return \$t; } function head(\$a,...\$r){ return \$a.\":\".count(\$r).\":\".implode(\",\",\$r); } function multi(\$a,\$b,\$c,\$d,\$e,...\$more){ return \$a+\$b+\$c+\$d+\$e+count(\$more)*100; } class S { public \$x; function __construct(...\$vs){ \$this->x=count(\$vs); } function add(...\$vs){ return \$this->x + array_sum(\$vs); } static function join(...\$vs){ return implode(\"-\",\$vs); } } \$a=[1,2,3]; \$b=[\"k\"=>\"v\",3]; \$f=function(\$a,...\$rest){ return \$a.\"/\".count(\$rest); }; echo \"\".sum(...\$a).\"|\".head(\"z\",...[4,5]).\"|\".multi(...[1,2,3],4,...[5,6]).\"|\".sum(...[1,2],...[10,20]).\"|\".implode(\",\",[0,...[7,8],...[9]]).\"|\".implode(\",\",[...\$b,4]).\"|\".implode(\",\",array_keys([...\$b,4])).\"|\".\$f(...[5,6,7]).\"|\".(new S(...[1,2]))->add(...[10,20]).\"|\".S::join(...[\"p\",\"q\",\"r\"]);", "6|z:2:4,5|115|33|0,7,8,9|v,3,4|k,0,1|5/2|32|p-q-r", 0],
+    'interface1' => ["<?php interface Shape { public function area(); public function name(); } interface Named extends Shape { public function label(); } class Rect implements Shape { public \$w; public \$h; function __construct(\$w,\$h){\$this->w=\$w;\$this->h=\$h;} function area(){return \$this->w*\$this->h;} function name(){return \"rect\";} } class Square extends Rect implements Named { function __construct(\$s){parent::__construct(\$s,\$s);} function name(){return \"square\";} function label(){return \"S:\".\$this->area();} } abstract class Animal { public \$name; function __construct(\$n){\$this->name=\$n;} abstract function speak(); function describe(){return \$this->name.\" says \".\$this->speak();} } class Dog extends Animal { function speak(){return \"woof\";} } class Cat extends Animal { function speak(){return \"meow\";} } function show(Shape \$s){return \$s->name().\"=\".\$s->area();} function talk(Animal \$a){return \$a->describe();} function labelIt(Named \$n){return \$n->label();} \$r=new Rect(3,4); \$sq=new Square(5); echo show(\$r),\"|\",show(\$sq),\"|\",\$sq->label(),\"|\"; echo (\$sq instanceof Shape?\"Y\":\"N\"),(\$sq instanceof Named?\"Y\":\"N\"),(\$r instanceof Named?\"Y\":\"N\"),(\$r instanceof Rect?\"Y\":\"N\"),\"|\"; echo talk(new Dog(\"Rex\")),\"|\",talk(new Cat(\"Mia\")),\"|\",labelIt(\$sq),\"|\",(\$sq instanceof Animal?\"Y\":\"N\");", "rect=12|square=25|S:25|YYNY|Rex says woof|Mia says meow|S:25|N", 0],
+    'enum1' => ["<?php enum Suit { case Hearts; case Diamonds; case Clubs; case Spades; public function color(): string { return match(\$this){ Suit::Hearts, Suit::Diamonds => \"red\", default => \"black\" }; } } enum Status: string { case Draft=\"draft\"; case Published=\"published\"; public function label(): string { return \$this->value.\"!\"; } } enum Code: int { case Ok=200; case NotFound=404; case Neg=-1; static function defaultCode(): self { return Code::Ok; } } \$h=Suit::Hearts; \$all=Suit::cases(); echo \$h->name,\"|\",\$h->color(),\"|\",(Suit::Hearts===Suit::Hearts?\"same\":\"diff\"),\"|\",(Suit::Hearts===Suit::Spades?\"same\":\"diff\"),\"|\"; echo \"\".count(\$all).\"|\"; foreach(\$all as \$c){ echo \$c->name,\",\",\$c->color(),\";\"; } echo \"|\"; foreach(Status::cases() as \$s){ echo \$s->name,\"=\",\$s->value,\";\"; } echo \"|\",Status::Published->value,\"|\",Status::Published->label(),\"|\",Status::Draft->name,\"|\"; echo \"\".Code::Ok->value.\"|\".Code::NotFound->value.\"|\".Code::Neg->value.\"|\"; echo Status::from(\"draft\")->name,\"|\",(Status::tryFrom(\"nope\")===null?\"null\":\"x\"),\"|\",Status::tryFrom(\"published\")->value,\"|\"; echo Code::from(404)->name,\"|\",(Code::tryFrom(999)===null?\"null\":\"x\"),\"|\"; echo (Suit::Hearts instanceof Suit?\"Y\":\"N\"),(Suit::Hearts instanceof UnitEnum?\"Y\":\"N\"),(Suit::Hearts instanceof BackedEnum?\"Y\":\"N\"),\"|\"; echo (Status::Draft instanceof BackedEnum?\"Y\":\"N\"),(Status::Draft instanceof UnitEnum?\"Y\":\"N\"),\"|\"; echo (Code::Ok instanceof Suit?\"Y\":\"N\"),\"|\",Code::defaultCode()->name,\"|\"; echo \$all[3]->name,\"|\",Status::cases()[0]->value,\"|\"; try { Status::from(\"zzz\"); } catch (ValueError \$e) { echo \"caught|\"; } echo Status::Draft->label();", "Hearts|red|same|diff|4|Hearts,red;Diamonds,red;Clubs,black;Spades,black;|Draft=draft;Published=published;|published|published!|Draft|200|404|-1|Draft|null|published|NotFound|null|YYN|YY|N|Ok|Spades|draft|caught|draft!", 0],
+
+    // ---- batch: static props / interface consts / clone / callables / stdlib ----
+    'staticprops' => ["<?php class Base { public static \$n = 2; public static \$name = \"b\"; public static \$empty; static function inc(\$d = 1) { self::\$n += \$d; return self::\$n; } static function make(): Base { return new self(); } } class Child extends Base {} class Re extends Base { public static \$n = 100; } echo \"\" . Base::\$n . \"|\" . (Base::\$empty === null ? \"N\" : \"X\") . \"|\" . (Base::make() instanceof Base ? \"Y\" : \"N\") . \"|\"; Base::\$n += 3; Base::\$n++; echo \"\" . Base::\$n . \"|\" . Child::\$n . \"|\"; Child::\$n = 20; echo \"\" . Base::\$n . \"|\" . Re::\$n . \"|\" . (++Re::\$n) . \"|\" . Base::\$n . \"|\"; Base::\$name .= \"x\"; Child::\$name = Child::\$name . \"y\"; echo Base::\$name . \"|\" . Child::\$name . \"|\"; Base::\$empty ??= \"E\"; echo Base::\$empty . \"|\"; Base::\$empty = null; Base::\$empty ??= \"F\"; echo Base::\$empty . \"|\" . Base::inc(2);", "2|N|Y|6|6|20|100|101|20|bxy|bxy|E|F|22", 0],
+    'constsclass' => ["<?php interface I { const K = 10; const NAME = 'iface'; const B = self::K + 1; } interface J extends I { const J = 20; } class C implements J { const C = self::K + 5; function who() { return self::class; } } class D extends C { function p() { return parent::class; } } echo \"\" . I::K . \"|\" . J::J . \"|\" . I::B . \"|\" . C::C . \"|\" . C::NAME . \"|\" . C::class . \"|\" . I::class . \"|\" . J::class . \"|\" . (new C())->who() . \"|\" . (new D())->p();", "10|20|11|15|iface|C|I|J|C|C", 0],
+    'cloneobj' => ["<?php class P { public \$x; public \$child; function __construct(\$x, \$c) { \$this->x = \$x; \$this->child = \$c; } function __clone() { \$this->x = \$this->x + 100; } } class NoClone { public \$v; function __construct(\$v) { \$this->v = \$v; } } \$c = new P(5, null); \$d = clone \$c; \$d->x = 9; echo \"\" . \$c->x . \"|\" . \$d->x . \"|\"; \$n = new NoClone(3); \$m = clone \$n; echo \"\" . \$n->v . \"|\" . \$m->v . \"|\"; \$m->v = 8; echo \"\" . \$n->v . \"|\" . \$m->v . \"|\"; \$e = clone new P(1, null); echo \"\" . \$e->x . \"|\";", "5|9|3|3|3|8|101|", 0],
+    'firstclasscallable' => ["<?php function add(\$a, \$b) { return \$a + \$b; } class F { public \$v; function __construct(\$v) { \$this->v = \$v; } function get(\$x = 0) { return \$this->v + \$x; } static function twice(\$x) { return \$x * 2; } static function mk(\$x): F { return new F(\$x); } } \$f = add(...); \$len = strlen(...); \$tw = F::twice(...); \$mk = F::mk(...); \$o = new F(7); \$get = \$o->get(...); \$mul = fn(\$a, \$b) => \$a * \$b; \$m = \$mul(...); echo \"\" . \$f(3, 4) . \"|\" . \$len(\"hello\") . \"|\" . \$tw(21) . \"|\" . \$mk(9)->v . \"|\" . \$get() . \"|\" . \$get(3) . \"|\" . \$m(6, 7) . \"|\"; function mkF(\$v) { echo \"M\"; return new F(\$v); } \$late = mkF(12)->get(...); echo \"[\" . \$late() . \"]\"; class G { static function hi(\$n) { return \"hi\$n\"; } function mkCallable() { return self::hi(...); } } \$h = (new G())->mkCallable(); echo \"|\" . \$h(\"!\");", "7|5|42|9|7|10|42|M[12]|hi!", 0],
+    'stdlibvariadic' => ["<?php echo min(5, 2, 9) . \"|\" . max([3, 8, 1]) . \"|\" . max(4, 9, 2) . \"|\"; \$a = [1]; echo array_push(\$a, 2, 3, 4) . \":\" . implode(\",\", \$a) . \"|\"; \$m = array_merge([\"a\" => 1, 10], [\"a\" => 2, \"b\" => 3, 20], [30], [\"c\" => 4]); echo count(\$m) . \":\" . implode(\",\", array_keys(\$m)) . \":\" . implode(\",\", array_values(\$m)) . \"|\"; \$sum = 0; foreach ([[1, 2], [3, 4], [5, 6]] as \$row) { foreach (\$row as \$v) { \$sum = \$sum + \$v; } } echo \$sum;", "2|8|9|4:1,2,3,4|6:a,0,b,1,2,c:2,10,3,20,30,4|21", 0],
+    // ---- batch: readonly / hooks / magic methods / late static binding / casts / static locals / namespaces ----
+    'readonly_props' => [<<<'SRC'
+<?php
+class Box {
+    public readonly int $x;
+    public function __construct(int $v) { $this->x = $v; }
+    public function set(int $v) { $this->x = $v; }
+}
+$b = new Box(5);
+$s = "" . $b->x;
+try { $b->set(9); } catch (\Throwable $e) { $s .= "|err1"; }
+try { $b->x = 8; } catch (\Throwable $e) { $s .= "|err2"; }
+$s .= "|" . $b->x;
+readonly class Pt { public function __construct(public int $a, public int $b) {} }
+$p = new Pt(3, 4);
+$s .= "|" . ($p->a + $p->b);
+echo $s;
+SRC, "5|err1|err2|5|7", 0],
+    'property_hooks' => [<<<'SRC'
+<?php
+class A {
+    public string $first = "ada";
+    public string $last = "lovelace";
+    public string $full { get => $this->first . " " . $this->last; }
+    public string $name {
+        get { return strtoupper($this->name); }
+        set { $this->name = trim($value); }
+    }
+    public int $n = 4;
+    public int $doubled { get => $this->n * 2; }
+    public string $title = "" { set(string $v) { $this->title = strtoupper($v) . "!"; } }
+    public int $v = 2 { set => $value + 10; }
+}
+$u = new A();
+$s = $u->full . "|";
+$u->name = "  bob ";
+$s .= $u->name . "|" . $u->doubled . "|";
+$u->title = "mr";
+$s .= $u->title . "|";
+$u->v = 5;
+$s .= $u->v;
+class W {
+    public function __construct(public string $name { set { $this->name = "[" . $value . "]"; } }) {}
+}
+echo $s, "|", (new W("hi"))->name;
+SRC, "ada lovelace|BOB|8|MR!|15|[hi]", 0],
+    'magic_string' => [<<<'SRC'
+<?php
+class Money {
+    public function __construct(public int $amount) {}
+    public function __toString(): string { return "$" . $this->amount; }
+}
+$m = new Money(7);
+$s = $m . "|" . ("cost=" . $m) . "|{$m}|" . strval($m) . "|";
+$t = "v="; $t .= $m; $s .= $t;
+echo $s;
+SRC, '$7|cost=$7|$7|$7|v=$7', 0],
+    'magic_getset' => [<<<'SRC'
+<?php
+class Bag {
+    private array $data = [];
+    public function __get($name) { return $this->data[$name] ?? "none"; }
+    public function __set($name, $value) { $this->data[$name] = $value; }
+    public function __isset($name) { return isset($this->data[$name]); }
+    public function __unset($name) { unset($this->data[$name]); }
+}
+$b = new Bag();
+$b->x = 5;
+$s = $b->x . "|";
+$s .= (isset($b->x) ? "Y" : "N") . "|";
+unset($b->x);
+$s .= (isset($b->x) ? "Y" : "N") . "|" . $b->nope;
+echo $s;
+SRC, "5|Y|N|none", 0],
+    'magic_call' => [<<<'SRC'
+<?php
+class Dyn {
+    public function __call(string $m, array $args) {
+        return $m . ":" . implode(",", $args) . ":" . count($args);
+    }
+    public static function __callStatic(string $m, array $args) {
+        return "S:" . $m . ":" . count($args);
+    }
+}
+class Adder {
+    public function __construct(public int $base) {}
+    public function __invoke(int $x): int { return $this->base + $x; }
+}
+$d = new Dyn();
+$a = new Adder(10);
+$s = $d->hello(1, 2) . "|" . $d->bye() . "|" . Dyn::make(1, 2, 3) . "|" . $a(5) . "|" . $a(1);
+echo $s;
+SRC, "hello:1,2:2|bye::0|S:make:3|15|11", 0],
+    'late_static_binding' => [<<<'SRC'
+<?php
+class Base {
+    public function __construct(public string $tag = "") {}
+    public function who(): string { return "Base"; }
+    public function tell(): string { return static::who(); }
+    public function dup(): static { return new static("x"); }
+}
+class Child extends Base {
+    public function who(): string { return "Child"; }
+    public function __construct(string $tag) { parent::__construct("c:" . $tag); }
+}
+class A2 {
+    public function __construct(public string $name) {}
+    public function copyAs(): static { return new static($this->name . "!"); }
+}
+class B2 extends A2 {
+    public function __construct(string $name) { parent::__construct("b:" . $name); }
+    public function speak(): string { return "woof"; }
+}
+$c = new Child("z");
+$d = $c->dup();
+$s = $c->tell() . "|" . $d->who() . "|" . $d->tag . "|";
+$o = new B2("rex");
+$o2 = $o->copyAs();
+$s .= $o2->speak() . "|" . $o2->name;
+echo $s;
+SRC, "Child|Child|c:x|woof|b:b:rex!", 0],
+    'casts' => [<<<'SRC'
+<?php
+$s = "  -42abc";
+$out = "";
+$out .= (int)$s . "|" . (int)"7x" . "|" . (int)true . "|" . (int)false . "|" . (int)[1,2] . "|" . (int)[] . "|";
+$out .= (string)123 . "|" . (string)true . "|" . (string)false . "|" . (string)null . "|";
+$a = (array)5;
+$out .= count($a) . ":" . $a[0] . "|" . count((array)null) . "|" . count((array)[3,4]) . "|";
+$out .= (bool)0 . (bool)1 . (bool)"x" . (bool)[] . "|" . (int)"12.9";
+echo $out;
+SRC, "-42|7|1|0|1|0|123|1|||1:5|0|2|11|12", 0],
+    'staticlocals_const' => [<<<'SRC'
+<?php
+declare(strict_types=1);
+const GREET = "hi";
+const SUM = 2 + 3;
+function counter() {
+    static $n = 0;
+    $n = $n + 1;
+    return $n;
+}
+function fact($n) {
+    static $calls = 0;
+    $calls++;
+    if ($n <= 1) return 1;
+    return $n * fact($n - 1);
+}
+function tick() {
+    static $marks = [];
+    $marks[] = count($marks);
+    return implode(",", $marks);
+}
+$x = @$undefined;
+$s = counter() . "|" . counter() . "|" . counter() . "|" . GREET . "|" . SUM . "|" . fact(4) . "|" . tick() . "|" . tick() . "|" . (empty($x) ? "E" : "N");
+echo $s;
+SRC, "1|2|3|hi|5|24|0|0,1|E", 0],
+    'namespaces' => [<<<'SRC'
+<?php
+namespace App\Util;
+const X = 10;
+function helper(int $v): int { return $v + 1; }
+interface Shape { public function area(): int; }
+class Rect implements Shape {
+    public function __construct(public int $w, public int $h) {}
+    public function area(): int { return $this->w * $this->h; }
+}
+class Box extends Rect {
+    public function label(): string { return "box:" . $this->area(); }
+}
+
+namespace Models;
+class User { public function __construct(public string $n) {} }
+const PREFIX = "P:";
+function greet(): string { return "hey"; }
+
+namespace App;
+use Models\User as U;
+use function Models\greet;
+use const Models\PREFIX;
+
+$b = new \App\Util\Box(3, 4);
+$u = new U("ann");
+$s = \App\Util\helper(5) . "|" . $b->area() . "|" . $b->label() . "|" . \App\Util\X . "|";
+$s .= greet() . "|" . PREFIX . $u->n . "|" . \App\Util\Shape::class . "|" . U::class . "|" . \strlen("xy");
+echo $s;
+SRC, '6|12|box:12|10|hey|P:ann|App\Util\Shape|Models\User|2', 0],
+    'globals' => [<<<'SRC'
+<?php
+$g = 1;
+$h = 2;
+function incG() {
+    global $g, $h;
+    $g++;
+    $h += 10;
+}
+class GUtil {
+    public static function bump() { global $g; $g += 100; }
+    public function add() { global $h; $h++; }
+}
+function initNew() { global $created; $created = "new"; }
+incG();
+GUtil::bump();
+$u = new GUtil();
+$u->add();
+initNew();
+$cl = function() { global $g; $g *= 2; };
+$cl();
+echo "{$g}|{$h}|{$created}";
+SRC, '204|13|new', 0],
+    'arrayaccess' => [<<<'SRC'
+<?php
+class Bag implements ArrayAccess {
+    public $data = [];
+    public function offsetExists($k): bool { return array_key_exists($k, $this->data); }
+    public function offsetGet($k): mixed { return $this->data[$k] ?? null; }
+    public function offsetSet($k, $v): void {
+        if ($k === null) $k = count($this->data) + 100;
+        $this->data[$k] = $v;
+    }
+    public function offsetUnset($k): void { unset($this->data[$k]); }
+}
+function readIt(ArrayAccess $b, $k) { return $b[$k]; }
+$b = new Bag();
+$b['x'] = 5;
+$b['y'] = 7;
+$b[] = 9;
+$out = $b['x'] . "," . $b['y'] . "," . $b[102] . "|";
+$out .= isset($b['x']) ? "Y" : "N";
+$out .= isset($b['nope']) ? "Y" : "N";
+$out .= "|" . readIt($b, 'y') . "|";
+$b['x'] = 50;
+$out .= $b['x'] . "|";
+unset($b['y']);
+$out .= isset($b['y']) ? "Y" : "N";
+$out .= "|";
+$b['z'] ??= 77;
+$out .= $b['z'] . "|";
+$out .= ($b instanceof ArrayAccess ? "AA" : "no");
+$plain = [1, 2, 3];
+unset($plain[1]);
+$out .= "|" . count($plain) . ":" . implode(",", $plain);
+echo $out;
+SRC, '5,7,9|YN|7|50|N|77|AA|2:1,3', 0],
+    'countable_stringable' => [<<<'SRC'
+<?php
+class Tally implements Countable {
+    private $items = [1, 2, 3];
+    public function add($v) { $this->items[] = $v; }
+    public function count(): int { return count($this->items); }
+}
+function tallyCount(Countable $t) { return count($t); }
+function countAny($x) { return count($x); }
+$t = new Tally();
+$t->add(4);
+echo count($t) . "|" . tallyCount($t) . "|" . countAny($t) . "," . countAny([1, 2]) . "|" . ($t instanceof Countable ? "Y" : "N") . "|";
+class Label {
+    public function __toString(): string { return "L"; }
+}
+function labelIt(Stringable $s) { return "[" . $s . "]"; }
+$l = new Label();
+echo $l . "|" . labelIt($l) . "|" . strval($l) . "|" . ($l instanceof Stringable ? "Y" : "N") . "|";
+SRC, '4|4|4,2|Y|L|[L]|L|Y|', 0],
+    'iterators' => [<<<'SRC'
+<?php
+class Nums implements Iterator {
+    private $i = 0;
+    private $items = ['a' => 1, 'b' => 2, 'c' => 3];
+    private $keys;
+    public function __construct() { $this->keys = array_keys($this->items); }
+    public function rewind(): void { $this->i = 0; }
+    public function valid(): bool { return $this->i < count($this->keys); }
+    public function current(): mixed { $k = $this->keys[$this->i]; return $this->items[$k]; }
+    public function key(): mixed { return $this->keys[$this->i]; }
+    public function next(): void { $this->i++; }
+}
+class Range implements IteratorAggregate {
+    public function getIterator(): Traversable { return new Nums(); }
+}
+$n = new Nums();
+$s = "";
+foreach ($n as $k => $v) { $s .= $k . ':' . $v . ','; }
+$s .= "|";
+$s2 = "";
+foreach ($n as $k => $v) {
+    if ($k === 'b') continue;
+    foreach ([1, 2] as $x) {
+        if ($x === 2) break;
+        $s2 .= $k . $x . ',';
+    }
+}
+$s2 .= "|";
+foreach (new Range() as $k => $v) { $s2 .= $k . '=' . $v . ';'; }
+$s2 .= "|" . (new Nums() instanceof Iterator ? "I" : "N")
+    . (new Range() instanceof IteratorAggregate ? "A" : "N")
+    . (new Nums() instanceof Traversable ? "T" : "N");
+echo $s . $s2;
+SRC, 'a:1,b:2,c:3,|a1,c1,|a=1;b=2;c=3;|IAT', 0],
+    'goto_labels' => [<<<'SRC'
+<?php
+$i = 0;
+$out = "";
+again:
+$i++;
+if ($i === 2) goto skip;
+$out .= $i;
+skip:
+if ($i < 4) goto again;
+echo $out;
+SRC, '134', 0],
+    // ---- batch: generators (stackful coroutines) ----
+    'generator_basic' => [<<<'SRC'
+<?php
+function gen() {
+    echo "S";
+    yield "a" => 1;
+    echo "M";
+    yield "b" => 2;
+    echo "E";
+    return 9;
+}
+$g = gen();
+$s = ($g instanceof Iterator ? "I" : "N") . ($g instanceof Traversable ? "T" : "N");
+foreach ($g as $k => $v) { $s .= $k . $v; }
+$h = gen();
+$s .= "|" . $h->current() . "," . $h->key() . "," . ($h->valid() ? "1" : "0");
+$h->next();
+$s .= "|" . $h->current() . "," . $h->key() . "," . ($h->valid() ? "1" : "0");
+$h->next();
+$s .= "|" . ($h->valid() ? "1" : "0") . "," . $h->getReturn();
+echo $s;
+SRC, 'SMESMEITa1b2|1,a,1|2,b,1|0,9', 0],
+    'generator_send_throw' => [<<<'SRC'
+<?php
+function echoer() {
+    $a = yield 1;
+    $b = yield 2;
+    return $a . ":" . $b;
+}
+$g = echoer();
+$s = $g->send("first") . ",";
+$s .= $g->send("p") . ",";
+$s .= $g->send("q") . "|";
+
+function catcher() {
+    try {
+        yield "x";
+    } catch (Exception $e) {
+        yield "caught:" . $e->getMessage();
+    } finally {
+        echo "[F]";
+    }
+    return "done";
+}
+$c = catcher();
+$s .= $c->current() . ",";
+$s .= $c->throw(new Exception("boom")) . ",";
+$c->next();
+$s .= ($c->valid() ? "T" : "F") . "," . $c->getReturn() . "|";
+
+function early() {
+    echo "[start]";
+    yield 1;
+}
+$e = early();
+try { $e->throw(new Exception("E")); } catch (Throwable $t) { $s .= "threw:" . $t->getMessage(); }
+$s .= "|" . ($e->valid() ? "T" : "F") . "|";
+
+function uncaught() {
+    yield 1;
+    throw new Exception("U");
+    yield 2;
+}
+$u = uncaught();
+$s .= $u->current() . ",";
+try { $u->next(); } catch (Throwable $t) { $s .= "got:" . $t->getMessage(); }
+$s .= "," . ($u->valid() ? "T" : "F");
+echo $s;
+SRC, '[F][start]2,,|x,caught:boom,F,done|threw:E|F|1,got:U,F', 0],
+    'generator_auto_keys' => [<<<'SRC'
+<?php
+function keys() {
+    yield 5;
+    yield 7 => 9;
+    yield "a" => 1;
+    yield 8;
+    yield -2 => 4;
+    yield 10;
+    yield "7" => 3;
+    yield 11;
+}
+$s = "";
+foreach (keys() as $k => $v) { $s .= $k . "=" . $v . ","; }
+echo $s;
+SRC, '0=5,7=9,a=1,8=8,-2=4,9=10,7=3,10=11,', 0],
+    'generator_forms' => [<<<'SRC'
+<?php
+class Seq {
+    public $n;
+    function __construct($n) { $this->n = $n; }
+    function items() {
+        for ($i = 0; $i < $this->n; $i++) yield $i * 2;
+    }
+    static function range3() {
+        yield "a";
+        yield "b";
+    }
+}
+$s = "";
+foreach ((new Seq(3))->items() as $v) $s .= $v . ",";
+$s .= "|";
+foreach (Seq::range3() as $k => $v) $s .= $k . $v;
+$s .= "|";
+$gen = (function() { yield "X"; yield "Y"; });
+foreach ($gen() as $v) $s .= $v;
+$s .= "|";
+foreach ((function() { yield "Z"; })() as $v) $s .= $v;
+echo $s;
+SRC, '0,2,4,|0a1b|XY|Z', 0],
+    'generator_yield_from_array' => [<<<'SRC'
+<?php
+function ga() {
+    $r = yield from [10, "k" => 20, 30];
+    echo "[" . ($r === null ? "N" : "X") . "]";
+    yield "after";
+    yield "explicit";
+}
+$s = "";
+foreach (ga() as $k => $v) $s .= $k . "=" . $v . ",";
+$s .= "|";
+$g = ga();
+$s .= $g->current() . "," . $g->send("ignored") . "," . ($g->valid() ? "T" : "F") . "|";
+function gc() {
+    try { yield from [1, 2, 3]; } catch (Exception $e) { echo "[C:" . $e->getMessage() . "]"; }
+    yield 9;
+}
+$g = gc();
+$s .= $g->current() . "," . $g->throw(new Exception("T")) . "," . ($g->valid() ? "T" : "F");
+echo $s;
+SRC, '[N][C:T]0=10,k=20,1=30,0=after,1=explicit,|10,20,T|1,9,T', 0],
+    'generator_yield_from_generator' => [<<<'SRC'
+<?php
+function inner() {
+    $a = yield "a" => 1;
+    echo "[g:$a]";
+    $b = yield "b" => 2;
+    echo "[h:$b]";
+    return "R";
+}
+function outer() {
+    yield 100;
+    $r = yield from inner();
+    echo "[r:$r]";
+    yield "post";
+    yield 5 => "x";
+    yield "post2";
+}
+$s = "";
+foreach (outer() as $k => $v) $s .= $k . "=" . $v . ",";
+$s .= "|";
+function si() { $a = yield "a" => 1; echo "[in:$a]"; yield "b" => 2; return "IR"; }
+function so() { $r = yield from si(); echo "[out:$r]"; yield "z" => 3; return "OR"; }
+$g = so();
+$s .= $g->current() . "," . $g->send("S1") . "," . $g->send("S2") . ",";
+$s .= ($g->valid() ? "T" : "F") . ",";
+$g->next();
+$s .= ($g->valid() ? "T" : "F") . "," . $g->getReturn() . "|";
+function ci() {
+    try {
+        $x = yield "i1" => 1;
+        yield "i2" => 2;
+    } catch (Exception $e) {
+        echo "[ic:" . $e->getMessage() . "]";
+        yield "rec";
+    }
+    return 8;
+}
+function co() {
+    try { $r = yield from ci(); echo "[cr:$r]"; } catch (Throwable $e) { echo "[oc:" . $e->getMessage() . "]"; }
+    yield "end";
+}
+$g = co();
+$s .= "|" . $g->current() . "," . $g->throw(new Exception("T")) . "," . ($g->valid() ? "T" : "F") . "|";
+$g->next();
+$s .= $g->current() . "," . ($g->valid() ? "T" : "F") . "|";
+$g2 = co();
+$s .= $g2->throw(new Exception("P")) . "," . ($g2->valid() ? "T" : "F") . "|";
+function boom() { yield "b1"; throw new Exception("B"); yield "b2"; }
+function wrap() {
+    try { $r = yield from boom(); echo "unreachable"; } catch (Exception $e) { echo "[wc:" . $e->getMessage() . "]"; }
+    yield "after";
+}
+foreach (wrap() as $v) $s .= $v . ",";
+$s .= "|";
+function n1() { yield 1; return "one"; }
+function n2() { $x = yield from n1(); echo "[n2:$x]"; yield 2; return "two"; }
+function n3() { $y = yield from n2(); echo "[n3:$y]"; yield 3; return "three"; }
+$g = n3();
+foreach ($g as $v) $s .= $v . ",";
+$s .= "|" . $g->getReturn();
+echo $s;
+SRC, '[g:][h:][r:R][in:S1][out:IR][ic:T][cr:8][ic:P][wc:B][n2:one][n3:two]0=100,a=1,b=2,1=post,5=x,6=post2,|1,2,3,T,F,OR||1,rec,T|end,T|rec,T|b1,after,|1,2,3,|three', 0],
+    'generator_yield_from_iterators' => [<<<'SRC'
+<?php
+class It implements Iterator {
+    private $a; private $i = 0;
+    function __construct($a) { $this->a = $a; }
+    function rewind(): void { $this->i = 0; echo "[rw]"; }
+    function valid(): bool { return $this->i < count($this->a); }
+    function current() { return $this->a[$this->i]; }
+    function key() { return "k" . $this->i; }
+    function next(): void { $this->i++; echo "[nx]"; }
+}
+class Agg implements IteratorAggregate {
+    function getIterator(): Traversable { echo "[G]"; return new It([7, 8]); }
+}
+class AggGen implements IteratorAggregate {
+    function getIterator(): Traversable { return (function() { yield "g1" => 1; yield "g2" => 2; })(); }
+}
+function gi() { $r = yield from new It([10, 20]); echo "[R:" . ($r === null ? "N" : "X") . "]"; yield 99; }
+$s = "";
+foreach (gi() as $k => $v) $s .= $k . "=" . $v . ",";
+$s .= "|";
+$g = gi();
+$s .= $g->current() . "," . $g->send("S") . "," . ($g->valid() ? "T" : "F") . "|";
+function gg() { yield from new Agg(); yield "end"; }
+foreach (gg() as $k => $v) $s .= $k . "=" . $v . ",";
+$s .= "|";
+function ggen() { yield from new AggGen(); yield "end"; }
+foreach (ggen() as $k => $v) $s .= $k . "=" . $v . ",";
+$s .= "|";
+function gt() {
+    try { yield from new It([1]); } catch (Throwable $e) { echo "[C:" . $e->getMessage() . "]"; }
+    yield 9;
+}
+$g = gt();
+$s .= $g->current() . "," . $g->throw(new Exception("X")) . "," . ($g->valid() ? "T" : "F");
+echo $s;
+SRC, '[rw][nx][nx][R:N][rw][nx][G][rw][nx][nx][rw][C:X]k0=10,k1=20,0=99,|10,20,T|k0=7,k1=8,0=end,|g1=1,g2=2,0=end,|1,9,T', 0],
+    'generator_yield_from_errors' => [<<<'SRC'
+<?php
+function bad($v) { yield from $v; yield "x"; }
+$s = "";
+foreach ([123, "abc"] as $v) {
+    try { foreach (bad($v) as $x) {} } catch (Error $e) { $s .= "[" . $e->getMessage() . "]"; }
+}
+$s .= "|";
+function fin() { yield 1; return 5; }
+$fg = fin();
+foreach ($fg as $v) {}
+function outFin($g) { try { yield from $g; } catch (Error $e) { echo "[F:" . $e->getMessage() . "]"; } yield 9; }
+foreach (outFin($fg) as $v) $s .= $v . ",";
+$s .= "|";
+global $selfg;
+function selfg() {
+    global $selfg;
+    yield 1;
+    try { yield from $selfg; } catch (Error $e) { echo "[S:" . $e->getMessage() . "]"; }
+    yield 2;
+}
+$selfg = selfg();
+$s .= $selfg->current() . ",";
+$selfg->next();
+$s .= $selfg->current() . "," . ($selfg->valid() ? "T" : "F");
+echo $s;
+SRC, '[F:Generator passed to yield from was aborted without proper return and is unable to continue][S:Impossible to yield from the Generator being currently run][Can use "yield from" only with arrays and Traversables][Can use "yield from" only with arrays and Traversables]|9,|1,2,T', 0],
+    'closure_this_binding' => [<<<'SRC'
+<?php
+class Base { const K = "K"; }
+class Box extends Base {
+    public $n;
+    function __construct($n) { $this->n = $n; }
+    function twice() { return $this->n * 2; }
+    function run() {
+        $c = function() { return $this->n . ":" . $this->twice() . ":" . self::K; };
+        $arrow = fn() => $this->n + 1;
+        $nested = function() use ($c, $arrow) {
+            $inner = function() { return $this->n * 10; };
+            return $c() . "|" . $arrow() . "|" . $inner();
+        };
+        $p = function() { return parent::K . ":" . self::K; };
+        $g = function() { yield "a" => $this->n; yield "b" => $this->twice(); return $this->n + 3; };
+        $gen = $g();
+        $out = "";
+        foreach ($gen as $k => $v) $out .= "$k=$v,";
+        return $nested() . "|" . $p() . "|" . $out . $gen->getReturn();
+    }
+    static function sf() {
+        $c = function() { return "S:" . self::K; };
+        return $c();
+    }
+}
+$b = new Box(4);
+echo $b->run() . "|" . Box::sf();
+SRC, '4:8:K|5|40|K:K|a=4,b=8,7|S:K', 0],
+    'exit_code_in_function' => [<<<'SRC'
+<?php
+function stop() { echo "[stop]"; exit(7); }
+echo "A";
+stop();
+echo "B";
+SRC, 'A[stop]', 7],
+    'exit_message_die' => [<<<'SRC'
+<?php
+echo "x";
+die("bye");
+echo "y";
+SRC, 'xbye', 0],
+    'exit_bool_true' => [<<<'SRC'
+<?php
+echo "n";
+exit(true);
+echo "z";
+SRC, 'n1', 0],
+    'if_elseif_chain' => [<<<'SRC'
+<?php
+function pick($x) {
+    $a = '';
+    if ($x === 's') $a = $a . 'S';
+    elseif ($x === 'd') $a = $a . 'D';
+    elseif ($x === 'c') $a = $a . 'C';
+    else $a = $a . '%' . $x;
+    return $a;
+}
+echo pick('s') . '|' . pick('d') . '|' . pick('c') . '|' . pick('x') . '|';
+function num($n) {
+    $r = '';
+    if ($n < 0) $r = 'neg';
+    elseif ($n === 0) $r = 'zero';
+    elseif ($n < 10) $r = 'small';
+    else $r = 'big';
+    return $r;
+}
+echo num(-5) . ',' . num(0) . ',' . num(3) . ',' . num(99);
+SRC, 'S|D|C|%x|neg,zero,small,big', 0],
+    'relational_compare' => [<<<'SRC'
+<?php
+function c($a, $b) {
+    $r = '';
+    if ($a < $b) $r .= '<';
+    if ($a <= $b) $r .= '=';
+    if ($a > $b) $r .= '>';
+    if ($a >= $b) $r .= 'G';
+    return $r;
+}
+echo c(5, 0) . '|' . c(5, 9) . '|' . c(-3, 2) . '|' . c(0, 0) . '|';
+echo c('a', 'b') . '|' . c('b', 'a') . '|' . c('a', 'a') . '|';
+echo c('10', '9') . '|' . c('9', '10') . '|' . c('2', '10') . '|';
+echo c('abc', 'abd') . '|' . c('abc', 'ab') . '|' . c('ab', 'abc') . '|';
+echo c('5', 5) . '|' . c('5', 4) . '|';
+echo c('a', false) . '|' . c(null, 'a') . '|' . c(null, -1) . '|' . c(true, 5) . '|' . c(false, '0');
+SRC, '>G|<=|<=|=G|<=|>G|=G|>G|<=|<=|<=|>G|<=|=G|>G|>G|<=|<=|=G|=G', 0],
+    'stdlib_sprintf' => [<<<'SRC'
+<?php
+$s = sprintf("%s=%d|%05d|%-5s|%+d|%x|%X|%o|%b|%c|%%", "a", 42, -7, "hi", 9, 255, 255, 255, 65, 90);
+$s .= "|" . sprintf("%'*6s|%-6s|%2\$s,%1\$s|%.3s", "x", "y", "z");
+$s .= "|" . sprintf("%8.2f|%u|%e", -3, 12, 2);
+echo $s . "|";
+printf("P:%d-%s|", 5, "z");
+$r = vprintf("%s", ["ok"]);
+echo "|" . $r;
+echo "|" . vsprintf("%d/%s", [8, "q"]);
+SRC, 'a=42|-0007|hi   |+9|ff|FF|377|1000001|Z|%|*****x|y     |y,x|z|   -3.00|12|2.000000e+0|P:5-z|ok|2|8/q', 0],
+    'stdlib_extras' => [<<<'SRC'
+<?php
+echo str_pad("x", 5) . "|";
+echo str_pad("x", 5, "-", STR_PAD_LEFT) . "|";
+echo str_pad("ab", 7, "xy", STR_PAD_BOTH) . "|";
+echo strrev("abc") . "|";
+echo strstr("hello world", "world") . "|";
+echo strstr("hello world", "world", true) . "|";
+echo array_key_first(["a" => 1, "b" => 2]) . array_key_last(["a" => 1, "b" => 2]) . "|";
+echo implode(",", array_fill_keys(["p", "q"], 3)) . "|";
+echo array_product([2, 3, 4]) . "|";
+echo strlen(DIRECTORY_SEPARATOR) . PATH_SEPARATOR . "|";
+$eol = PHP_EOL; $o = ''; for ($i = 0; $i < strlen($eol); $i++) $o .= ord($eol[$i]) . ",";
+echo $o . "|" . PHP_INT_SIZE;
+SRC, 'x    |----x|xyabxyx|cba|world|hello |ab|3,3|24|1;|13,10,|8', 0],
+    'magic_constants' => [<<<'SRC'
+<?php
+namespace Demo;
+trait T { public function t() { return __CLASS__ . '|' . __TRAIT__ . '|' . __METHOD__ . '|' . __FUNCTION__; } }
+class C {
+    use T;
+    const K = __CLASS__;
+    public $p = __CLASS__;
+    public function m() {
+        $f = function () { return __FUNCTION__ . '|' . __METHOD__ . '|' . __CLASS__ . '|' . __TRAIT__; };
+        return $f();
+    }
+}
+function f() { return __FUNCTION__ . '|' . __METHOD__ . '|' . (__CLASS__ === '' ? 'empty' : 'bad'); }
+echo (new C())->t() . '|' . (new C())->m() . '|' . f() . '|' . C::K . '|' . (new C())->p . '|' . __NAMESPACE__ . '|' . basename(__FILE__) . '|' . basename(__DIR__);
+SRC, 'Demo\\C|Demo\\T|Demo\\T::t|t|Demo\\{closure}|Demo\\{closure}|Demo\\C||Demo\\f|Demo\\f|empty|Demo\\C|Demo\\C|Demo|main.php|fixtures', 0],
+    'magic_line' => ["<?php\n\necho __LINE__;", "3", 0],
+    'anonymous_class' => [<<<'SRC'
+<?php
+class Base { public function tag() { return 'B'; } }
+function mk() { return new class { public function hi() { return 'hi'; } }; }
+$o = new class(5) extends Base implements Countable {
+    public int $x;
+    const C = 7;
+    public function __construct($x) { $this->x = $x; }
+    public function tag() { return 'A' . $this->x . self::C; }
+    public function count(): int { return 3; }
+};
+echo $o->tag() . '|' . count($o) . '|' . ($o instanceof Countable ? 'y' : 'n') . '|' . ($o instanceof Base ? 'y' : 'n') . '|' . mk()->hi();
+SRC, 'A57|3|y|y|hi', 0],
+    'define_constant' => [<<<'SRC'
+<?php
+define('A', 5);
+define('B', 'x');
+$n = 'A';
+$z = 'B';
+if (!defined('A')) { define('A', 99); }
+define('A', 100);
+$q = 'ZZ';
+echo (defined('A') ? 'y' : 'n') . (defined('ZZ') ? 'y' : 'n') . '|' . A . '|' . constant('B') . '|' . constant($n) . '|' . defined($z) . '|' . defined($q) . '|' . define('DY', 8) . '|' . DY . '|' . function_exists('strcmp') . function_exists('nope') . '|' . class_exists('Exception') . interface_exists('Countable') . '|' . gettype(1) . ',' . gettype('s') . ',' . gettype([]) . ',' . gettype(null);
+SRC, 'yn|5|x|5|1||1|8|1|11|integer,string,array,NULL', 0],
+    'stdlib_strings_more' => [<<<'SRC'
+<?php
+$o = strcmp('a', 'b') . '|' . strcasecmp('A', 'a') . '|' . strncmp('abc', 'abd', 2) . '|' . strncasecmp('ABC', 'abd', 2) . '|';
+$o .= stripos('Hello', 'l') . '|' . ucwords('hello world') . '|' . substr_count('banana', 'an') . '|';
+$o .= str_ireplace('A', 'x', 'banana') . '|' . addslashes("a'b") . '|' . stripslashes("a\\'b") . '|';
+$o .= nl2br("a\nb", false) . '|' . htmlspecialchars('<a href="x">') . '|' . htmlspecialchars_decode('&lt;a&gt;') . '|';
+$o .= number_format(1234567, 2) . '|' . strtr('abc', 'ab', 'xy') . '|' . strtr('abc', ['ab' => 'X']) . '|' . chunk_split('abc', 2, '-') . '|' . substr_replace('abcdef', 'X', 2, 2);
+echo $o;
+SRC, "-1|0|0|0|2|Hello World|2|bxnxnx|a\\'b|a'b|a<br>\nb|&lt;a href=&quot;x&quot;&gt;|<a>|1,234,567.00|xyc|Xc|ab-c-|abXef", 0],
+    'stdlib_arrays_more' => [<<<'SRC'
+<?php
+$a = [1, 2, 3, 4, 5];
+$first = array_shift($a);
+array_unshift($a, 0);
+$o = $first . '|' . implode(',', $a) . '|';
+$o .= ('' . array_reduce([1, 2, 3], fn($c, $x) => $c + $x, 10)) . '|';
+$o .= implode(';', array_map(fn($c) => implode(',', $c), array_chunk([1, 2, 3, 4, 5], 2))) . '|';
+$o .= implode(',', array_diff([1, 2, 3], [2])) . '|' . implode(',', array_intersect([1, 2, 3], [2, 3, 4])) . '|';
+$cv = array_count_values(['a', 'b', 'a']);
+$o .= $cv['a'] . $cv['b'] . '|';
+$rows = [['id' => 1, 'n' => 'x'], ['id' => 2, 'n' => 'y']];
+$o .= implode(',', array_column($rows, 'n', 'id')) . '|';
+$o .= implode(',', array_pad([1], 3, 9)) . '|' . implode(',', array_replace(['a' => 1], ['a' => 2, 'b' => 3])) . '|';
+$list1 = [1, 2]; $list2 = [1 => 'a'];
+$o .= (array_is_list($list1) ? 'y' : 'n') . (array_is_list($list2) ? 'y' : 'n') . '|';
+$s = [3, 1, 2]; sort($s); $o .= implode(',', $s) . '|';
+rsort($s); $o .= implode(',', $s) . '|';
+$m = ['b' => 2, 'a' => 3, 'c' => 1]; asort($m); $o .= implode(',', array_keys($m)) . '|';
+arsort($m); $o .= implode(',', array_keys($m)) . '|';
+ksort($m); $o .= implode(',', array_keys($m)) . '|';
+$u = [5, 2, 9, 1]; usort($u, fn($x, $y) => $x <=> $y); $o .= implode(',', $u) . '|';
+$o .= (1 <=> 2) . ',' . (2 <=> 2) . ',' . (3 <=> 2) . '|';
+$o .= print_r([1, 2], true);
+echo $o;
+SRC, "1|0,2,3,4,5|16|1,2;3,4;5|1,3|2,3|21|x,y|1,9,9|2,3|yn|1,2,3|3,2,1|c,b,a|a,b,c|a,b,c|1,2,5,9|-1,0,1|Array\n(\n    [0] => 1\n    [1] => 2\n)\n", 0],
+    'ksort_numeric_keys' => [<<<'SRC'
+<?php
+$n = [10 => 'j', 2 => 'b', 1 => 'a', 9 => 'i', 3 => 'c'];
+ksort($n);
+echo implode(',', array_keys($n)) . '|';
+$s = ['b' => 2, 'a' => 3, 'c' => 1];
+ksort($s);
+echo implode(',', array_keys($s)) . '|';
+krsort($n);
+echo implode(',', array_keys($n));
+SRC, '1,2,3,9,10|a,b,c|10,9,3,2,1', 0],
+    'pow_operator' => [<<<'SRC'
+<?php
+echo (2 ** 10) . '|' . (2 ** 0) . '|' . (0 ** 0) . '|' . ((-3) ** 3) . '|' . (10 ** 3) . '|';
+$x = 3;
+$x **= 4;
+echo $x . '|' . (2 <=> 5) . '|' . (5 <=> 5) . '|' . (5 <=> 2);
+SRC, '1024|1|1|-27|1000|81|-1|0|1', 0],
+    'logical_words' => [<<<'SRC'
+<?php
+$o = '';
+$t = 0;
+function bump() { global $t; $t = $t + 1; return true; }
+$o .= ((false and bump()) ? '1' : '0');
+$o .= ((true or bump()) ? '1' : '0');
+$o .= ((true xor false) ? '1' : '0');
+$o .= ((false xor false) ? '1' : '0');
+$o .= ((true xor true) ? '1' : '0');
+$o .= ((true and false) ? '1' : '0');
+$o .= ((false or true) ? '1' : '0');
+$o .= '|' . $t;
+echo $o;
+SRC, '0110001|0', 0],
+    'do_while' => [<<<'SRC'
+<?php
+$o = '';
+$i = 0;
+do { $o .= $i; $i++; } while ($i < 3);
+$j = 0;
+do {
+    $j++;
+    if ($j === 2) continue;
+    if ($j === 4) break;
+    $o .= '-' . $j;
+} while ($j < 10);
+$a = 0;
+do {
+    $b = 0;
+    do { $o .= '[' . $a . $b . ']'; $b++; } while ($b < 2);
+    $a++;
+} while ($a < 2);
+$c = 0;
+do $c++; while ($c < 3);
+$d = 0;
+do { $d++; } while (false);
+$o .= '|' . $c . '|' . $d;
+echo $o;
+SRC, '012-1-3[00][01][10][11]|3|1', 0],
+    'print_expr' => [<<<'SRC'
+<?php
+print "A";
+$p = print "B";
+echo "|" . $p . "|";
+$q = (print "C") + 1;
+echo $q . "|";
+$x = print("D") . "E";
+echo "|" . $x . "|";
+print 7;
+SRC, "AB|1|C2|DE|1|7", 0],
+    'foreach_by_ref' => [<<<'SRC'
+<?php
+$o = '';
+$arr = [1, 2, 3];
+foreach ($arr as &$v) { $v = $v * 10; }
+$o .= implode(',', $arr) . '|';
+$assoc = ['a' => 1, 'b' => 2];
+foreach ($assoc as $k => &$v) { $v += 3; }
+$o .= $assoc['a'] . $assoc['b'] . '|';
+$arr2 = [1, 2, 3];
+foreach ($arr2 as &$v) { $v = 9; break; }
+$o .= $arr2[0] . '|';
+$arr3 = [1, 2, 3];
+foreach ($arr3 as &$v) {
+    if ($v === 2) { $v = 20; continue; }
+    $v = 5;
+}
+$o .= implode(',', $arr3) . '|';
+$m = [[1, 2], [3, 4]];
+foreach ($m as &$row) {
+    foreach ($row as &$x) { $x++; }
+}
+$o .= $m[0][0] . $m[0][1] . $m[1][0] . $m[1][1] . '|';
+$arr4 = ['x' => 5];
+foreach ($arr4 as $v) { $v = 99; }
+$o .= $arr4['x'];
+echo $o;
+SRC, '10,20,30|45|9|5,20,5|2345|5', 0],
+    'array_slice_edges' => [<<<'SRC'
+<?php
+function flat($a) { $o = ''; foreach ($a as $k => $v) $o .= $k . '=' . $v . ','; return $o; }
+$a = ['a' => 1, 5 => 2, 'b' => 3, 9 => 4];
+$o = flat(array_slice($a, 1, 2)) . '|';
+$o .= flat(array_slice($a, 1, 2, true)) . '|';
+$o .= flat(array_slice([1, 2, 3, 4], -2, 1)) . '|';
+$o .= flat(array_slice([1, 2, 3, 4], 1, -1)) . '|';
+$o .= flat(array_slice(['x' => 10, 'y' => 20, 'z' => 30], 1));
+echo $o;
+SRC, '0=2,b=3,|5=2,b=3,|0=3,|0=2,1=3,|y=20,z=30,', 0],
+    'array_map_multi' => [<<<'SRC'
+<?php
+function flat($a) { $o = ''; foreach ($a as $k => $v) $o .= $k . '=' . $v . ','; return $o; }
+function rows($a) {
+    $s = '';
+    foreach ($a as $row) {
+        $s .= '[';
+        foreach ($row as $v) $s .= ($v === null ? 'N' : $v) . ',';
+        $s .= ']';
+    }
+    return $s;
+}
+$o = flat(array_map(null, ['x' => 1, 'y' => 2])) . '|';
+$o .= flat(array_map(fn($v) => $v * 2, ['x' => 1, 'y' => 2])) . '|';
+$o .= rows(array_map(null, [1, 2], ['a', 'b', 'c'])) . '|';
+$o .= implode(',', array_map(fn($a, $b) => $a . $b, [1, 2], ['a', 'b']));
+echo $o;
+SRC, 'x=1,y=2,|x=2,y=4,|[1,a,][2,b,][N,c,]|1a,2b', 0],
+    'array_filter_modes' => [<<<'SRC'
+<?php
+function flat($a) { $o = ''; foreach ($a as $k => $v) $o .= $k . '=' . $v . ','; return $o; }
+$o = flat(array_filter(['a' => 1, 'b' => 0, 'c' => 2])) . '|';
+$o .= flat(array_filter(['a' => 1, 'b' => 0, 'c' => 2], fn($k) => $k !== 'b', ARRAY_FILTER_USE_KEY)) . '|';
+$o .= flat(array_filter(['a' => 1, 'b' => 0, 'c' => 2], fn($v, $k) => $v > 0 && $k !== 'a', ARRAY_FILTER_USE_BOTH));
+echo $o;
+SRC, 'a=1,c=2,|a=1,c=2,|c=2,', 0],
+    'array_recursive_ops' => [<<<'SRC'
+<?php
+function fmt($v) {
+    if (is_array($v)) {
+        $s = '[';
+        foreach ($v as $k => $x) $s .= $k . ':' . fmt($x) . ',';
+        return $s . ']';
+    }
+    if ($v === null) return 'N';
+    return '' . $v;
+}
+$o = fmt(array_merge_recursive(['a' => [1], 'b' => 2], ['a' => [3], 'b' => 4])) . '|';
+$o .= fmt(array_replace_recursive(['a' => [1, 2], 'b' => ['x' => 1]], ['a' => [1 => 3], 'b' => ['y' => 2]])) . '|';
+$o .= fmt(array_diff_assoc(['a' => 1, 'b' => 2, 'c' => 3], ['a' => 1, 'b' => 9])) . '|';
+$o .= fmt(array_intersect_assoc(['a' => 1, 'b' => 2, 'c' => 3], ['a' => 1, 'b' => 9, 'c' => 3])) . '|';
+$o .= fmt(array_change_key_case(['a' => 1, 'B' => 2], CASE_UPPER)) . '|';
+$o .= fmt(array_change_key_case(['a' => 1, 'B' => 2]));
+echo $o;
+SRC, '[a:[0:1,1:3,],b:[0:2,1:4,],]|[a:[0:1,1:3,],b:[x:1,y:2,],]|[b:2,c:3,]|[a:1,c:3,]|[A:1,B:2,]|[a:1,b:2,]', 0],
+    'array_unique_sort_flags' => [<<<'SRC'
+<?php
+$o = implode(',', array_unique(['1', 1, '01', 'a', 'A', 'a'], SORT_STRING)) . '|';
+$o .= implode(',', array_unique(['1', 1, '01', 'a', 'A', 'a'], SORT_REGULAR)) . '|';
+$o .= implode(',', array_unique(['1', 1, '01', 'a', 'A', 'a'], SORT_NUMERIC)) . '|';
+$o .= implode(',', array_unique(['a', 'A'], SORT_STRING | SORT_FLAG_CASE)) . '|';
+$s = ['b', 'A', 'c', 'B'];
+sort($s, SORT_STRING);
+$o .= implode(',', $s) . '|';
+$s = ['b', 'A', 'c', 'B'];
+sort($s, SORT_STRING | SORT_FLAG_CASE);
+$o .= implode(',', $s) . '|';
+$s = ['10', '2', '1'];
+sort($s, SORT_STRING);
+$o .= implode(',', $s) . '|';
+$s = ['10', '2', '1'];
+sort($s, SORT_NUMERIC);
+$o .= implode(',', $s) . '|';
+$s = ['img12', 'img10', 'img2'];
+sort($s, SORT_NATURAL);
+$o .= implode(',', $s) . '|';
+$o .= strnatcmp('img12.png', 'img10.png') . strnatcmp('img2', 'img10') . strnatcmp('a1', 'a1') . '|';
+$o .= strnatcasecmp('IMG2', 'img10') . '|';
+$o .= array_sum(['2', 3, true]) . '|' . array_product(['2', '3']);
+echo $o;
+SRC, '1,01,a,A|1,a,A|1,a|a|A,B,b,c|A,b,B,c|1,10,2|1,2,10|img2,img10,img12|1-10|-1|6|6', 0],
+    'str_replace_arrays' => [<<<'SRC'
+<?php
+function flat($a) { $o = ''; foreach ($a as $k => $v) $o .= $k . '=' . $v . ','; return $o; }
+$o = str_replace(['a', 'b'], ['x'], 'ab') . '|';
+$o .= str_replace(['a', 'b'], ['b', 'c'], 'ab') . '|';
+$o .= str_ireplace(['A', 'B'], ['x', 'y'], 'aBc') . '|';
+$o .= flat(str_replace('a', 'x', ['k' => 'aba', 0 => 'ba']));
+echo $o;
+SRC, 'x|cc|xyc|k=xbx,0=bx,', 0],
+    'string_extra_funcs' => [<<<'SRC'
+<?php
+$o = strpbrk('This is a test', 'st') . '|';
+$o .= (strpbrk('abc', 'z') === false ? 'F' : 'T') . '|';
+$o .= strspn('42 is the answer', '1234567890') . strcspn('abcd', 'cd') . '|';
+$o .= strspn('abcde', 'bc', 1, 2) . '|';
+$o .= str_rot13('Hello World!') . '|';
+$o .= quotemeta('Hello. (a+b)*?') . '|';
+$cc = count_chars('aba', 1);
+$o .= $cc[97] . ',' . $cc[98] . ',' . (isset($cc[99]) ? 'y' : 'n') . '|';
+$o .= count_chars('caba', 3) . '|';
+$o .= strlen(count_chars('ab', 4)) . '|';
+$o .= (strpos(count_chars('ab', 4), 'c') !== false ? 'y' : 'n') . '|';
+$o .= str_word_count('Hello fri3nd, you are looking good today!') . '|';
+$o .= implode(',', str_word_count('Hello world again', 1)) . '|';
+$sw = str_word_count('Hello world again', 2);
+$o .= $sw[0] . ',' . $sw[6] . ',' . $sw[12] . '|';
+$o .= strip_tags('<p>Hello <b>world</b>!</p>') . '|';
+$o .= strip_tags('<p>Hello <b>world</b>!</p>', '<b>') . '|';
+$o .= str_replace("\n", '/', wordwrap('The quick brown fox sat over the lazy dog.', 15, "\n", true)) . '|';
+$o .= str_replace("\n", '/', wordwrap('A very long woooooooooooord.', 8, "\n", true)) . '|';
+$o .= str_replace("\n", '/', wordwrap('A very long woooooooooooord.', 8, "\n", false)) . '|';
+$o .= str_replace("\n", '/', wordwrap('a b c d e', 3, "\n", true)) . '|';
+$o .= str_replace("\n", '/', wordwrap("foo\nbar baz qux", 5, "\n", true));
+echo $o;
+SRC, "s is a test|F|22|2|Uryyb Jbeyq!|Hello\\. \\(a\\+b\\)\\*\\?|2,1,n|abc|254|y|8|Hello,world,again|Hello,world,again|Hello world!|Hello <b>world</b>!|The quick brown/fox sat over/the lazy dog.|A very/long/wooooooo/ooooord.|A very/long/woooooooooooord.|a b/c d/e|foo/bar/baz/qux", 0],
+    'math_base_funcs' => [<<<'SRC'
+<?php
+$o = decbin(5) . ',' . decoct(8) . ',' . dechex(255) . '|';
+$o .= dechex(-1) . '|';
+$b = decbin(-1);
+$o .= strlen($b) . ',' . substr($b, 0, 1) . ',' . substr($b, -1) . '|';
+$o .= decoct(-1) . '|';
+$o .= hexdec('ff') . ',' . octdec('77') . ',' . bindec('101') . '|';
+$o .= base_convert('ff', 16, 2) . ',' . base_convert('1010', 2, 10) . ',' . base_convert('z', 36, 10) . ',' . base_convert('zz', 36, 10) . '|';
+$o .= base_convert('hello', 36, 10) . '|';
+$o .= pow(2, 10) . ',' . pow(2, 0) . '|';
+$o .= base_convert('12', 10, 2);
+echo $o;
+SRC, '101,10,ff|ffffffffffffffff|64,1,1|1777777777777777777777|255,63,5|11111111,10,35,1295|29234652|1024,1|1100', 0],
+    'references' => [<<<'SRC'
+<?php
+$a = 1; $b = &$a; $b = 5; $o = $a . '|';
+$c = &$a; $c = $c + 2; $o .= $a . ',' . $b . '|';
+function inc(&$x, $d = 1) { $x = $x + $d; }
+$n = 10; inc($n); inc($n, 5); $o .= $n . '|';
+function swap(&$x, &$y) { $t = $x; $x = $y; $y = $t; }
+$p = 1; $q = 2; swap($p, $q); $o .= $p . ',' . $q . '|';
+$x = 1;
+$f = function () use (&$x) { $x = $x * 3; return $x; };
+$o .= $f() . ',' . $x . '|';
+$g = function () use ($x) { return $x + 1; };
+$o .= $g() . ',' . $x . '|';
+$y = 2;
+$h = function () use (&$x, &$y) { $x = $x + $y; $y = $y + 1; };
+$h(); $h();
+$o .= $x . ',' . $y . '|';
+$i = 1; $j = &$i; $j++;
+unset($i);
+$o .= $j . '|';
+$i = 5;
+$o .= $i . ',' . $j . '|';
+$k = 1; $m = &$k; $r = &$m; $r = 9;
+$o .= $k . ',' . $m . ',' . $r . '|';
+class Box { public $v = 0; public function set(&$z) { $z = $z + $this->v; $this->v = $this->v + 1; } public static function add(&$z) { $z = $z + 10; } }
+$obj = new Box(); $obj->v = 100;
+$t = 2; $obj->set($t); $o .= $t . ',' . $obj->v . '|';
+Box::add($t); $o .= $t . '|';
+$arr = [1,2,3];
+foreach ($arr as &$v) { $v = $v * 2; }
+unset($v);
+function pushone(&$a) { $a[] = 9; }
+pushone($arr);
+$o .= implode(',', $arr);
+echo $o;
+SRC, '5|7,7|16|2,1|3,3|4,3|8,4|2|5,2|9,9,9|102,101|112|2,4,6,9', 0],
+    'introspection' => [<<<'SRC'
+<?php
+interface Greeter { public function greet(); }
+class Base { public $p = 1; public static $sp = 2; public function hi() { return 'hi'; } public static function st() { return 'st'; } }
+class Child extends Base implements Greeter { public function greet() { return 'hello'; } public function who() { return get_class(); } }
+function add($a, $b) { return $a + $b; }
+$o = new Child();
+$r = get_class($o) . '|' . get_parent_class($o) . '|' . get_parent_class('Child') . '|';
+$r .= get_parent_class('Base') === false ? 'F|' : 'X|';
+$r .= method_exists($o, 'greet') ? 'y' : 'n';
+$r .= method_exists($o, 'nope') ? 'y' : 'n';
+$r .= method_exists('Child', 'hi') ? 'y' : 'n';
+$r .= '|';
+$r .= property_exists($o, 'p') ? 'y' : 'n';
+$r .= property_exists($o, 'sp') ? 'y' : 'n';
+$r .= property_exists($o, 'z') ? 'y' : 'n';
+$r .= '|';
+$r .= is_a($o, 'Base') ? 'y' : 'n';
+$r .= is_a($o, 'Greeter') ? 'y' : 'n';
+$r .= is_a($o, 'Child') ? 'y' : 'n';
+$r .= is_subclass_of($o, 'Base') ? 'y' : 'n';
+$r .= is_subclass_of($o, 'Child') ? 'y' : 'n';
+$r .= is_a('Child', 'Base') ? 'y' : 'n';
+$r .= is_a('Child', 'Base', true) ? 'y' : 'n';
+$r .= is_subclass_of('Child', 'Base', true) ? 'y' : 'n';
+$r .= '|';
+$r .= call_user_func('add', 2, 3);
+$r .= ',';
+$r .= call_user_func_array('add', [4, 5]);
+$r .= ',';
+$r .= call_user_func([new Child(), 'greet']);
+$r .= ',';
+$r .= call_user_func_array(['Base', 'st'], []);
+$r .= ',';
+$r .= call_user_func(function ($x) { return $x * 2; }, 21);
+$r .= ',';
+$fn = function ($s) { return $s . '!'; };
+$r .= call_user_func($fn, 'yo');
+$r .= ',';
+$r .= $o->who();
+echo $r;
+SRC, 'Child|Base|Base|F|yny|yyn|yyyynnyy|5,9,hello,st,42,yo!,Child', 0],
+    'stdlib_batch3' => [<<<'SRC'
+<?php
+function _flat($a) { $s = ''; foreach ($a as $k => $v) { if ($s !== '') $s .= ';'; $s .= $k . '=' . $v; } return $s; }
+$o = substr_compare('abcdef', 'bcd', 1) . ',' . substr_compare('abcdef', 'bcd', 1, 3) . ',' . substr_compare('abcdef', 'bcd', 1, 4) . ',' . substr_compare('abcdef', 'BCD', 1, 3, true) . ',' . substr_compare('abc', 'abcdef', 0) . '|';
+$o .= strrchr('abc/def/ghi', '/') . '|' . stristr('Hello World', 'world') . '|' . stristr('Hello World', 'wor', true) . '|' . strchr('abcabc', 'bc') . '|';
+$a = ['a' => 1, 5 => 2, 'b' => 3, 9 => 4];
+$r = array_splice($a, 1, 2, ['x', 'y']);
+$o .= _flat($a) . '/' . _flat($r) . '|';
+$b = [1, 2, 3, 4, 5];
+$r = array_splice($b, -2, 1, ['z']);
+$o .= implode(',', $b) . '/' . implode(',', $r) . '|';
+$c = ['a' => 1, 'b' => 2, 'c' => 3];
+$r = array_splice($c, 1, 2, 'XY');
+$o .= _flat($c) . '/' . _flat($r) . '|';
+$d = ['img12.png', 'img10.png', 'img2.png', 'img1.png'];
+natsort($d); $o .= implode(',', $d) . '|';
+$e = ['img12.png', 'IMG10.png', 'img2.png'];
+natcasesort($e); $o .= implode(',', $e) . '|';
+$f = ['b' => 3, 'a' => 1, 'c' => 2];
+uasort($f, function ($x, $y) { return $x - $y; });
+$o .= _flat($f) . '|';
+$g = ['b' => 3, 'a' => 1, 'c' => 2];
+uksort($g, function ($x, $y) { return $x > $y ? -1 : 1; });
+$o .= _flat($g) . '|';
+$o .= var_export([1, 'x' => [true, false, null], 2 => []], true) . '|';
+$o .= var_export("it's", true) . '|';
+echo $o;
+SRC, "2,0,1,0,-3|/ghi|World|Hello |bcabc|a=1;0=x;1=y;2=4/0=2;b=3|1,2,3,z,5/4|a=1;0=XY/b=2;c=3|img1.png,img2.png,img10.png,img12.png|img2.png,IMG10.png,img12.png|a=1;c=2;b=3|c=2;b=3;a=1|array (\n  0 => 1,\n  'x' => \n  array (\n    0 => true,\n    1 => false,\n    2 => NULL,\n  ),\n  2 => \n  array (\n  ),\n)|'it\\'s'|", 0],
+    'var_dump_format' => [<<<'SRC'
+<?php
+var_dump(1, 'hi', true, false, null);
+var_dump(['a' => [1, 2], 'b' => ['k' => 'v']]);
+SRC, "int(1)\nstring(2) \"hi\"\nbool(true)\nbool(false)\nNULL\narray(2) {\n  [\"a\"]=>\n  array(2) {\n    [0]=>\n    int(1)\n    [1]=>\n    int(2)\n  }\n  [\"b\"]=>\n  array(1) {\n    [\"k\"]=>\n    string(1) \"v\"\n  }\n}\n", 0],
+    'json_codec' => [<<<'SRC'
+<?php
+function j($v, $f = 0) { return json_encode($v, $f); }
+$o = '';
+$o .= j(null) . '|' . j(true) . '|' . j(false) . '|' . j(-12) . '|' . j('a"b\\c/d') . '|';
+$o .= j("a\tb\nc\x01") . '|';
+$o .= j(['x' => 1, 'y' => [true, false, null], 3 => 'z']) . '|';
+$o .= j([]) . '|' . j([1, 2, 3]) . '|' . j([0 => 'a', 1 => 'b']) . '|';
+$o .= j('a/b', JSON_UNESCAPED_SLASHES) . '|' . j(['中', '😀']) . '|' . (j('中', JSON_UNESCAPED_UNICODE) === '"中"' ? 'U' : '-') . '|';
+$o .= j([1, 2], JSON_FORCE_OBJECT) . '|';
+$o .= j(['a' => 1, 'b' => [2, 3]], JSON_PRETTY_PRINT) . '|';
+class JBase { public $base = 'b'; }
+class JChild extends JBase { public $own = 'c'; public $num = 5; }
+$obj = new JChild();
+$o .= j($obj) . '|';
+$vars = get_object_vars($obj);
+$o .= implode(',', array_keys($vars)) . ':' . $vars['base'] . $vars['own'] . $vars['num'] . '|';
+$d = json_decode('{"a":1,"b":[2,3],"c":{"d":"e"},"n":-7,"t":true,"f":false,"z":null}', true);
+$o .= $d['a'] . ',' . $d['b'][1] . ',' . $d['c']['d'] . ',' . $d['n'] . ',' . ($d['t'] === true ? 'T' : '-') . ($d['f'] === false ? 'F' : '-') . ($d['z'] === null ? 'N' : '-') . '|';
+$e = json_decode('"a\\"b\\\\c\\/d\\b\\f\\n\\r\\t\\u0041\\u4e2d\\ud83d\\ude00"', true);
+$o .= strlen($e) . ':' . json_encode($e) . '|';
+$o .= (json_decode('bad', true) === null ? 'N' : 'x') . (json_decode('{"a":}', true) === null ? 'N' : 'x') . (json_decode('[1,2', true) === null ? 'N' : 'x') . '|';
+$o .= json_decode(' [ 1 , 2 , [ 3 ] ] ', true)[2][0] . '|' . json_decode('true', true) . '|' . json_decode('-9', true) . '|' . count(json_decode('{}', true)) . '|';
+echo $o . "\n";
+SRC, <<<'OUT'
+null|true|false|-12|"a\"b\\c\/d"|"a\tb\nc\u0001"|{"x":1,"y":[true,false,null],"3":"z"}|[]|[1,2,3]|["a","b"]|"a/b"|["\u4e2d","\ud83d\ude00"]|U|{"0":1,"1":2}|{
+    "a": 1,
+    "b": [
+        2,
+        3
+    ]
+}|{"own":"c","num":5,"base":"b"}|own,num,base:bc5|1,3,e,-7,TFN|20:"a\"b\\c\/d\b\f\n\r\tA\u4e2d\ud83d\ude00"|NNN|3|1|-9|0|
+
+OUT, 0],
+    'encoding_entities_url' => [<<<'SRC'
+<?php
+$o = '';
+foreach (['', 'a', 'ab', 'abc', 'abcd', 'Hello, World!'] as $s) {
+    $b = base64_encode($s);
+    $o .= $b . ':' . (base64_decode($b) === $s ? '1' : '0') . ';';
+}
+$o .= '|' . base64_decode("SGVs\nbG8=") . '|' . (base64_decode('@@@', true) === false ? 'F' : 'x') . '|' . base64_decode('@@@') . '|';
+$o .= urlencode('a b~*./-_&=+') . '|' . rawurlencode('a b~*./-_&=+') . '|';
+$o .= urldecode('a+b%20c%2f%zz%') . '|' . rawurldecode('a+b%20c%2f%zz%') . '|';
+$o .= html_entity_decode('&amp;&lt;&gt;') . '|'; $nb = html_entity_decode('&nbsp;'); $o .= strlen($nb) . ':' . ord($nb[0]) . ',' . ord($nb[1]) . '|';
+$o .= html_entity_decode('&quot;&#34;&#039;', ENT_COMPAT) . '|';
+$o .= html_entity_decode('&quot;&#34;&#039;&apos;', ENT_QUOTES) . '|';
+$o .= html_entity_decode('&#65;&#x42;') . '|'; $u = html_entity_decode('&#x4e2d;'); $o .= strlen($u) . ':' . ord($u[0]) . ',' . ord($u[2]) . '|';
+echo $o . "\n";
+SRC, <<<'OUT'
+:1;YQ==:1;YWI=:1;YWJj:1;YWJjZA==:1;SGVsbG8sIFdvcmxkIQ==:1;|Hello|F||a+b%7E%2A.%2F-_%26%3D%2B|a%20b~%2A.%2F-_%26%3D%2B|a b c/%zz%|a+b c/%zz%|&<>|2:194,160|""&#039;|""'&apos;|AB|3:228,173|
+
+OUT, 0],
+    'string_utils_introspection' => [<<<'SRC'
+<?php
+$o = '';
+$c = str_getcsv('');
+$o .= ($c[0] === null ? 'N' : 'X') . ':' . count($c) . '|';
+$c = str_getcsv('a,b,');
+$o .= count($c) . ':' . $c[0] . ',' . $c[1] . ',' . ($c[2] === '' ? 'E' : 'X') . '|';
+$c = str_getcsv('"a""b","c,d",e');
+$o .= $c[0] . ',' . $c[1] . ',' . $c[2] . '|';
+$c = str_getcsv("a;b;c", ';');
+$o .= implode('|', $c) . '|';
+$o .= levenshtein('', 'abc') . '|' . levenshtein('kitten', 'sitting') . '|' . levenshtein('abc', 'ac', 5, 5, 5) . '|';
+$o .= preg_quote('a.b/c') . '|' . preg_quote('a.b/c', '/') . '|';
+$f = function () {};
+$o .= (($f instanceof Closure) ? 'C' : '-') . (class_exists('Closure') ? 'c' : '-') . (is_object($f) ? 'o' : '-') . (is_callable($f) ? 'k' : '-') . (get_class($f) === 'Closure' ? 'N' : '-') . count(get_object_vars($f)) . '|';
+$classes = [new Exception('m'), new RuntimeException('r'), new LogicException('l'), new InvalidArgumentException('i'), new Error('e')];
+foreach ($classes as $ex) {
+    $o .= ($ex instanceof Throwable ? 'T' : '-') . ($ex instanceof Exception ? 'E' : '-') . $ex->getMessage() . ';';
+}
+echo $o . "\n";
+SRC, "N:1|3:a,b,E|a\"b,c,d,e|a|b|c|3|3|5|a\\.b/c|a\\.b\\/c|CcokN0|TEm;TEr;TEl;TEi;T-e;\n", 0],
+    'dynamic_names' => [<<<'SRC'
+<?php
+class P { public $x = 1; public $y = ''; function m(){return 'M';} static function s(){return 'S';} function add($a,$b){return $a+$b;} }
+$p = new P();
+$cls = 'P';
+$q = new $cls();
+$o = $q->m() . '|';
+$o .= $cls::s() . '|';
+$sm = 's';
+$o .= P::$sm() . '|';
+$m = 'm';
+$o .= $p->$m() . '|';
+$am = 'add';
+$o .= $p->$am(2,3) . '|';
+$prop = 'x';
+$o .= $p->$prop . '|';
+$p->$prop = 9;
+$o .= $p->x . '|';
+$arr = ['x'];
+$o .= $p->{$arr[0]} . '|';
+$f = 'strlen';
+$o .= $f('abcd') . '|';
+function twice($v){return $v*2;}
+$g = 'twice';
+$o .= $g(21) . '|';
+$name = 'x';
+$$name = 7;
+$o .= $x . '|';
+echo $o;
+SRC, "M|S|S|M|5|1|9|9|4|42|7|", 0],
+    'hash_serialize' => [<<<'SRC'
+<?php
+class Foo { public $a = 1; public $b = 'x'; }
+$o = '';
+$o .= crc32('abc') . '|' . crc32('Hello, World!') . '|' . crc32('') . '|';
+$o .= serialize(42) . '|' . serialize('ab') . '|' . serialize([1,2]) . '|';
+$o .= serialize(new Foo()) . '|';
+$v = [1, 'x' => 'y', 3 => [true, null, -7]];
+$ser = serialize($v);
+$d = unserialize($ser);
+$o .= $d[0] . ',' . $d['x'] . ',' . (($d[3][0] === true) ? 'T' : 'F') . ',' . (($d[3][1] === null) ? 'N' : 'X') . ',' . $d[3][2] . '|';
+$o .= unserialize('i:-42;') . '|' . (unserialize('b:1;') === true ? 'T' : 'F') . '|';
+$o .= unserialize('s:5:"a;b:c";') . '|';
+$o .= serialize('a;b:c') . '|';
+echo $o;
+SRC, '891568578|3964322768|0|i:42;|s:2:"ab";|a:2:{i:0;i:1;i:1;i:2;}|O:3:"Foo":2:{s:1:"a";i:1;s:1:"b";s:1:"x";}|1,y,T,N,-7|-42|T|a;b:c|s:5:"a;b:c";|', 0],
+    'bigint_tostring' => [<<<'SRC'
+<?php
+$s = '' . 9;
+$s .= '|' . 12345;
+$s .= '|' . 9999999;
+$s .= '|' . 99999999;
+$s .= '|' . 891568578;
+$s .= '|' . 3964322768;
+$s .= '|' . -42;
+$s .= '|' . -99999999;
+echo $s;
+SRC, '9|12345|9999999|99999999|891568578|3964322768|-42|-99999999', 0],
+    'ctype' => [<<<'SRC'
+<?php
+function b($v){ return $v ? '1' : '0'; }
+$s1='123'; $s2='abc'; $s3='a1B2'; $s4='  '; $s5=''; $s6="\t\n"; $s7='!@#'; $s8='ff09';
+$o = '';
+$o .= b(ctype_digit($s1)).b(ctype_digit($s2)).b(ctype_digit($s5)).b(ctype_digit(49)).b(ctype_digit(48)).'|';
+$o .= b(ctype_alpha($s2)).b(ctype_alpha($s1)).b(ctype_alpha($s3)).b(ctype_alpha($s5)).'|';
+$o .= b(ctype_alnum($s3)).b(ctype_alnum($s7)).b(ctype_alnum($s5)).'|';
+$o .= b(ctype_space($s4)).b(ctype_space($s6)).b(ctype_space($s2)).b(ctype_space($s5)).'|';
+$o .= b(ctype_xdigit($s8)).b(ctype_xdigit($s3)).b(ctype_xdigit($s5)).'|';
+$o .= b(ctype_lower('abc')).b(ctype_lower('aBc')).b(ctype_lower($s5)).'|';
+$o .= b(ctype_upper('ABC')).b(ctype_upper('AbC')).b(ctype_upper($s5)).'|';
+$o .= b(ctype_punct($s7)).b(ctype_punct($s2)).b(ctype_punct($s5)).'';
+echo $o;
+SRC, '10011|1000|100|1100|110|100|100|100', 0],
+    'looseeq' => [<<<'SRC'
+<?php
+function b($v){ return $v ? '1' : '0'; }
+$o = '';
+$o .= b(4==4).b(4!=5).b('abc'=='abd').b(0=='abc').b(1=='1').b(0=='');
+$o .= b(null=='').b(null=='0').b('0'==false).b(false=='0').b(true=='abc').b(true=='0');
+$o .= b(false==0).b(null==0).b(null==false).b(null==true).b([]==false).b([1]==true);
+$o .= b([]==null).b('abc'=='0').b(1=='1abc').b('1abc'==1).b(12=='12x').b(0==null);
+$o .= b(-1=='-1').b('0.0'==0).b(''==false).b(''==null).b('abc'==true).b('1'==true);
+$o .= b('2'==true).b('0'==null);
+echo $o;
+SRC, '11011110111011101110111111111110', 0],
+    'bytes_codec' => [<<<'SRC'
+<?php
+function h($v){ return bin2hex($v); }
+function bb($v){ return is_bool($v) ? ($v?'T':'F') : h($v); }
+$o = '';
+$o .= h(bin2hex('')) . '|' . h(bin2hex('abc')) . '|' . h(bin2hex("\x00\x1f\xff")) . '|';
+$o .= bb(hex2bin('616263')) . '|' . bb(hex2bin('ABCDEF')) . '|' . bb(hex2bin('abc')) . '|' . bb(hex2bin('zz')) . '|' . bb(hex2bin('6g')) . '|' . bb(hex2bin('')) . '|';
+$o .= h(addcslashes("a\nb", "\n")) . '|' . h(addcslashes("a\tb", "\t")) . '|' . h(addcslashes("a\x1bb", "\x1b")) . '|' . h(addcslashes("a\xffb", "\xff")) . '|';
+$o .= h(addcslashes('a"b', '"')) . '|' . h(addcslashes('a\\b', '\\')) . '|' . h(addcslashes('a b', ' ')) . '|' . h(addcslashes('xABCz', 'A..C')) . '|';
+$o .= h(addcslashes('a09b', '0..9')) . '|' . h(addcslashes('a.bcd', '.b..c')) . '|' . h(addcslashes('abc', '')) . '|';
+$o .= h(stripcslashes('\n\r\t\v\f\a\b\e')) . '|' . h(stripcslashes('\\\\\$"\\\'')) . '|';
+$o .= h(stripcslashes('\7')) . '|' . h(stripcslashes('\12')) . '|' . h(stripcslashes('\101')) . '|' . h(stripcslashes('\1011')) . '|';
+$o .= h(stripcslashes('\x4')) . '|' . h(stripcslashes('\x41')) . '|' . h(stripcslashes('\x411')) . '|' . h(stripcslashes('\xZZ')) . '|' . h(stripcslashes('abc\\')) . '|';
+echo $o;
+SRC, '|363136323633|303031666666|616263|abcdef|F|F|F||615c6e62|615c7462|615c30333362|615c33373762|615c2262|615c5c62|615c2062|785c415c425c437a|615c305c3962|615c2e5c625c6364|616263|0a0d090b0c070865|5c242227|07|0a|41|4131|04|41|4131|785a5a|6162635c|', 0],
+    'soundex' => [<<<'SRC'
+<?php
+function enc($v){ if($v===false) return "F;"; return "s".$v.";"; }
+$o = '';
+$o .= enc(soundex('Euler'));
+$o .= enc(soundex('Ellery'));
+$o .= enc(soundex('Gauss'));
+$o .= enc(soundex('Hilbert'));
+$o .= enc(soundex('Knuth'));
+$o .= enc(soundex('Lloyd'));
+$o .= enc(soundex('Lukasiewicz'));
+$o .= enc(soundex(''));
+$o .= enc(soundex('ashcraft'));
+$o .= enc(soundex('Tymczak'));
+$o .= enc(soundex('Pfister'));
+$o .= enc(soundex('Honeyman'));
+$o .= enc(soundex('a'));
+$o .= enc(soundex('123'));
+$o .= enc(soundex('-abc'));
+$o .= enc(soundex('a1'));
+$o .= enc(soundex('1a'));
+$o .= enc(soundex('van der Berg'));
+$o .= enc(soundex(' Pfister'));
+$o .= enc(soundex('Pfister '));
+$o .= enc(soundex('ASHCRAFT'));
+$o .= enc(soundex('bb'));
+$o .= enc(soundex('bfp'));
+$o .= enc(soundex('bpf'));
+echo $o;
+SRC, 'sE460;sE460;sG200;sH416;sK530;sL300;sL222;F;sA226;sT522;sP236;sH555;sA000;s0000;sA120;sA000;sA000;sV536;sP236;sP236;sA226;sB000;sB000;sB000;', 0],
+    'checkdate' => [<<<'SRC'
+<?php
+function b($v){ return $v ? '1' : '0'; }
+$o = '';
+$o .= b(checkdate(2,29,2000)).b(checkdate(2,29,1900)).b(checkdate(2,29,2004)).b(checkdate(2,29,2100)).b(checkdate(2,28,2001));
+$o .= b(checkdate(1,1,1)).b(checkdate(12,31,32767)).b(checkdate(12,31,32768)).b(checkdate(0,1,2000)).b(checkdate(13,1,2000));
+$o .= b(checkdate(1,0,2000)).b(checkdate(1,32,2000)).b(checkdate(4,31,2000)).b(checkdate(6,30,2000)).b(checkdate(6,31,2000));
+$o .= b(checkdate(-1,1,2000)).b(checkdate(1,-1,2000)).b(checkdate(1,1,-1));
+echo $o;
+SRC, '101011100000010000', 0],
+    'fileio' => [<<<'SRC'
+<?php
+function b($v){ return $v ? 'T' : 'F'; }
+$p = 'tests/_selftest_fio.bin';
+$data = 'AotNativeFileIO-12345';
+$n = file_put_contents($p, $data);
+$back = file_get_contents($p);
+$len = strlen($back);
+$e = file_exists($p);
+$f = is_file($p);
+$z = filesize($p);
+$missing = file_exists('tests/__never_exists_aot__.bin');
+$be = b($e); $bf = b($f); $bm = b($missing);
+$o = '';
+$o .= 'W:' . $n . ';';
+$o .= 'L:' . $len . ';';
+$o .= 'S:' . $back . ';';
+$o .= 'E:' . $be . ';';
+$o .= 'F:' . $bf . ';';
+$o .= 'Z:' . $z . ';';
+$o .= 'M:' . $bm . ';';
+echo $o;
+SRC, 'W:21;L:21;S:AotNativeFileIO-12345;E:T;F:T;Z:21;M:F;', 0],
+    'argv' => [<<<'SRC'
+<?php
+function b($v){ return $v ? 'T' : 'F'; }
+$a = argv();
+$o = '';
+$o .= 'N0:' . b(count($a) >= 1) . ';';
+$o .= 'S0:' . b(strlen($a[0]) > 0) . ';';
+echo $o;
+SRC, 'N0:T;S0:T;', 0],
+    'array_pointer' => [<<<'SRC'
+<?php
+$a = [10, 20, 30];
+$o = '';
+$o .= 'C:' . current($a) . ';';
+$o .= 'K:' . key($a) . ';';
+$o .= 'N:' . next($a) . ';';
+$o .= 'N:' . next($a) . ';';
+$o .= 'P:' . prev($a) . ';';
+$o .= 'R:' . reset($a) . ';';
+echo $o;
+SRC, 'C:10;K:0;N:20;N:30;P:20;R:10;', 0],
+    'nested_array_autovivify' => [<<<'SRC'
+<?php
+$d = [];
+$k = 'kernel32.dll';
+$d[$k][] = 'a';
+$d[$k][] = 'b';
+echo 'N:' . count($d) . ';';
+echo 'S:' . count($d[$k]) . ';';
+echo 'V:' . $d[$k][0] . $d[$k][1] . ';';
+SRC, 'N:1;S:2;V:ab;', 0],
+    'comment_tokens' => [<<<'SRC'
+<?php
+$t = token_get_all("<?php\n// a\n// b\necho 1;");
+$n = 0;
+foreach ($t as $x) { if (!is_string($x)) $n = $n + 1; }
+echo 'T:' . $n . ';';
+SRC, 'T:8;', 0],
+    'cast_tokens' => [<<<'SRC'
+<?php
+$t = token_get_all("<?php \$x=(int)\$y; \$z=(bool)\$w; \$a=(string)\$b; \$c=(array)\$d;");
+$o = '';
+foreach ($t as $x) { if (!is_string($x) && ($x[0] === 296 || $x[0] === 301 || $x[0] === 298 || $x[0] === 299)) $o = $o . $x[0] . ','; }
+echo $o;
+SRC, '296,301,298,299,', 0],
+    'complex_interp_tokens' => [<<<'SRC'
+<?php
+$t = token_get_all('<?php echo "{$o->getType()}";');
+$o = '';
+foreach ($t as $x) { if (!is_string($x) && ($x[0] === 369 || $x[0] === 311)) $o = $o . $x[0] . ','; }
+echo $o;
+SRC, '369,311,', 0],
+    'bare_dollar_interp_tokens' => [<<<'SRC'
+<?php
+$t = token_get_all('<?php $a = "cost: $5 and \'$\' ok"; echo 1;');
+$ces = 0;
+foreach ($t as $x) {
+    if (!is_string($x) && $x[0] === 315) $ces = $ces + 1;
+}
+echo 'C:' . $ces . ';';
+SRC, 'C:1;', 0],
+    'nowdoc_end_label_tokens' => [<<<'SRC'
+<?php
+$t = token_get_all("<?php \$x = <<<'PHP'\nhello\nPHP;\necho 1;");
+$out = '';
+foreach ($t as $x) {
+    if (!is_string($x) && $x[0] === 387) $out = $out . 'END:' . $x[1] . ';';
+}
+echo $out;
+SRC, 'END:PHP;', 0],
+    'stack_align' => [<<<'SRC'
+<?php
+$p = 'tests/_selftest_align.bin';
+$n = file_put_contents($p, 'XY');
+$o = '';
+$o .= 'A:' . (file_exists($p) ? 'T' : 'F') . ';';
+$v = 1 + (file_exists($p) ? 10 : 20);
+$o .= 'B:' . $v . ';';
+echo $o;
+SRC, 'A:T;B:11;', 0],
+    'dyn_prop' => [<<<'SRC'
+<?php
+class Base { public $x = 10; public $y = 20; }
+class Child extends Base { public $z = 30; public $x = 99; }
+function pick($o, $n) { return $o->$n; }
+function zn($o) { return $o->z; }
+$c = new Child();
+$b = new Base();
+echo 'A:' . pick($c, 'x') . ';';
+echo 'B:' . pick($c, 'y') . ';';
+echo 'C:' . pick($c, 'z') . ';';
+echo 'D:' . zn($c) . ';';
+echo 'E:' . pick($b, 'x') . ';';
+echo 'F:' . pick($b, 'y') . ';';
+$v = pick($c, 'nope');
+echo 'G:' . ($v === null ? 'T' : 'F') . ';';
+SRC, 'A:99;B:20;C:30;D:30;E:10;F:20;G:T;', 0],
+    'dyn_prop_set' => [<<<'SRC'
+<?php
+class Base2 { public $x = 10; public $y = 20; }
+class Child2 extends Base2 { public $x = 99; public $z = 30; }
+function setx($o, $v) { $o->x = $v; return $o->x; }
+function setdyn($o, $n, $v) { $o->$n = $v; return $o->$n; }
+function addx($o, $v) { $o->x += $v; return $o->x; }
+$c = new Child2();
+$b = new Base2();
+echo 'A:' . setx($c, 7) . ';';
+echo 'B:' . setx($b, 8) . ';';
+echo 'C:' . setdyn($c, 'y', 55) . ';';
+echo 'D:' . setdyn($c, 'z', 66) . ';';
+echo 'E:' . $c->x . ';';
+echo 'F:' . $b->x . ';';
+echo 'G:' . addx($c, 5) . ';';
+echo 'H:' . setdyn($b, 'y', 77) . ';';
+SRC, 'A:7;B:8;C:55;D:66;E:7;F:8;G:12;H:77;', 0],
+    'pack_assert' => [<<<'SRC'
+<?php
+$o = '';
+$o .= 'A:' . bin2hex(pack('q', 1)) . ';';
+$o .= 'B:' . bin2hex(pack('v', 0x1234)) . ';';
+$o .= 'C:' . bin2hex(pack('V', 0x12345678)) . ';';
+$o .= 'D:' . bin2hex(pack('C', 65)) . ';';
+$o .= 'E:' . bin2hex(pack('q2', 1, 2)) . ';';
+$o .= 'F:' . (assert(true) ? 'T' : 'F') . ';';
+$o .= 'G:' . (is_finite(5) ? 'T' : 'F') . ';';
+$o .= 'H:' . json_last_error() . ';';
+$o .= 'I:' . ini_get('x') . ';';
+echo $o;
+SRC, 'A:0100000000000000;B:3412;C:78563412;D:41;E:01000000000000000200000000000000;F:T;G:T;H:0;I:;', 0],
+    'path_regex' => [<<<'SRC'
+<?php
+$o = '';
+$cwd = getcwd();
+$o .= 'C:' . ($cwd !== false && strlen($cwd) > 0 ? 'T' : 'F') . ';';
+$o .= 'R:' . (realpath('tests/_probe2.php') !== false ? 'T' : 'F') . ';';
+$o .= 'P:' . (preg_replace('/[^A-Za-z0-9_]/', '_', 'a-b c') === 'a_b_c' ? 'T' : 'F') . ';';
+$o .= 'A:' . (preg_match('/^(?:[A-Za-z]:[\\\\\/]|[\\\\\/])/', 'C:/x') === 1 ? 'T' : 'F') . ';';
+echo $o;
+SRC, 'C:T;R:T;P:T;A:T;', 0],
+    'array_ptr' => [<<<'SRC'
+<?php
+$a = ['x', 'y', 'z'];
+$o = '';
+$o .= 'E:' . end($a) . ';';
+$o .= 'C:' . current($a) . ';';
+$o .= 'N:' . next($a) . ';';
+$o .= 'K:' . key($a) . ';';
+echo $o;
+SRC, 'E:z;C:z;N:;K:;', 0],
+    'tokenizer' => [<<<'SRC'
+<?php
+function toks($code) {
+    $t = token_get_all($code);
+    $o = '';
+    for ($i = 0; $i < count($t); $i++) {
+        $tok = $t[$i];
+        if (is_array($tok)) { $o .= $tok[0] . ','; }
+        else { $o .= 'c,'; }
+    }
+    return $o;
+}
+echo toks('<?php echo 1;'), '|';
+echo toks('<?php $x = "hi";'), '|';
+echo toks('<?php Foo\Bar::class;'), '|';
+echo toks('<?php $this->new;'), '|';
+echo toks('<?php $s = "a $b";'), '|';
+echo toks('<?php // c
+$x=1;');
+SRC, '382,324,385,309,c,|382,312,385,c,385,315,c,|382,-1,390,364,c,|382,312,369,311,c,|382,312,385,c,385,c,314,312,c,c,|382,380,385,312,c,309,c,', 0],
+    'concat_growth' => [<<<'SRC'
+<?php
+// Long `.=` accumulation must stay O(n): the old allocator made a fresh
+// HeapAlloc copy on every append and exhausted the heap (~70k iterations).
+$o = '';
+for ($i = 0; $i < 72000; $i++) {
+    $o .= '12345';
+}
+echo 'L:' . strlen($o) . ';';
+// integer tokens + string coercion mixed, as in the tokenizer loop
+$t = token_get_all('<?php echo 1; $x = 2;');
+$s = '';
+foreach ($t as $tok) {
+    $s .= is_array($tok) ? $tok[0] : 'c';
+}
+echo 'S:' . $s . ';';
+// self-append falls back to the copying path
+$a = 'xy';
+$a .= $a;
+echo 'A:' . $a . ';';
+SRC, 'L:360000;S:382324385309c385312385c385309c;A:xyxy;', 0],
+    'lsb_new_static' => [<<<'SRC'
+<?php
+// Late static binding: `new static` inside a STATIC method must allocate the
+// called (runtime) class, not the class that defined the method. This is what
+// php-parser's Token::tokenize() relies on (it uses `new static` in a static
+// method inherited from TokenPolyfill).
+class LSBase {
+    public $v;
+    public static function make($v) { return new static($v); }
+    public function __construct($v) { $this->v = $v; }
+    public function kind() { return 'base'; }
+}
+class LSKid extends LSBase {
+    public function kind() { return 'kid:' . $this->v; }
+    public static function makeKid($v) { return new static($v); }
+}
+$a = LSKid::make(7);
+echo 'C:' . get_class($a) . ';';
+echo 'K:' . $a->kind() . ';';
+$b = LSKid::makeKid(9);
+echo 'C2:' . get_class($b) . ';K2:' . $b->kind() . ';';
+SRC, 'C:LSKid;K:kid:7;C2:LSKid;K2:kid:9;', 0],
+
+    'lsb_static_class' => [<<<'SRC'
+<?php
+// static::class in an inherited instance method must yield the runtime class,
+// not the declaring class. php-parser's createTokenMap() relies on this to
+// build "static::class . '::' . $name" strings for class constants.
+class LSBase2 {
+    public function who() { return static::class; }
+    public function qual($n) { return static::class . '::' . $n; }
+}
+class LSKid2 extends LSBase2 {}
+$o = new LSKid2();
+echo 'W:' . $o->who() . ';';
+echo 'Q:' . $o->qual('K') . ';';
+$b = new LSBase2();
+echo 'W2:' . $b->who() . ';';
+SRC, 'W:LSKid2;Q:LSKid2::K;W2:LSBase2;', 0],
+
+    'instanceof_scalars' => [<<<'SRC'
+<?php
+// instanceof against a non-object value must be false, not segfault.
+// php-parser's checkParam() does `$node->type instanceof Identifier` on
+// null/int/string/null type nodes; the old guard only excluded tagged ints,
+// so NULL_/FALSE_/string/array were dereferenced at [value+8].
+class Marker {}
+$v = null;      echo 'a:' . ($v instanceof Marker ? 'Y' : 'N') . ';';
+$v = 42;        echo 'b:' . ($v instanceof Marker ? 'Y' : 'N') . ';';
+$v = 'int';     echo 'c:' . ($v instanceof Marker ? 'Y' : 'N') . ';';
+$v = [1, 2];    echo 'd:' . ($v instanceof Marker ? 'Y' : 'N') . ';';
+$v = true;      echo 'e:' . ($v instanceof Marker ? 'Y' : 'N') . ';';
+$v = new Marker(); echo 'f:' . ($v instanceof Marker ? 'Y' : 'N') . ';';
+SRC, 'a:N;b:N;c:N;d:N;e:N;f:Y;', 0],
+
+    'array_union' => [<<<'SRC'
+<?php
+// PHP `+` on arrays is a union: left keys win, right-only keys are added.
+$a = [1, 'k' => 'A'];
+$b = [9, 'k' => 'B', 'r' => 'R', 5 => 'F'];
+$c = $a + $b;
+$a += $b;
+echo $c[0].$c['k'].$c['r'].$c[5].'|'.$a[0].$a['k'].$a['r'].$a[5];
+SRC, '1ARF|1ARF', 0],
+
+    'iface_instanceof' => [<<<'SRC'
+<?php
+// Interface instanceof must include implementing classes in descendantIds.
+interface Shape { public function area(): int; }
+class Sq implements Shape { public function area(): int { return 4; } }
+class Other {}
+$a = new Sq(); $b = new Other();
+echo ($a instanceof Shape ? 'Y' : 'N'), ($b instanceof Shape ? 'Y' : 'N'), ';';
+SRC, 'YN;', 0],
+
+    'foreach_ref_property_writeback' => [<<<'SRC'
+<?php
+// foreach over an object property / array element by reference must persist.
+class Box { public $items = ['a' => 0, 'b' => 0]; }
+$o = new Box();
+foreach ($o->items as $k => &$v) { $v = $k . '!'; }
+unset($v);
+echo $o->items['a'], ',', $o->items['b'], ';';
+$arr = ['x' => ['n' => 1]];
+foreach ($arr['x'] as $k => &$w) { $w = $w + 10; }
+unset($w);
+echo $arr['x']['n'], ';';
+SRC, 'a!,b!;11;', 0],
+
+    'nextkey_edge_cases' => [<<<'SRC'
+<?php
+// Negative integer keys must not move nextKey; array_pop/unset semantics.
+$g = []; $g[-5] = 'm'; $g[] = 'n';
+echo implode(',', array_keys($g)), '|', implode(',', $g), ';';
+$a = [1, 2, 3]; array_pop($a); $a[] = 9;
+echo implode(',', array_keys($a)), '|', implode(',', $a), ';';
+$b = []; $b[2] = 'x'; unset($b[2]); $b[] = 'y';
+echo implode(',', array_keys($b)), ';';
+SRC, '-5,0|m,n;0,1,2|1,2,9;3;', 0],
+
+    'symbol_exists_leading_backslash' => [<<<'SRC'
+<?php
+// Fully-qualified names with a leading backslash must resolve for symbol introspection.
+namespace Foo\Bar { class A {} interface I {} trait T {} enum E { case X; } function myfn() {} }
+namespace {
+echo class_exists('\Foo\Bar\A') ? '1' : '0';
+echo class_exists('Foo\Bar\A') ? '1' : '0';
+echo class_exists('\Foo\Bar\Z') ? '1' : '0';
+echo interface_exists('\Foo\Bar\I') ? '1' : '0';
+echo trait_exists('\Foo\Bar\T') ? '1' : '0';
+echo enum_exists('\Foo\Bar\E') ? '1' : '0';
+echo function_exists('\Foo\Bar\myfn') ? '1' : '0';
+echo function_exists('\strlen') ? '1' : '0';
+}
+SRC, '11011111', 0],
+];
+
+$dir = __DIR__ . '/fixtures';
+if (!is_dir($dir)) mkdir($dir, 0777, true);
+
+$pass = 0;
+$fail = 0;
+foreach ($tests as $name => [$src, $expectOut, $expectCode]) {
+    $php = $dir . '/st_' . $name . '.php';
+    $exe = $dir . '/st_' . $name . '.exe';
+    file_put_contents($php, $src);
+    try {
+        file_put_contents($exe, compileSource($src, $dir));
+        $r = runExe($exe);
+        if ($r['out'] === $expectOut && $r['code'] === $expectCode) {
+            echo "PASS  {$name}\n";
+            $pass++;
+        } else {
+            echo "FAIL  {$name}\n";
+            echo "      expected out=" . json_encode($expectOut) . " code={$expectCode}\n";
+            echo "      actual   out=" . json_encode($r['out']) . " code={$r['code']}\n";
+            $fail++;
+        }
+    } catch (\Throwable $e) {
+        echo "ERROR {$name}: " . $e->getMessage() . "\n";
+        $fail++;
+    }
+    @unlink($php);
+    @unlink($exe);
+}
+
+// Compile-time rejection checks (abstract/interface/enum constraints).
+$errorTests = [
+    'err_abstract_new' => ['<?php abstract class A { abstract function f(); } new A();', 'Cannot instantiate abstract class A'],
+    'err_interface_new' => ['<?php interface I { function f(); } new I();', 'Cannot instantiate interface I'],
+    'err_abstract_method' => ['<?php interface I { function f(); } class C implements I { function g(){} }', 'must implement method f'],
+    'err_enum_new' => ['<?php enum E { case A; } new E();', 'Cannot instantiate enum E'],
+];
+foreach ($errorTests as $name => [$src, $needle]) {
+    try {
+        compileSource($src, $dir);
+        echo "FAIL  {$name}\n      expected compile error containing: {$needle}\n";
+        $fail++;
+    } catch (\Throwable $e) {
+        if (strpos($e->getMessage(), $needle) !== false) {
+            echo "PASS  {$name}\n";
+            $pass++;
+        } else {
+            echo "FAIL  {$name}\n      unexpected error: " . $e->getMessage() . "\n";
+            $fail++;
+        }
+    }
+}
+
+echo "\n{$pass} passed, {$fail} failed\n";
+exit($fail === 0 ? 0 : 1);
