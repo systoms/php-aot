@@ -7308,6 +7308,9 @@ final class Compiler
             $ctor = $info['methods']['__construct'];
             $ctorVariadic = !empty($ctor['variadic']);
             if ($this->hasSpreadArgs($node->args)) {
+                if (!empty($this->paramByRefFlags($ctor['params']))) {
+                    throw new \\RuntimeException('Argument unpacking for by-reference parameters is not supported');
+                }
                 $arrSlot = $this->buildArgsArray($node->args);
                 $metaVal = count($ctor['params']) | ($ctorVariadic ? (1 << 20) : 0);
                 $asm->leaRip(X64::RCX, $ctor['label']);
@@ -7397,6 +7400,9 @@ final class Compiler
         if ($ctor !== null && isset($this->methodSlots['__construct'])) {
             $variadic = !empty($ctor['variadic']);
             if ($this->hasSpreadArgs($node->args)) {
+                if (!empty($this->paramByRefFlags($ctor['params']))) {
+                    throw new \\RuntimeException('Argument unpacking for by-reference parameters is not supported');
+                }
                 $arrSlot = $this->buildArgsArray($node->args);
                 $targetSlot = $this->allocTemps(1)[0];
                 $asm->movRFromBp(X64::R10, $objSlot);
@@ -7497,6 +7503,9 @@ final class Compiler
         if ($ctor !== null && isset($this->methodSlots['__construct'])) {
             $variadic = !empty($ctor['variadic']);
             if ($this->hasSpreadArgs($node->args)) {
+                if (!empty($this->paramByRefFlags($ctor['params']))) {
+                    throw new \\RuntimeException('Argument unpacking for by-reference parameters is not supported');
+                }
                 $arrSlot = $this->buildArgsArray($node->args);
                 $targetSlot = $this->allocTemps(1)[0];
                 $asm->movRFromBp(X64::RAX, $clsSlot);
