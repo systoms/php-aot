@@ -336,6 +336,8 @@ final class Compiler
         // their transitive library dependencies. This reduces generated code
         // size and avoids compiling unrelated library bodies.
         $stdlibReachable = $this->reachableStdlibFunctions($ast, $sf);
+        $tc = $this->traceCb;
+        if ($tc !== null) $tc('STD:' . count($sf) . ':' . count($stdlibReachable) . ':' . implode(',', array_keys($stdlibReachable)));
         foreach ($sf as $lower => $fn) {
             if (isset($this->functions[$lower])) continue;
             $this->functions[$lower] = 'uf_' . $fn->name->toString();
