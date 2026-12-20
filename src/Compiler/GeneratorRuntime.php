@@ -27,30 +27,32 @@ use Aot\Backend\X64;
  */
 final class GeneratorRuntime
 {
-    // Generator object properties (index -> byte offset 16 + 8*index).
-    const OFF_STATE    = 16;   // 0 raw: created / 1 suspended / 2 finished
-    const OFF_RSP      = 24;   // raw saved generator RSP
-    const OFF_CRSP     = 32;   // raw saved caller RSP
-    const OFF_STACK    = 40;   // raw heap stack base
-    const OFF_BODY     = 48;   // raw code address of generator body
-    const OFF_ARG0     = 56;   // raw incoming RCX
-    const OFF_ARG1     = 64;   // raw incoming RDX
-    const OFF_ARG2     = 72;   // raw incoming R8
-    const OFF_ARG3     = 80;   // raw incoming R9
-    const OFF_SARGS    = 88;   // raw pointer to copied stack args
-    const OFF_SARGN    = 96;   // raw count of copied stack args
-    const OFF_CUR      = 104;  // tagged current value
-    const OFF_KEY      = 112;  // tagged current key
-    const OFF_AUTOKEY  = 120;  // raw next auto integer key
-    const OFF_RET      = 128;  // tagged generator return value
-    const OFF_SENT     = 136;  // tagged sent value / exception for throw()
-    const OFF_ACTION   = 144;  // raw 0 normal resolve / 1 throw at yield
-    const OFF_HEAD     = 152;  // raw saved handler head while suspended
-    const OFF_CHEAD    = 160;  // raw caller handler head while running
-    const OFF_PRIMED   = 168;  // raw 0 none / 1 send / 2 throw on first start
-    const OFF_ADV      = 176;  // raw 1 once advanced past first yield
-    const OFF_BARRIER  = 184;  // raw resume barrier handler node
-    const OFF_BUSY     = 192;  // raw 1 while the generator body is executing
+    // Generator fields are ordinary object properties. Derive every slot from
+    // the shared object-property base so object-header changes cannot desync
+    // the generator runtime's private field offsets from Compiler.php.
+    const OFF_STATE  = Value::OBJECT_PROPERTIES_OFFSET + 0 * 8;  // raw: created / 1 suspended / 2 finished
+    const OFF_RSP    = Value::OBJECT_PROPERTIES_OFFSET + 1 * 8;  // raw saved generator RSP
+    const OFF_CRSP   = Value::OBJECT_PROPERTIES_OFFSET + 2 * 8;  // raw saved caller RSP
+    const OFF_STACK  = Value::OBJECT_PROPERTIES_OFFSET + 3 * 8;  // raw heap stack base
+    const OFF_BODY   = Value::OBJECT_PROPERTIES_OFFSET + 4 * 8;  // raw code address of generator body
+    const OFF_ARG0   = Value::OBJECT_PROPERTIES_OFFSET + 5 * 8;  // raw incoming RCX
+    const OFF_ARG1   = Value::OBJECT_PROPERTIES_OFFSET + 6 * 8;  // raw incoming RDX
+    const OFF_ARG2   = Value::OBJECT_PROPERTIES_OFFSET + 7 * 8;  // raw incoming R8
+    const OFF_ARG3   = Value::OBJECT_PROPERTIES_OFFSET + 8 * 8;  // raw incoming R9
+    const OFF_SARGS  = Value::OBJECT_PROPERTIES_OFFSET + 9 * 8;  // raw pointer to copied stack args
+    const OFF_SARGN  = Value::OBJECT_PROPERTIES_OFFSET + 10 * 8;  // raw count of copied stack args
+    const OFF_CUR    = Value::OBJECT_PROPERTIES_OFFSET + 11 * 8;  // tagged current value
+    const OFF_KEY    = Value::OBJECT_PROPERTIES_OFFSET + 12 * 8;  // tagged current key
+    const OFF_AUTOKEY = Value::OBJECT_PROPERTIES_OFFSET + 13 * 8;  // raw next auto integer key
+    const OFF_RET    = Value::OBJECT_PROPERTIES_OFFSET + 14 * 8;  // tagged generator return value
+    const OFF_SENT   = Value::OBJECT_PROPERTIES_OFFSET + 15 * 8;  // tagged sent value / exception for throw()
+    const OFF_ACTION = Value::OBJECT_PROPERTIES_OFFSET + 16 * 8;  // raw 0 normal resolve / 1 throw at yield
+    const OFF_HEAD   = Value::OBJECT_PROPERTIES_OFFSET + 17 * 8;  // raw saved handler head while suspended
+    const OFF_CHEAD  = Value::OBJECT_PROPERTIES_OFFSET + 18 * 8;  // raw caller handler head while running
+    const OFF_PRIMED = Value::OBJECT_PROPERTIES_OFFSET + 19 * 8;  // raw 0 none / 1 send / 2 throw on first start
+    const OFF_ADV    = Value::OBJECT_PROPERTIES_OFFSET + 20 * 8;  // raw 1 once advanced past first yield
+    const OFF_BARRIER = Value::OBJECT_PROPERTIES_OFFSET + 21 * 8;  // raw resume barrier handler node
+    const OFF_BUSY   = Value::OBJECT_PROPERTIES_OFFSET + 22 * 8;  // raw 1 while the generator body is executing
 
     const GEN_PROPS = 23;
     const STACK_SIZE = 262144;
