@@ -6836,6 +6836,11 @@ final class Compiler
             // broad to prove a definite argument mismatch.
             if ($this->implementsInterface($expected, $actual)) continue;
             if ($this->implementsInterface($actual, $expected)) continue;
+            // An inferred interface can be broader than the concrete class
+            // required by the parameter. If the expected class implements
+            // that interface, the argument may still be valid.
+            if (isset($this->classes[$expected])
+                && $this->implementsInterface($expected, $actual)) continue;
             throw new \RuntimeException(
                 "Argument " . ($index + 1) . " passed to " . $name
                 . " must be an instance of " . $expected . ", " . $actual . " given"
