@@ -906,6 +906,29 @@ try { $u->next(); } catch (Throwable $t) { $s .= "got:" . $t->getMessage(); }
 $s .= "," . ($u->valid() ? "T" : "F");
 echo $s;
 SRC, '[F][start]2,,|x,caught:boom,F,done|threw:E|F|1,got:U,F', 0],
+    'generator_nested_finally_exception' => [<<<'SRC'
+<?php
+function nestedFailure() {
+    try {
+        try {
+            yield 1;
+            throw new Exception("boom");
+        } finally {
+            echo "I";
+        }
+    } finally {
+        echo "O";
+    }
+}
+$g = nestedFailure();
+$g->current();
+try {
+    $g->next();
+} catch (Exception $e) {
+    echo ":" . $e->getMessage();
+}
+echo ":" . ($g->valid() ? "T" : "F");
+SRC, 'IO:boom:F', 0],
     'generator_auto_keys' => [<<<'SRC'
 <?php
 function keys() {
