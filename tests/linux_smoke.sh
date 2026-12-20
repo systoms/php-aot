@@ -34,6 +34,10 @@ check func           '42'         'function add($a,$b){return $a+$b;} echo add(1
 check strpos         '1:4'        '$s="ab\nab\n"; echo strpos($s,"b"), ":", strrpos($s,"b");'
 check substr_count   '2'          'echo substr_count("ab\nab\n","\n");'
 
+# --- stage 1: finally must run on normal and exceptional exits ---
+check finally_normal '3' '$x=1; try { $x=$x+1; } finally { $x=$x+1; } echo $x;'
+check finally_nested '123' 'try { echo "1"; try { echo "2"; } finally { echo "3"; } } finally { echo ""; }'
+
 # --- file I/O via syscalls (openat/read/write/lseek/close) ---
 check file_roundtrip 'hello|5|1|' 'file_put_contents("/tmp/aot_fio.txt","hello"); $d=file_get_contents("/tmp/aot_fio.txt"); echo $d,"|",filesize("/tmp/aot_fio.txt"),"|",file_exists("/tmp/aot_fio.txt"),"|",file_exists("/tmp/aot_nope.txt");'
 
