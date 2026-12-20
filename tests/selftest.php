@@ -2240,6 +2240,8 @@ SRC, '11011111', 0],
     'dynamic_closure_unpack' => ['<?php $f = function ($value) { echo $value; }; $args = [1]; $f(...$args);', '1', 0],
     'call_user_func_array_byref_preserves_reference' => ['<?php function callbackByRef(&$value) { $value = "changed"; } $value = "before"; $args = [&$value]; call_user_func_array("callbackByRef", $args); echo $value . "|" . $args[0];', 'changed|changed', 0],
     'call_user_func_array_byref_cow_keeps_plain_sibling_separate' => ['<?php function callbackNestedByRef(&$value) { $value["n"] = 9; } $value = ["n" => 1]; $copy = $value; $args = [&$value]; call_user_func_array("callbackNestedByRef", $args); echo $value["n"] . "|" . $copy["n"] . "|" . $args[0]["n"];', '9|1|9', 0],
+    'call_user_func_array_closure_byref_preserves_reference' => ['<?php $callback = function (&$value) { $value = "closure"; }; $value = "before"; $args = [&$value]; call_user_func_array($callback, $args); echo $value . "|" . $args[0];', 'closure|closure', 0],
+    'call_user_func_array_object_method_byref_preserves_reference' => ['<?php class CallbackByRefObject { public function update(&$value) { $value = "method"; } } $object = new CallbackByRefObject(); $value = "before"; $args = [&$value]; call_user_func_array([$object, "update"], $args); echo $value . "|" . $args[0];', 'method|method', 0],
 
 
 
