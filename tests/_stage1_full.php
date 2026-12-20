@@ -269,7 +269,7 @@ $out = isset($pos[2]) ? $pos[2] : 'tests/_stage2.exe';
 $root = ($target === 'elf') ? '' : 'E:/study/aot/';
 $code = file_get_contents($root . $input);
 if ($code === false) { echo 'NOINPUT:' . $input . ';'; exit(1); }
-$lexer = new \PhpParser\Lexer([]);
+$lexer = new \PhpParser\Lexer();
 $parser = new \PhpParser\Parser\Php8($lexer);
 try {
     $ast = $parser->parse($code);
