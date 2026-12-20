@@ -1080,6 +1080,52 @@ try {
 $s .= $value[0] . ":" . ($g->valid() ? "T" : "F");
 echo $s;
 SRC, '2:generator-failed:9:F', 0],
+    'generator_yield_from_byref_array_preserves_alias_on_completion' => [<<<'SRC'
+<?php
+function delegatedArrayReference(&$value) {
+    yield $value[0];
+    $value[0] = 9;
+    yield $value[0];
+}
+function parentArrayReference(&$value) {
+    return yield from delegatedArrayReference($value);
+}
+$value = [1];
+$g = parentArrayReference($value);
+$value[0] = 2;
+$s = $g->current() . ",";
+$g->next();
+$s .= $value[0] . ":" . $g->current() . ",";
+$g->next();
+$s .= ($g->valid() ? "T" : "F");
+echo $s;
+SRC, '2,9:9,F', 0],
+    'generator_yield_from_byref_array_preserves_alias_after_caught_exception' => [<<<'SRC'
+<?php
+function delegatedArrayFailure(&$value) {
+    yield $value[0];
+    $value[0] = 9;
+    throw new Exception("delegated-failed");
+}
+function parentArrayFailure(&$value) {
+    try {
+        yield from delegatedArrayFailure($value);
+    } catch (Exception $e) {
+        yield $e->getMessage();
+    }
+    $value[0] = 10;
+    yield $value[0];
+}
+$value = [1];
+$g = parentArrayFailure($value);
+$value[0] = 2;
+$s = $g->current() . ",";
+$g->next();
+$s .= $g->current() . ":" . $value[0] . ",";
+$g->next();
+$s .= $g->current() . ":" . $value[0];
+echo $s;
+SRC, '2,delegated-failed:9,10:10', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
