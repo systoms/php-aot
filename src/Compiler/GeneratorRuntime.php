@@ -1157,8 +1157,18 @@ final class GeneratorRuntime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_share');
         $asm->addImm(X64::RSP, 32);
-        $asm->movRFromBp(X64::RCX, -8);
-        $asm->movMem32FromR(X64::RCX, self::OFF_SENT, X64::RAX);
+        // OFF_SENT owns the sent value. Release the previous owner before
+        // installing the newly shared value, preserving it across the call.
+        $asm->movToBp(-24, X64::RAX);
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromMem32(X64::RCX, X64::R10, self::OFF_SENT);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromBp(X64::RAX, -24);
+        $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::RAX);
+        $asm->movRR(X64::RCX, X64::R10);
         $asm->zero(X64::R11);
         $asm->movMem32FromR(X64::RCX, self::OFF_ACTION, X64::R11);
         $asm->movImm(X64::R11, 1);
@@ -1169,8 +1179,18 @@ final class GeneratorRuntime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_share');
         $asm->addImm(X64::RSP, 32);
-        $asm->movRFromBp(X64::RCX, -8);
-        $asm->movMem32FromR(X64::RCX, self::OFF_SENT, X64::RAX);
+        // OFF_SENT owns the sent value. Release the previous owner before
+        // installing the newly shared value, preserving it across the call.
+        $asm->movToBp(-24, X64::RAX);
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromMem32(X64::RCX, X64::R10, self::OFF_SENT);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromBp(X64::RAX, -24);
+        $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::RAX);
+        $asm->movRR(X64::RCX, X64::R10);
         $asm->zero(X64::R11);
         $asm->movMem32FromR(X64::RCX, self::OFF_ACTION, X64::R11);
         $asm->movImm(X64::R11, 1);
