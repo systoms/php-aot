@@ -341,11 +341,20 @@ final class GeneratorRuntime
         $asm->movRFromBp(X64::R11, -16);
         $asm->movMem32FromR(X64::RDX, self::OFF_CHEAD, X64::R11);
 
-        // Barrier node (11 qwords, same layout as rt_try_push nodes).
+        // Allocate the barrier once per generator and reuse it on later
+        // resumes. A yielded generator has detached this node from the
+        // active handler chain; an escaping exception consumes it before
+        // control returns to the caller. In both cases it is safe to rebuild
+        // the node on the next resume.
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromMem32(X64::RAX, X64::R10, self::OFF_BARRIER);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->jne('rt_gen_res_barrier_ready');
         $asm->movImm(X64::RCX, 88);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc');
         $asm->addImm(X64::RSP, 32);
+        $asm->label('rt_gen_res_barrier_ready');
         $asm->movToBp(-24, X64::RAX);         // B
         $asm->movRFromBp(X64::R10, -24);
         $asm->movRFromBp(X64::R11, -16);
