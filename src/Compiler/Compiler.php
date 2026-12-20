@@ -9642,11 +9642,12 @@ final class Compiler
         // Both names now share one reference box. Any compile-time value
         // fact attached to either name can become stale when the other alias
         // is written, so invalidate every tracked scalar/array fact on both.
-        foreach ([$target, $source] as $aliasName) {
-            $this->scope->setConstString($aliasName, null);
-            $this->scope->setConstArray($aliasName, null);
-            $this->scope->setConstInt($aliasName, null);
-        }
+        // A reference can be mutated through any alias, including array
+        // dimensions and aliases created before this binding. Scope currently
+        // tracks value facts by variable name rather than storage identity, so
+        // invalidate all facts in this function to prevent stale constants
+        // from surviving writes through a different alias.
+        $this->scope->clearConstStrings();
         if ($target === $source) {
             $this->emitBoxVar($target);
             return;
