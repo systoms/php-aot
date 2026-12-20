@@ -3362,6 +3362,23 @@ final class Compiler
         $asm->label($fallLabel);
         $asm->movImm(X64::RAX, Value::NULL_);
         $asm->label($retLabel);
+        // Closures own their parameter, capture, and local slots just like
+        // ordinary functions. Preserve the expression result while dropping
+        // those frame owners so repeated closure calls do not leak refcounts.
+        $relSlots = $scope->releaseSlots();
+        if (!empty($relSlots)) {
+            $asm->subImm(X64::RSP, 48);
+            $asm->movToRsp32(32, X64::RAX);
+            foreach ($relSlots as $relEntry) {
+                if ($relEntry[1]) continue;   // boxed: box contents owned elsewhere
+                $asm->movRFromBp(X64::RCX, $relEntry[0]);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_release');
+                $asm->addImm(X64::RSP, 32);
+            }
+            $asm->movRFromRsp32(X64::RAX, 32);
+            $asm->addImm(X64::RSP, 48);
+        }
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
