@@ -352,7 +352,7 @@ final class GeneratorRuntime
         $asm->jne('rt_gen_res_barrier_ready');
         $asm->movImm(X64::RCX, 88);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_alloc');
+        $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
         $asm->label('rt_gen_res_barrier_ready');
         $asm->movToBp(-24, X64::RAX);         // B
