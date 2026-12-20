@@ -2235,6 +2235,12 @@ for ($i = 1; $i < $argc; $i++) {
     if ($t === 'linux' || $t === 'elf') $selftestTarget = 'elf';
 }
 
+// PATH_SEPARATOR and PHP_EOL are host-platform values. The ELF selftest
+// runs on Linux, while the PE selftest runs on Windows.
+if ($selftestTarget === 'elf' && isset($tests['stdlib_extras'])) {
+    $tests['stdlib_extras'][1] = str_replace('1;|13,10,|8', '1:|10,|8', $tests['stdlib_extras'][1]);
+}
+
 $dir = __DIR__ . '/fixtures';
 if (!is_dir($dir) && !@mkdir($dir, 0777, true) && !is_dir($dir)) {
     fwrite(STDERR, "ERROR: could not create selftest fixture directory: {$dir}\n");
