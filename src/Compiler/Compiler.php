@@ -8590,6 +8590,10 @@ final class Compiler
             if ($actual === null || $actual === $expected) continue;
             if (isset($this->classes[$actual])
                 && in_array($expected, $this->classes[$actual]['ancestors'] ?? [], true)) continue;
+            // A value typed as a non-final base class may hold an instance
+            // of the expected subclass, so static metadata cannot reject it.
+            if (isset($this->classes[$expected])
+                && in_array($actual, $this->classes[$expected]['ancestors'] ?? [], true)) continue;
             if ($this->implementsInterface($actual, $expected)) continue;
             // An interface-typed value is also accepted by a concrete class
             // parameter when that class implements the inferred interface.
