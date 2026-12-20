@@ -7674,6 +7674,14 @@ final class Compiler
                     $this->unsupported($target);
                     continue;
                 }
+                // The nested array is now owned by a child destructuring
+                // frame as well as by its parent bucket. Retain that ownership
+                // so a later by-reference insertion performs COW instead of
+                // mutating sibling arrays that share the parent payload.
+                $asm->movRR(X64::RCX, X64::RAX);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_share');
+                $asm->addImm(X64::RSP, 32);
                 $asm->movToBp($childSlots[0], X64::RAX);
                 $this->compileListFromSlot($target, $depth + 1);
             } elseif ($target instanceof Expr\ArrayDimFetch) {
