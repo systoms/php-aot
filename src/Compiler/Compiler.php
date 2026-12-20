@@ -7698,15 +7698,24 @@ final class Compiler
         }
         $keySlot = $this->allocTemps(1)[0];
         $valSlot = $this->allocTemps(1)[0];
-        if ($target->var instanceof Expr\Variable && is_string($target->var->name)) {
-            $baseName = $target->var->name;
-            $aliases = $this->scope->getConstRefAliases($baseName);
-            $constantKey = $target->dim === null ? null : $this->constIntOf($target->dim);
-            if ($constantKey === null && $target->dim !== null) {
+        // Nested writes cannot be represented by the top-level constant-array
+        // snapshot. Invalidate facts on the root variable and all reference
+        // aliases so later dynamic-name resolution cannot use stale entries.
+        $factRoot = $target->var;
+        while ($factRoot instanceof Expr\ArrayDimFetch) {
+            $factRoot = $factRoot->var;
+        }
+        if ($factRoot instanceof Expr\Variable && is_string($factRoot->name)) {
+            $aliases = $this->scope->getConstRefAliases($factRoot->name);
+            $simpleDimWrite = $target->var instanceof Expr\Variable;
+            $constantKey = $simpleDimWrite && $target->dim !== null
+                ? $this->constIntOf($target->dim) : null;
+            if ($constantKey === null && $simpleDimWrite && $target->dim !== null) {
                 $constantKey = $this->constStringOf($target->dim);
             }
             if ($constantKey !== null) $constantKey = $this->normalizeArrayKey($constantKey);
-            $constantValue = $valueExpr !== null ? $this->constStringOf($valueExpr) : null;
+            $constantValue = $simpleDimWrite && $valueExpr !== null
+                ? $this->constStringOf($valueExpr) : null;
             $updatedArrays = [];
             if ($constantKey !== null && $constantValue !== null) {
                 foreach ($aliases as $aliasName) {
