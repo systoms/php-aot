@@ -4286,11 +4286,20 @@ final class Compiler
             $idx = $this->constIntOf($expr->dim);
             if ($idx === null) $idx = $this->constStringOf($expr->dim);
             if ($idx !== null) {
-                if ($expr->var instanceof Expr\Array_
-                    && is_int($idx)
-                    && isset($expr->var->items[$idx])
-                    && $expr->var->items[$idx] instanceof Node\ArrayItem) {
-                    return $this->constStringOf($expr->var->items[$idx]->value);
+                if ($expr->var instanceof Expr\Array_) {
+                    $nextIndex = 0;
+                    foreach ($expr->var->items as $item) {
+                        if (!($item instanceof Node\ArrayItem)) return null;
+                        if ($item->key === null) {
+                            $key = $nextIndex++;
+                        } else {
+                            $key = $this->constIntOf($item->key);
+                            if ($key === null) $key = $this->constStringOf($item->key);
+                            if ($key === null) return null;
+                            if (is_int($key) && $key >= $nextIndex) $nextIndex = $key + 1;
+                        }
+                        if ($key === $idx) return $this->constStringOf($item->value);
+                    }
                 }
                 if ($expr->var instanceof Expr\Variable && is_string($expr->var->name)) {
                     $arr = $this->scope->getConstArray($expr->var->name);
