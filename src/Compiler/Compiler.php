@@ -8436,7 +8436,12 @@ final class Compiler
                 $asm->movRFromMem32(X64::R11, X64::R10, $off);
                 $asm->cmpImm(X64::R11, Value::UNDEF_);
                 $asm->jne($err);
-                if ($share) $this->emitShareSlot($valSlot);
+                if ($share) {
+                    $this->emitShareSlot($valSlot);
+                    // emitShareSlot may clobber volatile registers. Reload the
+                    // receiver before writing the first initialized value.
+                    $asm->movRFromBp(X64::R10, $objSlot);
+                }
                 $asm->movRFromBp(X64::R11, $valSlot);
                 $asm->movMem32FromR(X64::R10, $off, X64::R11);
                 $asm->jmp($done);
