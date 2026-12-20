@@ -35,7 +35,6 @@ final class HostLink
         $pOffsets = $rc->getProperty('fixupOffsets');
         $pOffsets->setAccessible(true);
         $fixupOffsets = $pOffsets->getValue($asm);
-        $labels = $asm->labels();
 
         $code = $asm->code();
         $len = strlen($code);
@@ -47,10 +46,12 @@ final class HostLink
             $at = $fixupOffsets[$i];
             if (isset($rvaOverrides[$name])) {
                 $target = $rvaOverrides[$name];
-            } elseif (isset($labels[$name])) {
-                $target = $codeBaseRva + $labels[$name];
             } else {
-                throw new \RuntimeException("Unresolved label: {$name}");
+                $labelOffset = $asm->labelOffset($name);
+                if ($labelOffset < 0) {
+                    throw new \RuntimeException("Unresolved label: {$name}");
+                }
+                $target = $codeBaseRva + $labelOffset;
             }
             $disp = $target - ($codeBaseRva + $at + 4);
             if ($at > $prev) {
