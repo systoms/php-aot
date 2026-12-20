@@ -1192,7 +1192,7 @@ $s .= $g->current() . ":" . $value[0] . ":" . $copy[0] . ",";
 $g->next();
 $s .= $g->current() . ":" . $value[0] . ":" . $copy[0];
 echo $s;
-SRC, '3,cow-failed:7:1,8:1', 0],
+SRC, '3,cow-failed:7:1,8:8:1', 0],
     'generator_yield_from_byref_scalar_preserves_alias_after_send' => [<<<'SRC'
 <?php
 function delegatedScalarReference(&$value) {
