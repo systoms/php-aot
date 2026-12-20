@@ -1013,6 +1013,21 @@ $fixed[0] = 22;
 $tail = "after";
 echo $g->current();
 SRC, '11:before', 0],
+    'generator_byref_array_parameter_preserves_alias' => [<<<'SRC'
+<?php
+function delayedArrayReference(&$value) {
+    yield $value[0];
+    $value[0] = 9;
+    yield $value[0];
+}
+$value = [1];
+$g = delayedArrayReference($value);
+$value[0] = 2;
+$s = $g->current() . ",";
+$g->next();
+$s .= $value[0] . ":" . $g->current();
+echo $s;
+SRC, '2,9:9', 0],
     'generator_byref_parameter_preserves_alias' => [<<<'SRC'
 <?php
 function delayedReference(&$value) {
