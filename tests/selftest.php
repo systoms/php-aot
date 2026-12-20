@@ -1466,6 +1466,29 @@ $alias[0] = 11;
 $s .= ($g->valid() ? "T" : "F") . ":" . $value[0] . ":" . $copy[0] . ":" . $alias[0];
 echo $s;
 SRC, '1,deep-array-failed:F:11:1:11', 0],
+    'generator_nested_yield_from_array_reference_cow_after_completion' => [<<<'SRC'
+<?php
+function deepArrayComplete(&$value) {
+    yield $value[0];
+    $value[0] = 7;
+    return 17;
+}
+function middleArrayComplete(&$value) {
+    return yield from deepArrayComplete($value);
+}
+function outerArrayComplete(&$value) {
+    return yield from middleArrayComplete($value);
+}
+$value = [1];
+$copy = $value;
+$alias =& $value;
+$g = outerArrayComplete($value);
+$s = $g->current() . ",";
+$g->next();
+$alias[0] = 11;
+$s .= ($g->valid() ? "T" : "F") . ":" . $value[0] . ":" . $copy[0] . ":" . $alias[0];
+echo $s;
+SRC, '1,F:11:1:11', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
