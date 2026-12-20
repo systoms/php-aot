@@ -1001,6 +1001,18 @@ $g = delayedVariadicStackString(0, 1, 2, 3, $value);
 $value = "after";
 echo $g->current();
 SRC, 'before', 0],
+    'generator_mixed_stack_array_string_snapshot' => [<<<'SRC'
+<?php
+function delayedMixedStack($a, $b, $c, $d, $fixed, ...$rest) {
+    yield $fixed[0] . ":" . $rest[3];
+}
+$fixed = [11];
+$tail = "before";
+$g = delayedMixedStack(1, 2, 3, 4, $fixed, 5, 6, 7, $tail);
+$fixed[0] = 22;
+$tail = "after";
+echo $g->current();
+SRC, '11:before', 0],
     'generator_finished_repeat_resume' => [<<<'SRC'
 <?php
 function onceOnly() {
