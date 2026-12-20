@@ -10329,6 +10329,26 @@ final class Compiler
         if ($code === false) {
             throw new \RuntimeException("include: cannot read file '{$path}'");
         }
+        // Stdlib.php embeds the entire standard-library source in one
+        // heredoc. The native lexer currently crashes while tokenizing that
+        // unusually large literal. Parse a short placeholder, then restore
+        // the exact heredoc value in the AST before compilation.
+        $embeddedStdlib = null;
+        if (strpos($path, 'Stdlib.php') !== false) {
+            $marker = "<<<'PHP'\n";
+            $markerPos = strpos($code, $marker);
+            if ($markerPos !== false) {
+                $bodyStart = $markerPos + strlen($marker);
+                $end = strpos($code, "\nPHP;", $bodyStart);
+                if ($end !== false) {
+                    $embeddedStdlib = substr($code, $bodyStart, $end - $bodyStart + 1);
+                    $code = substr($code, 0, $markerPos)
+                        . "'__AOT_EMBEDDED_STDLIB_SOURCE__';"
+                        . substr($code, $end + strlen("\nPHP;"));
+                }
+            }
+        }
+
         // Use the same non-Emulative parser as the stage1 entry point. In the
         // native runtime, ParserFactory::createForNewestSupportedVersion()
         // builds a Lexer\Emulative(8.5), whose token-emulator chain mis-tags
@@ -10346,6 +10366,21 @@ final class Compiler
             throw new \RuntimeException("include parse error in '{$path}': " . $e->getMessage());
         }
         $tc = $this->traceCb; if ($tc !== null) $tc('PARSE:done:' . $path);
+        if ($embeddedStdlib !== null) {
+            foreach ($ast ?? [] as $top) {
+                if (!($top instanceof Stmt\Class_)) continue;
+                if (strtolower($top->name->toString()) !== 'stdlib') continue;
+                foreach ($top->stmts as $member) {
+                    if (!($member instanceof Stmt\ClassConst)) continue;
+                    foreach ($member->consts as $constant) {
+                        if ($constant->name->toString() === 'SOURCE'
+                            && $constant->value instanceof Scalar\String_) {
+                            $constant->value->value = $embeddedStdlib;
+                        }
+                    }
+                }
+            }
+        }
         $ast = $this->resolveNamespaces($ast ?? []);
         $tc = $this->traceCb; if ($tc !== null) $tc('NAMESPACE:done:' . $path);
         $real = realpath($path);
