@@ -9418,9 +9418,20 @@ final class Compiler
             $this->scope->setConstString($target, null);
             $sourceBase = $this->emitDetachContainerValue($node->expr->var);
             $sourceKey = $this->allocTemps(1)[0];
-            if ($node->expr->dim !== null) $this->compileExpr($node->expr->dim);
-            else $asm->movImm(X64::RAX, Value::encodeInt(0));
-            $asm->movToBp($sourceKey, X64::RAX);
+            if ($node->expr->dim !== null) {
+                $this->compileExpr($node->expr->dim);
+                $asm->movToBp($sourceKey, X64::RAX);
+            } else {
+                // A reference to $array[] creates a fresh append bucket; it
+                // must use nextKey rather than aliasing integer key zero.
+                $asm->movRFromMem32(X64::RAX, X64::RCX, 48);
+                $asm->movToBp($sourceKey, X64::RAX);
+                $asm->movImm(X64::RDX, Value::NULL_);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_array_append_arr');
+                $asm->addImm(X64::RSP, 32);
+                $asm->movToBp($sourceBase, X64::RAX);
+            }
             $asm->movRFromBp(X64::RCX, $sourceBase);
             $asm->movRFromBp(X64::RDX, $sourceKey);
             $asm->subImm(X64::RSP, 32);
@@ -9475,9 +9486,20 @@ final class Compiler
             $tempBase = $this->tempTop;
             $sourceBase = $this->emitDetachContainerValue($node->expr->var);
             $sourceKey = $this->allocTemps(1)[0];
-            if ($node->expr->dim !== null) $this->compileExpr($node->expr->dim);
-            else $asm->movImm(X64::RAX, Value::encodeInt(0));
-            $asm->movToBp($sourceKey, X64::RAX);
+            if ($node->expr->dim !== null) {
+                $this->compileExpr($node->expr->dim);
+                $asm->movToBp($sourceKey, X64::RAX);
+            } else {
+                // A reference to $array[] creates a fresh append bucket; it
+                // must use nextKey rather than aliasing integer key zero.
+                $asm->movRFromMem32(X64::RAX, X64::RCX, 48);
+                $asm->movToBp($sourceKey, X64::RAX);
+                $asm->movImm(X64::RDX, Value::NULL_);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_array_append_arr');
+                $asm->addImm(X64::RSP, 32);
+                $asm->movToBp($sourceBase, X64::RAX);
+            }
             $asm->movRFromBp(X64::RCX, $sourceBase);
             $asm->movRFromBp(X64::RDX, $sourceKey);
             $asm->subImm(X64::RSP, 32);
