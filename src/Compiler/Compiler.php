@@ -3370,6 +3370,9 @@ final class Compiler
                     }
                     $this->scope->setConstString($vname, null);
                 } elseif ($var instanceof Expr\ArrayDimFetch) {
+                    if ($var->var instanceof Expr\Variable && is_string($var->var->name)) {
+                        $this->scope->setConstArray($var->var->name, null);
+                    }
                     $baseCls = $this->inferClass($var->var);
                     if ($this->implementsInterface($baseCls, 'ArrayAccess')) {
                         $tmp = $this->allocTemps(2);
