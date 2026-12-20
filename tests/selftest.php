@@ -929,6 +929,22 @@ try {
 }
 echo ":" . ($g->valid() ? "T" : "F");
 SRC, 'IO:boom:F', 0],
+    'generator_lazy_creation' => [<<<'SRC'
+<?php
+$trace = "";
+function lazyProbe() {
+    global $trace;
+    $trace .= "B";
+    yield "first";
+    $trace .= "A";
+    yield "second";
+}
+$g = lazyProbe();
+echo $trace . ":";
+echo $g->current() . ":" . $trace . ":";
+echo $g->next() . ":" . $trace . ":";
+echo $g->valid() ? "T" : "F";
+SRC, ':first:B::BA:T', 0],
     'generator_finished_repeat_resume' => [<<<'SRC'
 <?php
 function onceOnly() {
