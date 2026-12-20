@@ -3794,7 +3794,7 @@ final class Compiler
         // so in-place mutations performed by the writeback remain visible there.
         // Previously only plain variables qualified, leaving `foreach ($o->prop
         // as &$v)` writing into a temporary array and losing all updates.
-        if (!empty($node->byRef)
+        if (($byRefVariable || $byRefDestructure)
             && ($node->expr instanceof Expr\Variable
                 || $node->expr instanceof Expr\ArrayDimFetch
                 || $node->expr instanceof Expr\PropertyFetch
@@ -3993,7 +3993,47 @@ final class Compiler
             } elseif ($node->valueVar instanceof Expr\List_) {
                 $slots = $this->listSlots(0);
                 if ($slots !== null) {
-                    $asm->movToBp($slots[0], X64::RAX);
+                    if ($this->listContainsByRefItem($node->valueVar)) {
+                        // Detach a shared row and write it back into the
+                        // detached outer foreach array before binding nested
+                        // references. This preserves COW with outer copies.
+                        $rowSlot = $this->allocTemps(1)[0];
+                        $asm->movToBp($slots[0], X64::RAX);
+                        $asm->movRFromBp(X64::RCX, $ptrSlot);
+                        $asm->movRFromBp(X64::RDX, $idxSlot);
+                        $asm->subImm(X64::RSP, 32);
+                        $asm->call('rt_array_key_at');
+                        $asm->addImm(X64::RSP, 32);
+                        $asm->movToBp($slots[1], X64::RAX);
+                        $asm->movRFromBp(X64::RCX, $slots[0]);
+                        $asm->subImm(X64::RSP, 32);
+                        $asm->call('rt_array_cow');
+                        $asm->addImm(X64::RSP, 32);
+                        $asm->movToBp($rowSlot, X64::RAX);
+                        $rowReady = $s->label('fe_list_row_ready');
+                        $asm->movRFromBp(X64::R10, $rowSlot);
+                        $asm->movRFromBp(X64::R11, $slots[0]);
+                        $asm->cmpRR(X64::R10, X64::R11);
+                        $asm->je($rowReady);
+                        $asm->movRFromBp(X64::RCX, $ptrSlot);
+                        $asm->movRFromBp(X64::RDX, $slots[1]);
+                        $asm->movRFromBp(X64::R8, $rowSlot);
+                        $asm->subImm(X64::RSP, 32);
+                        $asm->call('rt_array_set');
+                        $asm->addImm(X64::RSP, 32);
+                        $asm->movToBp($ptrSlot, X64::RAX);
+                        // The parent now owns the row; release the temporary
+                        // owner so list binding can mutate the parent row.
+                        $asm->movRFromBp(X64::RCX, $rowSlot);
+                        $asm->subImm(X64::RSP, 32);
+                        $asm->call('rt_release');
+                        $asm->addImm(X64::RSP, 32);
+                        $asm->label($rowReady);
+                        $asm->movRFromBp(X64::RAX, $rowSlot);
+                        $this->freeTemps(1);
+                    } else {
+                        $asm->movToBp($slots[0], X64::RAX);
+                    }
                     $this->compileListFromSlot($node->valueVar, 0);
                 } else {
                     $this->unsupported($node->valueVar);
