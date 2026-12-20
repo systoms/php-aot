@@ -2258,6 +2258,7 @@ SRC, '11011111', 0],
     'call_user_func_array_object_method_name_from_sparse_array' => ['<?php class CallbackObjectSparseName { public function update(&$value) { $value = "object-sparse"; } } $object = new CallbackObjectSparseName(); $methods = [2 => "update"]; $value = "before"; $args = [&$value]; call_user_func_array([$object, $methods[2]], $args); echo $value . "|" . $args[0];', 'object-sparse|object-sparse', 0],
     'call_user_func_array_aliases_shared_reference_arguments' => ['<?php function callbackAliasedRefs(&$left, &$right) { $left = "shared"; $right .= "-again"; } $value = "before"; $args = [&$value, &$value]; call_user_func_array("callbackAliasedRefs", $args); echo $value . "|" . $args[0] . "|" . $args[1];', 'shared-again|shared-again|shared-again', 0],
     'call_user_func_array_variadic_byref_preserves_reference' => ['<?php function callbackVariadicRefs(&...$values) { $values[0] = "first"; $values[1] = "second"; } $a = "a"; $b = "b"; $args = [&$a, &$b]; call_user_func_array("callbackVariadicRefs", $args); echo $a . "|" . $b;', 'first|second', 0],
+    'call_user_func_array_method_name_tracks_referenced_array_value' => ['<?php class ReferencedCallableName { public static function update(&$value) { $value = "updated"; } } $method = "missing"; $methods = [&$method]; $method = "update"; $value = "before"; $args = [&$value]; call_user_func_array([ReferencedCallableName::class, $methods[0]], $args); echo $value;', 'updated', 0],
 
 
 
