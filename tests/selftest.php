@@ -945,6 +945,22 @@ echo $g->current() . ":" . $trace . ":";
 echo $g->next() . ":" . $trace . ":";
 echo $g->valid() ? "T" : "F";
 SRC, ':first:B::BA:T', 0],
+    'generator_argument_snapshot_before_first_resume' => [<<<'SRC'
+<?php
+function delayedArrayArgs($items, ...$rest) {
+    yield $items[0];
+    yield $rest[0][0];
+}
+$items = [1];
+$extra = [3];
+$g = delayedArrayArgs($items, $extra);
+$items[0] = 2;
+$extra[0] = 4;
+$s = $g->current() . ",";
+$g->next();
+$s .= $g->current();
+echo $s;
+SRC, '1,3', 0],
     'generator_finished_repeat_resume' => [<<<'SRC'
 <?php
 function onceOnly() {
