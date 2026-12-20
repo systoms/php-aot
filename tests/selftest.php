@@ -950,6 +950,29 @@ $s .= ($g->key() === null ? "N" : "V") . ",";
 $s .= $g->getReturn();
 echo $s;
 SRC, '1,2,F,F,N,N,done', 0],
+    'generator_reuse_barrier_after_caught_exception' => [<<<'SRC'
+<?php
+function recoverAfterInternalException() {
+    yield "a";
+    try {
+        throw new Exception("inside");
+    } catch (Exception $e) {
+        yield $e->getMessage();
+    }
+    yield "c";
+    return "done";
+}
+$g = recoverAfterInternalException();
+$s = $g->current() . ",";
+$g->next();
+$s .= $g->current() . ",";
+$g->next();
+$s .= $g->current() . ",";
+$g->next();
+$s .= ($g->valid() ? "T" : "F") . ",";
+$s .= $g->getReturn();
+echo $s;
+SRC, 'a,inside,c,F,done', 0],
     'generator_auto_keys' => [<<<'SRC'
 <?php
 function keys() {
