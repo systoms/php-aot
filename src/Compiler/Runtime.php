@@ -214,7 +214,7 @@ final class Runtime
         $asm->movRFromMem0(X64::RAX, X64::R11); // old head
         $asm->movMem0FromR(X64::R10, X64::RAX); // node[0] = old head
         $asm->movRFromBp(X64::RAX, -8);
-        $asm->movMem32FromR(X64::R10, 8, X64::RAX);  // node[1] = target
+        $asm->movMem32FromR(X64::R10, Value::REF_VALUE_OFFSET, X64::RAX);  // node[1] = target
         $asm->movRFromBp(X64::RAX, -16);
         $asm->movMem32FromR(X64::R10, 16, X64::RAX); // node[2] = rsp
         $asm->movRFromBp(X64::RAX, -24);
@@ -630,7 +630,7 @@ final class Runtime
         $asm->pop(X64::RBP);
         $asm->ret();
         $asm->label('rt_box_arg_alloc');
-        $asm->movImm(X64::RCX, 16);
+        $asm->movImm(X64::RCX, Value::REF_VALUE_OFFSET + Value::HEAP_HEADER_SIZE);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
@@ -675,7 +675,7 @@ final class Runtime
         $asm->pop(X64::RBP);
         $asm->ret();
         $asm->label('rt_box_ensure_new');
-        $asm->movImm(X64::RCX, 16);
+        $asm->movImm(X64::RCX, Value::REF_VALUE_OFFSET + Value::HEAP_HEADER_SIZE);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
