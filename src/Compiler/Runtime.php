@@ -642,7 +642,7 @@ final class Runtime
         $asm->call('rt_share');
         $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::R10, -16);
-        $asm->movMem32FromR(X64::R10, 8, X64::RAX);
+        $asm->movMem32FromR(X64::R10, Value::REF_VALUE_OFFSET, X64::RAX);
         $asm->movRR(X64::RAX, X64::R10);
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
