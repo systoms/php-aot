@@ -1637,6 +1637,41 @@ $g->next();
 $s .= ($g->valid() ? "T" : "F") . ":" . $copy[0] . ":" . $copy[1] . ":" . $alias[0] . ":" . $alias[1];
 echo $s;
 SRC, '1,alias-suspended,16,F:1:2:9:7', 0],
+    'generator_nested_yield_from_array_unset_rebind_while_recovered_suspended' => [<<<'SRC'
+<?php
+function deepArrayRebindSuspended(&$value) {
+    yield $value[0];
+    $value[0] = 5;
+    throw new Exception("rebind-suspended");
+}
+function middleArrayRebindSuspended(&$value) {
+    try {
+        yield from deepArrayRebindSuspended($value);
+    } catch (Exception $e) {
+        yield $e->getMessage();
+        $value[1] = 7;
+    }
+    yield $value[0] + $value[1];
+}
+function outerArrayRebindSuspended(&$value) {
+    return yield from middleArrayRebindSuspended($value);
+}
+$value = [1, 2];
+$copy = $value;
+$alias =& $value;
+$g = outerArrayRebindSuspended($value);
+$s = $g->current() . ",";
+$g->next();
+$s .= $g->current() . ",";
+unset($value);
+$value = [3];
+$alias[0] = 9;
+$g->next();
+$s .= $g->current() . ",";
+$g->next();
+$s .= ($g->valid() ? "T" : "F") . ":" . $value[0] . ":" . $copy[0] . ":" . $copy[1] . ":" . $alias[0] . ":" . $alias[1];
+echo $s;
+SRC, '1,rebind-suspended,16,F:3:1:2:9:7', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
