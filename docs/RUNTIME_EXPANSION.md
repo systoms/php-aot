@@ -53,8 +53,8 @@ a bytecode VM.
 
 ### Current handler and object layouts (audited baseline)
 
-The current exception-handler node is 11 qwords (88 bytes), allocated by both
-`rt_try_push` and the generator resume barrier:
+The current exception-handler node is 12 qwords (96 bytes), allocated by
+both `rt_try_push` and the generator resume barrier:
 
 | Offset | Field |
 | ---: | --- |
@@ -64,19 +64,23 @@ The current exception-handler node is 11 qwords (88 bytes), allocated by both
 | 24 | Caller RBP |
 | 32, 40, 48, 56 | Saved R12, R13, R14, R15 |
 | 64, 72, 80 | Saved RBX, RSI, RDI |
+| 88 | Close continuation (reserved; currently zero) |
 
-There is currently only one continuation. `rt_throw` always selects offset 8,
-pops the node, restores the saved frame/register state, and jumps to that
-continuation. A generator barrier uses the same layout and is linked beneath
-the generator's active handler chain. It is not a close continuation.
+`rt_try_push` accepts the ordinary continuation in RCX and the optional close
+continuation in RDX. It preserves RDX in its frame before calling
+`rt_alloc_bump`, because the allocator may clobber volatile argument
+registers, then writes the saved value to offset 88. Existing ordinary
+try/catch call sites pass zero in RDX. The generator resume barrier allocates
+96 bytes and explicitly initializes offset 88 to zero.
 
-A future close-aware handler must preserve the ordinary exception target and
-add a separately initialized close target (proposed offset 88, making the
-record 96 bytes). The allocation size, all node producers, barrier creation,
-handler consumers, and stack/register restoration tests must change together.
-A zero/unset close target must never be interpreted as an executable address.
-Close dispatch must also be distinct from ordinary `rt_throw`; silently
-reusing the exception target would skip the required close/finally semantics.
+This is an ABI reservation only, not implemented close-unwind behavior.
+`rt_throw` still always selects offset 8, pops the node, restores the saved
+frame/register state, and jumps to the ordinary exception continuation.
+There is no close-dispatch consumer of offset 88, and no generator close path
+that walks handler records or executes pending finally blocks. A zero/unset
+close target is therefore safe and must not be treated as an executable
+address. Close dispatch must remain distinct from ordinary `rt_throw`;
+reusing the exception target would not implement close/finally semantics.
 
 The current object allocation layout is `[type tag][class id][properties...]`.
 It has no object reference-count field. `rt_share` and `rt_release` recognize
