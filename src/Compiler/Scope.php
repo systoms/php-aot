@@ -53,6 +53,9 @@ final class Scope
     /** @var array<string,array<int|string,string>> array name => key => referenced variable */
     private $constArrayRefVars = [];
 
+    /** @var array<string,array<string,bool>> reference-alias groups for array facts */
+    private $constRefAliasGroups = [];
+
     /** @var array<string,string> variable name => data label for global-backed storage */
     private $globalAliases = [];
 
@@ -224,6 +227,24 @@ final class Scope
     public function clearConstArrayRefVars(string $name): void
     {
         unset($this->constArrayRefVars[$name]);
+    }
+
+    /** Link two variable names that share storage through a PHP reference. */
+    public function linkConstRefAliases(string $left, string $right): void
+    {
+        $group = [$left => true, $right => true];
+        foreach ([$left, $right] as $name) {
+            foreach (($this->constRefAliasGroups[$name] ?? []) as $alias => $_) {
+                $group[$alias] = true;
+            }
+        }
+        foreach ($group as $name => $_) $this->constRefAliasGroups[$name] = $group;
+    }
+
+    /** Names that share the same reference-backed storage, including self. */
+    public function getConstRefAliases(string $name): array
+    {
+        return array_keys($this->constRefAliasGroups[$name] ?? [$name => true]);
     }
 
     /** Record (or clear, with null) the constant integer held by a variable. */
