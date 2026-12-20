@@ -519,7 +519,7 @@ final class Runtime
         $asm->movRFromBp(X64::RAX, -16);
         $asm->movMem0FromR(X64::RAX, X64::R10);  // [obj] = type
 
-        // init props to NULL at offsets 8 + i*8
+        // init props to NULL at offsets 16 + i*8 (offset +8 stores classId)
         $asm->zero(X64::R11);                   // i
         $asm->label('rt_obj_init_loop');
         $asm->movRFromBp(X64::R10, -8);
