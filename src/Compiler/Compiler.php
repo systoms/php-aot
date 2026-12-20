@@ -3723,6 +3723,19 @@ final class Compiler
      * Uses scratch slots for array ptr / index / length. The iteration value is
      * read via rt_array_get so it works with the tagged array representation.
      */
+    /** Whether a destructuring target contains a by-reference item. */
+    private function listContainsByRefItem(Expr\List_ $list): bool
+    {
+        foreach ($list->items as $item) {
+            if (!($item instanceof Node\ArrayItem)) continue;
+            if ($item->byRef) return true;
+            if ($item->value instanceof Expr\List_ && $this->listContainsByRefItem($item->value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private function compileForeach(Stmt\Foreach_ $node): void
     {
         $asm = $this->asm;
@@ -3737,20 +3750,25 @@ final class Compiler
         $lenSlot = $s->scratch($base + 2);
         $elemCls = $this->inferElemClass($node->expr);
 
-        if (!empty($node->byRef)
+        $byRefVariable = !empty($node->byRef)
             && $node->valueVar instanceof Expr\Variable
-            && is_string($node->valueVar->name)) {
-            // The loop variable remains bound to the final bucket after the
-            // loop. Replace its prior alias relationship before iteration.
-            $valueName = $node->valueVar->name;
-            $s->unlinkConstRefAlias($valueName);
-            $s->setConstString($valueName, null);
-            $s->setConstArray($valueName, null);
-            $s->setConstInt($valueName, null);
+            && is_string($node->valueVar->name);
+        $byRefDestructure = $node->valueVar instanceof Expr\List_
+            && $this->listContainsByRefItem($node->valueVar);
+        if ($byRefVariable || $byRefDestructure) {
+            if ($byRefVariable) {
+                // The loop variable remains bound to the final bucket after
+                // the loop. Replace its prior alias relationship before iteration.
+                $valueName = $node->valueVar->name;
+                $s->unlinkConstRefAlias($valueName);
+                $s->setConstString($valueName, null);
+                $s->setConstArray($valueName, null);
+                $s->setConstInt($valueName, null);
+            }
 
             // A referenced bucket can mutate the iterated array through any
-            // nested array-dimension expression. Invalidate facts for the
-            // root variable and all of its reference aliases.
+            // nested array-dimension expression, including list destructuring.
+            // Invalidate facts for the root variable and all reference aliases.
             $iterable = $node->expr;
             while ($iterable instanceof Expr\ArrayDimFetch) {
                 $iterable = $iterable->var;
@@ -7610,8 +7628,13 @@ final class Compiler
                 $this->emitStoreRaxRawToVar($target->name);
                 $asm->label($refKeyDone);
                 $s->markBoxed($target->name);
+                // The destructured variable now aliases an array bucket;
+                // detach its previous fact/alias state like a direct by-ref loop.
+                $s->unlinkConstRefAlias($target->name);
                 $s->setType($target->name, null);
                 $s->setConstString($target->name, null);
+                $s->setConstArray($target->name, null);
+                $s->setConstInt($target->name, null);
                 continue;
             }
             $asm->movRFromBp(X64::RCX, $arrSlot);
