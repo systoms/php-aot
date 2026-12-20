@@ -9431,11 +9431,6 @@ final class Compiler
      */
     private function compileAssignRef(Expr\AssignRef $node): void
     {
-        // Any reference binding can create an alias through which tracked
-        // variables or array buckets are later mutated. Facts are keyed by
-        // variable name, not shared storage identity, so conservatively drop
-        // them before compiling every reference-binding shape.
-        $this->scope->clearConstStrings();
         $asm = $this->asm;
         // Bind an array bucket to a variable's reference box. Detach the
         // container chain, then replace the bucket pointer through the COW
@@ -9647,7 +9642,13 @@ final class Compiler
         // Both names now share one reference box. Any compile-time value
         // fact attached to either name can become stale when the other alias
         // is written, so invalidate every tracked scalar/array fact on both.
-        // Reference facts were invalidated at the start of this operation.
+        // Preserve known facts across a direct variable alias, and track
+        // the shared storage so writes through either name update the facts
+        // for every alias rather than leaving stale array elements behind.
+        $this->scope->linkConstRefAliases($target, $source);
+        $this->scope->setConstString($target, $this->scope->getConstString($source));
+        $this->scope->setConstArray($target, $this->scope->getConstArray($source));
+        $this->scope->setConstInt($target, $this->scope->getConstInt($source));
         if ($target === $source) {
             $this->emitBoxVar($target);
             return;
