@@ -1147,6 +1147,25 @@ $g->next();
 $s .= $g->current() . ":" . $value[0];
 echo $s;
 SRC, '3,7:7', 0],
+    'generator_yield_from_byref_array_cow_preserves_sibling_copy' => [<<<'SRC'
+<?php
+function delegatedArrayCowReference(&$value) {
+    yield $value[0];
+    $value[0] = 7;
+    yield $value[0];
+}
+function parentArrayCowReference(&$value) {
+    return yield from delegatedArrayCowReference($value);
+}
+$value = [1];
+$copy = $value;
+$g = parentArrayCowReference($value);
+$value[0] = 3;
+$s = $g->current() . ",";
+$g->next();
+$s .= $value[0] . ":" . $copy[0] . ":" . $g->current();
+echo $s;
+SRC, '3,7:1:7', 0],
     'generator_yield_from_byref_scalar_preserves_alias_after_send' => [<<<'SRC'
 <?php
 function delegatedScalarReference(&$value) {
