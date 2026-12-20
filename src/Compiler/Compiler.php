@@ -3371,6 +3371,14 @@ final class Compiler
                     // unset() detaches this variable name from its reference set.
                     $this->scope->unlinkConstRefAlias($vname);
                     $this->scope->setConstString($vname, null);
+                    // A by-reference callee may replace the value with any
+                    // type. Invalidate every compile-time fact for the whole
+                    // variable-reference group, not only the argument name.
+                    foreach ($this->scope->getConstRefAliases($vname) as $aliasName) {
+                        $this->scope->setConstString($aliasName, null);
+                        $this->scope->setConstArray($aliasName, null);
+                        $this->scope->setConstInt($aliasName, null);
+                    }
                     $this->scope->setConstArray($vname, null);
                     $this->scope->setConstInt($vname, null);
                 } elseif ($var instanceof Expr\ArrayDimFetch) {
@@ -6638,6 +6646,16 @@ final class Compiler
                     $this->emitLoadVarRawIntoRax($vname);
                     $this->scope->setConstString($vname, null);
                 } elseif ($isByRefArg && $this->isByRefLvalueNode($arg->value)) {
+                    if ($arg->value instanceof Expr\ArrayDimFetch
+                        && $arg->value->var instanceof Expr\Variable
+                        && is_string($arg->value->var->name)) {
+                        $baseName = $arg->value->var->name;
+                        foreach ($this->scope->getConstRefAliases($baseName) as $aliasName) {
+                            $this->scope->setConstString($aliasName, null);
+                            $this->scope->setConstArray($aliasName, null);
+                            $this->scope->setConstInt($aliasName, null);
+                        }
+                    }
                     // Non-variable lvalue: box a snapshot and write the box's
                     // value back into the lvalue after the call returns.
                     $boxSlot = $this->emitByRefLvalueBind($arg->value, $fixups);
