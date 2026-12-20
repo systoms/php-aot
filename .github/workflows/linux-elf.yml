@@ -41,6 +41,8 @@ jobs:
       - name: Run Linux ELF smoke tests
         run: bash tests/linux_smoke.sh
       - name: Build Linux self-host compiler
+        env:
+          AOT_DEBUG_TRACE: '1'
         run: php -d memory_limit=2048M bin/aot compile tests/_stage1_full.php -o tests/_stage1_linux --target linux
       - name: Verify Linux self-host fixed point and full self-tests
         run: bash tests/linux_full.sh selftest
