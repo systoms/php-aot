@@ -10400,6 +10400,7 @@ final class Compiler
 
         // Install handler: rt_try_push(target address in RCX).
         $asm->leaRip(X64::RCX, $handlerTarget);
+        $asm->zero(X64::RDX); // ordinary try/catch has no close continuation
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_try_push');
         $asm->addImm(X64::RSP, 32);
@@ -10461,6 +10462,7 @@ final class Compiler
                 if ($hasFinally) {
                     // Exceptions inside catch still need to run finally.
                     $asm->leaRip(X64::RCX, $finallyExc);
+                    $asm->zero(X64::RDX); // ordinary exception continuation only
                     $asm->subImm(X64::RSP, 32);
                     $asm->call('rt_try_push');
                     $asm->addImm(X64::RSP, 32);

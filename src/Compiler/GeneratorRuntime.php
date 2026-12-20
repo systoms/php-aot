@@ -452,7 +452,7 @@ final class GeneratorRuntime
         $asm->movRFromMem32(X64::RAX, X64::R10, self::OFF_BARRIER);
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->jne('rt_gen_res_barrier_ready');
-        $asm->movImm(X64::RCX, 88);
+        $asm->movImm(X64::RCX, 96);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
@@ -471,6 +471,7 @@ final class GeneratorRuntime
         foreach ([32, 48, 56, 64, 72, 80] as $off) {
             $asm->movMem32FromR(X64::R10, $off, X64::R11);
         }
+        $asm->movMem32FromR(X64::R10, 88, X64::R11); // close continuation disabled on barrier
         $asm->movRFromBp(X64::R11, -8);
         $asm->movMem32FromR(X64::R10, 40, X64::R11);  // saved r13 = gen
         $asm->movRFromBp(X64::RDX, -8);
