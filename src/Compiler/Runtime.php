@@ -508,10 +508,10 @@ final class Runtime
 
         $asm->sarImm(X64::RCX, 1);              // prop count
         $asm->movToBp(-8, X64::RCX);            // n
-        // size = (n + 2) * 8  (type + classId + props)
+        // size = object header + property slots.
         $asm->movRR(X64::R10, X64::RCX);
-        $asm->addImm(X64::R10, 2);
         $asm->shlImm(X64::R10, 3);
+        $asm->addImm(X64::R10, Value::OBJECT_HEADER_SIZE);
         $asm->movRR(X64::RCX, X64::R10);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc_bump');
@@ -1077,7 +1077,7 @@ final class Runtime
     // ---------------------------------------------------------------------
     // rt_closure_new(capCount tagged in RCX) -> tagged closure
     // layout: [type=4][codeptr][cap0][cap1]...  caps initialised to NULL
-    // Caller writes codeptr at [obj+8] and cap values at [obj+16+i*8].
+    // Caller writes the code pointer and capture values into their named payload offsets.
     // ---------------------------------------------------------------------
     private static function emitClosureNew(X64 $asm): void
     {
@@ -1088,10 +1088,10 @@ final class Runtime
 
         $asm->sarImm(X64::RCX, 1);              // cap count
         $asm->movToBp(-8, X64::RCX);
-        // size = (n + 2) * 8
+        // size = closure code-pointer header + capture slots.
         $asm->movRR(X64::R10, X64::RCX);
-        $asm->addImm(X64::R10, 2);
         $asm->shlImm(X64::R10, 3);
+        $asm->addImm(X64::R10, Value::CLOSURE_CAPTURES_OFFSET);
         $asm->movRR(X64::RCX, X64::R10);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc_bump');
