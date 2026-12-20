@@ -1513,6 +1513,34 @@ $alias[0] = 11;
 $s .= ($g->valid() ? "T" : "F") . ":" . $value[0] . ":" . $alias[0];
 echo $s;
 SRC, '1,F:3:11', 0],
+    'generator_nested_yield_from_array_unset_rebind_after_exception' => [<<<'SRC'
+<?php
+function deepArrayRebindFailure(&$value) {
+    yield $value[0];
+    $value[0] = 9;
+    throw new Exception("rebind-array-failed");
+}
+function middleArrayRebindFailure(&$value) {
+    return yield from deepArrayRebindFailure($value);
+}
+function outerArrayRebindFailure(&$value) {
+    return yield from middleArrayRebindFailure($value);
+}
+$value = [1];
+$alias =& $value;
+$g = outerArrayRebindFailure($value);
+$s = $g->current() . ",";
+try {
+    $g->next();
+} catch (Exception $e) {
+    $s .= $e->getMessage() . ":";
+}
+unset($value);
+$value = [3];
+$alias[0] = 11;
+$s .= ($g->valid() ? "T" : "F") . ":" . $value[0] . ":" . $alias[0];
+echo $s;
+SRC, '1,rebind-array-failed:F:3:11', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
