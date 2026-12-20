@@ -58,14 +58,18 @@ final class X64
         if ($this->labelMask < 0) {
             $this->labelInit(1024);
         }
-        // Grow when the load factor would exceed ~0.6.
-        if (count($this->labelNames) * 10 >= ($this->labelMask + 1) * 6) {
-            $this->labelInit(($this->labelMask + 1) * 2);
-        }
         $h = self::hashKey($name) & $this->labelMask;
         while (true) {
             $si = $this->labelSlots[$h];
             if ($si === 0) {
+                // Only grow for a genuinely new label. Re-defining an
+                // existing label updates its offset without rebuilding the
+                // hash table when the load-factor threshold has been reached.
+                if (count($this->labelNames) * 10 >= ($this->labelMask + 1) * 6) {
+                    $this->labelInit(($this->labelMask + 1) * 2);
+                    $h = self::hashKey($name) & $this->labelMask;
+                    continue;
+                }
                 $this->labelNames[] = $name;
                 $this->labelOffsets[] = $off;
                 $this->labelSlots[$h] = count($this->labelNames);
@@ -77,7 +81,6 @@ final class X64
             }
             $h = ($h + 1) & $this->labelMask;
         }
-        return $this;
     }
 
     /** (Re)allocate the label hash table with the given capacity (power of two). */
