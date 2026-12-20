@@ -466,6 +466,26 @@ final class Compiler
         $this->pendingRefFixups = [];
         $this->pendingRefTempBase = 0;
         $this->classIds = [];
+
+        // Clear transient emission context too. These stacks should normally
+        // be empty at the end of compileProgram(), but explicitly resetting
+        // them prevents a failed/early-exit emission from retaining labels or
+        // stale per-routine context when a long-lived Compiler is inspected or
+        // reused by a host process.
+        $this->breakStack = [];
+        $this->continueStack = [];
+        $this->breakDepthStack = [];
+        $this->continueDepthStack = [];
+        $this->tryDepth = 0;
+        $this->foreachDepth = 0;
+        $this->currentClass = null;
+        $this->currentReturnLabel = null;
+        $this->currentFunctionName = '';
+        $this->currentMethodName = '';
+        $this->currentTraitName = null;
+        $this->hookBackingProp = null;
+        $this->constEvalClass = null;
+        $this->inGeneratorBody = false;
         $this->scope = new Scope('main');
     }
 
