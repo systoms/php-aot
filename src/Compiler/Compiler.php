@@ -9454,6 +9454,12 @@ final class Compiler
      */
     private function compileAssignRef(Expr\AssignRef $node): void
     {
+        // Non-variable reference bindings can alias arbitrary array buckets;
+        // until those storage identities are tracked, drop all constant facts.
+        if (!($node->var instanceof Expr\Variable && is_string($node->var->name)
+            && $node->expr instanceof Expr\Variable && is_string($node->expr->name))) {
+            $this->scope->clearConstStrings();
+        }
         $asm = $this->asm;
         // Bind an array bucket to a variable's reference box. Detach the
         // container chain, then replace the bucket pointer through the COW
