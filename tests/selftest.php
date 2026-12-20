@@ -1126,6 +1126,45 @@ $g->next();
 $s .= $g->current() . ":" . $value[0];
 echo $s;
 SRC, '2,delegated-failed:9,10:10', 0],
+    'generator_nested_yield_from_byref_array_preserves_alias' => [<<<'SRC'
+<?php
+function leafArrayReference(&$value) {
+    yield $value[0];
+    $value[0] = 7;
+    yield $value[0];
+}
+function middleArrayReference(&$value) {
+    return yield from leafArrayReference($value);
+}
+function outerArrayReference(&$value) {
+    return yield from middleArrayReference($value);
+}
+$value = [1];
+$g = outerArrayReference($value);
+$value[0] = 3;
+$s = $g->current() . ",";
+$g->next();
+$s .= $g->current() . ":" . $value[0];
+echo $s;
+SRC, '3,7:7', 0],
+    'generator_yield_from_byref_scalar_preserves_alias_after_send' => [<<<'SRC'
+<?php
+function delegatedScalarReference(&$value) {
+    $sent = yield $value;
+    $value = $sent;
+    yield $value;
+}
+function parentScalarReference(&$value) {
+    return yield from delegatedScalarReference($value);
+}
+$value = 1;
+$g = parentScalarReference($value);
+$value = 2;
+$s = $g->current() . ",";
+$g->send(8);
+$s .= $value . ":" . $g->current();
+echo $s;
+SRC, '2,8:8', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
