@@ -1384,6 +1384,35 @@ $alias = 11;
 $s .= ($g->valid() ? "T" : "F") . ":" . $value . ":" . $alias;
 echo $s;
 SRC, '1,scalar-failed:F:11:11', 0],
+    'generator_nested_yield_from_scalar_reference_recovers_after_exception' => [<<<'SRC'
+<?php
+function nestedScalarFailure(&$value) {
+    yield $value;
+    $value = 9;
+    throw new Exception("nested-scalar-failed");
+}
+function middleScalarRecovery(&$value) {
+    try {
+        yield from nestedScalarFailure($value);
+    } catch (Exception $e) {
+        yield $e->getMessage();
+    }
+    $value = 12;
+    yield $value;
+}
+function outerScalarRecovery(&$value) {
+    return yield from middleScalarRecovery($value);
+}
+$value = 1;
+$alias =& $value;
+$g = outerScalarRecovery($value);
+$s = $g->current() . ",";
+$g->next();
+$s .= $g->current() . ":";
+$g->next();
+$s .= $g->current() . ":" . $alias . ":" . $value;
+echo $s;
+SRC, '1,nested-scalar-failed:12:12:12', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
