@@ -9639,8 +9639,14 @@ final class Compiler
         }
         $target = $node->var->name;
         $source = $node->expr->name;
-        $this->scope->setConstString($target, null);
-        $this->scope->setConstString($source, null);
+        // Both names now share one reference box. Any compile-time value
+        // fact attached to either name can become stale when the other alias
+        // is written, so invalidate every tracked scalar/array fact on both.
+        foreach ([$target, $source] as $aliasName) {
+            $this->scope->setConstString($aliasName, null);
+            $this->scope->setConstArray($aliasName, null);
+            $this->scope->setConstInt($aliasName, null);
+        }
         if ($target === $source) {
             $this->emitBoxVar($target);
             return;
