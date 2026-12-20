@@ -4288,8 +4288,9 @@ final class Compiler
             if ($idx !== null) {
                 if ($expr->var instanceof Expr\Array_) {
                     $nextIndex = 0;
+                    $values = [];
                     foreach ($expr->var->items as $item) {
-                        if (!($item instanceof Node\ArrayItem)) return null;
+                        if (!($item instanceof Node\ArrayItem) || $item->unpack) return null;
                         if ($item->key === null) {
                             $key = $nextIndex++;
                         } else {
@@ -4299,7 +4300,11 @@ final class Compiler
                             $key = $this->normalizeArrayKey($key);
                             if (is_int($key) && $key >= $nextIndex) $nextIndex = $key + 1;
                         }
-                        if ($key === $idx) return $this->constStringOf($item->value);
+                        // PHP array literals keep the last value for duplicate keys.
+                        $values[$key] = $item->value;
+                    }
+                    if (array_key_exists($idx, $values)) {
+                        return $this->constStringOf($values[$idx]);
                     }
                 }
                 if ($expr->var instanceof Expr\Variable && is_string($expr->var->name)) {
