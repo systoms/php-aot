@@ -701,12 +701,27 @@ final class GeneratorRuntime
         // The generator slots become additional owners of the yielded values
         // (strings are copy-on-write keyed on this count).
         $asm->movToBp(-40, X64::R11);
-        $asm->movRR(X64::RCX, X64::R11);
+
+        // Replace the generator-owned key/current slots without leaking the
+        // previous yielded values' reference-count owners. Keep the incoming
+        // values in frame locals across rt_release/rt_share calls.
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromMem32(X64::RCX, X64::R10, self::OFF_KEY);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::RCX, -40);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_share');
         $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::R10, -8);
         $asm->movMem32FromR(X64::R10, self::OFF_KEY, X64::RAX);
+
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromMem32(X64::RCX, X64::R10, self::OFF_CUR);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::RCX, -16);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_share');
