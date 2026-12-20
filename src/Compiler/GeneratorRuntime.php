@@ -1258,20 +1258,36 @@ final class GeneratorRuntime
         $asm->je('rt_gen_throw_propagate');
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->jne('rt_gen_throw_suspended');
-        // Fresh: primed throw is delivered at the first yield.
-        $asm->movRFromBp(X64::R10, -16);
-        $asm->movMem32FromR(X64::RCX, self::OFF_SENT, X64::R10);
-        $asm->zero(X64::R10);
-        $asm->movMem32FromR(X64::RCX, self::OFF_ACTION, X64::R10);
-        $asm->movImm(X64::R10, 2);
-        $asm->movMem32FromR(X64::RCX, self::OFF_PRIMED, X64::R10);
+        // Both fresh and suspended generators retain one independent owner
+        // for the pending exception in OFF_SENT. Acquire it before dropping
+        // the previous sent value, and keep the new owner in a frame local
+        // across rt_release (which may clobber volatile registers).
+        $asm->label('rt_gen_throw_install');
+        $asm->movRFromBp(X64::RCX, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_share');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-24, X64::RAX);
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromMem32(X64::RCX, X64::R10, self::OFF_SENT);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromBp(X64::RAX, -24);
+        $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::RAX);
+        $asm->movRFromMem32(X64::RAX, X64::R10, self::OFF_STATE);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->jne('rt_gen_throw_install_suspended');
+        $asm->zero(X64::R11);
+        $asm->movMem32FromR(X64::R10, self::OFF_ACTION, X64::R11);
+        $asm->movImm(X64::R11, 2);
+        $asm->movMem32FromR(X64::R10, self::OFF_PRIMED, X64::R11);
         $asm->jmp('rt_gen_throw_resume');
-        $asm->label('rt_gen_throw_suspended');
-        $asm->movRFromBp(X64::R10, -16);
-        $asm->movMem32FromR(X64::RCX, self::OFF_SENT, X64::R10);
-        $asm->movImm(X64::R10, 1);
-        $asm->movMem32FromR(X64::RCX, self::OFF_ACTION, X64::R10);
-        $asm->movMem32FromR(X64::RCX, self::OFF_ADV, X64::R10);
+        $asm->label('rt_gen_throw_install_suspended');
+        $asm->movImm(X64::R11, 1);
+        $asm->movMem32FromR(X64::R10, self::OFF_ACTION, X64::R11);
+        $asm->movMem32FromR(X64::R10, self::OFF_ADV, X64::R11);
         $asm->label('rt_gen_throw_resume');
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_gen_resume');
