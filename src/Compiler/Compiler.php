@@ -6825,6 +6825,12 @@ final class Compiler
             if ($actual === null || $actual === $expected) continue;
             if (isset($this->classes[$actual])
                 && in_array($expected, $this->classes[$actual]['ancestors'] ?? [], true)) continue;
+            // A coarse inferred parent type does not prove incompatibility:
+            // the runtime value may be an instance of the required subtype.
+            // Reject only when the inferred type is a concrete sibling/unrelated
+            // class, not when it is an ancestor of the declared parameter type.
+            if (isset($this->classes[$expected])
+                && in_array($actual, $this->classes[$expected]['ancestors'] ?? [], true)) continue;
             if ($this->implementsInterface($actual, $expected)) continue;
             throw new \RuntimeException(
                 "Argument " . ($index + 1) . " passed to " . $name
