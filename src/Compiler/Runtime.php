@@ -275,6 +275,21 @@ final class Runtime
         $asm->jmpReg(X64::RAX);
 
         $asm->label('rt_throw_uncaught');
+        // Optional out-of-band ELF diagnostic: fd 3 is deliberately separate
+        // from stdout/stderr so PHP-visible output and selftest expectations
+        // remain unchanged. Capture it only around the stage1 compiler run.
+        if (self::$target === 'elf') {
+            $asm->push(X64::RDI);
+            $asm->push(X64::RSI);
+            $asm->leaRip(X64::R10, '__aot_exc');
+            $asm->movRFromMem0(X64::RSI, X64::R10);
+            $asm->movImm(X64::RDI, 3);       // dedicated diagnostic fd
+            $asm->movImm(X64::RDX, 16);      // object type + class id
+            $asm->movImm(X64::RAX, 1);       // SYS_write
+            $asm->syscall();
+            $asm->pop(X64::RSI);
+            $asm->pop(X64::RDI);
+        }
         $asm->movImm(X64::RCX, 255);
         $asm->subImm(X64::RSP, 40);
         $asm->call('rt_os_exit');
