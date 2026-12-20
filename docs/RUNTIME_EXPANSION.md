@@ -191,21 +191,6 @@ distinguish generator-owned allocations from arena-owned barrier nodes and be
 idempotent across normal completion, exception escape, delegation, and close.
 
 
-### Generator throw() ownership correction
+### Generator throw() ownership status
 
-`rt_gen_throw` now follows the same ownership protocol as `rt_gen_send`:
-it shares the incoming exception before releasing the previous `OFF_SENT` owner,
-then installs the new value and action. This covers both an unstarted generator
-(primed throw) and a suspended generator. At the yield boundary, `rt_throw` publishes a borrowed pointer through
-`__aot_exc`; `OFF_SENT` remains the owning generator slot. Clearing that slot
-before the catch path takes its own reference invalidates the exception channel
-and can corrupt delegated-generator unwinding. The generator slot remains
-responsible for the owner until a dedicated, tested cleanup path is available.
-
-The self-test suite now includes replacement of an existing sent value by
-`throw()` and delivery of `throw()` to a generator before its first resume.
-These tests exercise observable exception flow and the ownership transition,
-but they do not claim that generator stacks or argument buffers are reclaimed.
-Explicit destruction/close and finally-unwind during object destruction remain
-separate unfinished lifecycle work because the allocator and object finalizer
-interfaces do not yet provide a safe per-object free protocol.
+The current `rt_gen_throw` path retains the incoming exception in `OFF_SENT` and publishes it through `rt_throw` as a borrowed pointer. It does not yet implement a general object reference-count transition: object values are not managed by `rt_share`/`rt_release`. Replacing a prior sent value and reclaiming generator-owned resources therefore remain lifecycle work, not a completed ownership guarantee.
