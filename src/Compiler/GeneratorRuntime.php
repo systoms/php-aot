@@ -1256,8 +1256,6 @@ final class GeneratorRuntime
         $asm->movRFromMem32(X64::RAX, X64::RCX, self::OFF_STATE);
         $asm->cmpImm(X64::RAX, 2);
         $asm->je('rt_gen_throw_propagate');
-        $asm->testRR(X64::RAX, X64::RAX);
-        $asm->jne('rt_gen_throw_suspended');
         // Both fresh and suspended generators retain one independent owner
         // for the pending exception in OFF_SENT. Acquire it before dropping
         // the previous sent value, and keep the new owner in a frame local
