@@ -2658,6 +2658,17 @@ final class Compiler
             $asm->movRFromBp(X64::R11, $slot);
             $asm->movRFromBp(X64::R10, $obj);
             $asm->movMem32FromR(X64::R10, $argOffs[$i], X64::R11);
+
+            // The generator object must retain by-value arguments from the
+            // call until the body is first resumed. Otherwise a caller-side
+            // COW write can mutate the only array owner before parameter
+            // binding runs in the suspended body.
+            $asm->movRR(X64::RCX, X64::R11);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_share');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movRFromBp(X64::R10, $obj);
+            $asm->movMem32FromR(X64::R10, $argOffs[$i], X64::RAX);
         }
 
         // Private stack.
