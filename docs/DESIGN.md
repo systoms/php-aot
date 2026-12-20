@@ -328,3 +328,35 @@ disp32 = targetRva - (codeBaseRva + dispFieldOffset + 4)
 正确修复不能只在 unset 处直接执行一个 finally，也不能把普通异常随意注入生成器（用户 catch 可能捕获它）。需要一个专用、不可被用户 catch 截获的 close/unwind 路径：在生成器仍暂停且不处于 busy 状态时，恢复其协程上下文，按 PHP 的非局部退出规则展开当前 handler/finally 链；对 yield from 递归关闭被委托生成器；保证 finally 中新抛出的异常按关闭期间的异常传播规则处理；最后释放生成器保留的参数快照和委托引用。运行中的生成器、循环委托、重复关闭及 finally 再次触发对象销毁都必须有明确的状态转换和防重入保护。
 
 在实现上述机制之前，保留此复现作为未解决证据；不得把它挪入普通通过用例、跳过执行，或删除以恢复 CI 绿色。该缺口与通用对象析构/引用计数能力有关，不能通过单点修改 rt_gen_release_args 安全补齐。
+
+### Generator close/unwind implementation audit (2026-12-20)
+
+本轮对 `GeneratorRuntime`, `Runtime::emitTryPush/emitThrow`, `Compiler::compileTryCatch` 和对象/值释放路径完成交叉审计。结论：不能只在 GeneratorRuntime 增加 close 标签并复用 `rt_throw`。
+
+#### 当前可验证的结构
+
+- Generator 对象固定属性布局：`OFF_STATE`（0 created / 1 suspended / 2 finished）、`OFF_RSP`、`OFF_HEAD`、`OFF_CHEAD`、`OFF_BARRIER`、`OFF_BUSY`。目前没有 closing/closed 状态位。
+- `rt_gen_resume` 在 generator handler 链底部安装 barrier；yield 时从全局 handler 链剪下 barrier，并将 generator handler head 保存在 `OFF_HEAD`。
+- `rt_gen_yield_from` 的委托循环把 inner Generator 指针保存在挂起的 outer native stack frame 的局部槽（其 `rbp-16`），每次恢复时重新驱动 inner；没有独立的持久 delegate 属性。
+- `rt_try_push` 分配 88 字节节点，布局为 `[prev,target,savedRsp,savedRbp,r12,r13,r14,r15,rbx,rsi,rdi]`。节点没有 handler kind 或 close/finally 专用目标。
+- `rt_throw` 无条件弹出当前 handler 并跳到其唯一 target。`compileTryCatch` 对有 catch 的 try 将 target 指向 catch dispatch；finally 通过 catch 不匹配、异常路径或正常路径中的编译代码执行。因而把 close 当普通异常抛出会进入用户 catch，不能表达 PHP Generator close。
+- `rt_release` 目前只调整数组和字符串的引用计数；对象没有引用计数/销毁入口，数组/对象存储也没有通用析构队列。对象由 `rt_object_new` 的 bump allocator 分配，不会因普通值释放而执行 `__destruct`。因此“最后一个 Generator 引用消失时触发 close”还依赖通用对象生命周期机制，不是一个现成 hook。
+
+#### 必须按层实现，不能跳步
+
+1. **异常 handler 元数据**：扩展 try handler 节点，保留现有普通异常 target，并额外记录 handler kind 与 close target（或等价的 unwind continuation）。`compileTryCatch` 必须分别发射 catch dispatch、finally-only close continuation；仅有 finally 的 try 也必须可识别。更新分配大小、所有偏移注释、Generator barrier 初始化和所有节点访问点。
+2. **不可捕获的 close reason**：新增独立的 close 状态/continuation，不复用用户异常对象或 `rt_throw`。关闭遍历时跳过 catch-only 节点，执行 finally 节点；finally 内新抛出的真实异常必须切换到异常传播模式，并按 PHP 语义决定外层 finally 和调用者传播，不能吞掉或被同一生成器的 catch 错误捕获。
+3. **协程恢复与防重入**：区分 created、suspended、running、closing、closed/finished；设置 closing 必须发生在恢复协程之前。对 running/self-close、重复 close、异常 barrier、正常 return、finally 中重入等路径定义幂等状态转换。不要在 busy generator 上交换栈。
+4. **yield from 递归关闭**：当 outer 的挂起点位于 `rt_gen_yield_from` 时，必须从 outer 保存栈帧中识别 delegate，先关闭当前 inner，再继续 outer 的 finally 链；处理多层委托、已经结束的 inner、inner close 期间抛出的异常和重复委托。
+5. **引用/COW 与资源释放**：close continuation 运行时必须仍处在 generator 原始栈和 handler 链上下文中，让按引用参数、引用盒、嵌套数组写回按既有写屏障路径执行；完成后释放参数快照、当前值/键/返回值、委托保留值和栈资源，且每个 owner 只 release 一次。
+6. **对象生命周期集成**：在普通对象最终释放处触发析构，必须有防重入和析构期间保活规则；不能对每个 `rt_release` 盲目执行析构，也不能仅靠 `unset` 语句做语法层特判。Generator close 应成为对象析构协议的一部分。
+
+#### 本轮实现边界
+
+本轮没有虚构 `rt_gen_close` 已经正确实现，也没有把普通 throw 作为关闭信号。现有对象释放路径不具备可靠的最后引用判断，且 handler 节点没有 finally-only close continuation；在这些前提未改变前直接恢复暂停栈执行 finally 会产生 catch 误捕获、重复展开、delegate 泄漏或错误 COW 写回风险。下一阶段应先完成 handler 元数据与对象生命周期最小闭环，再接入 Generator close；每层都要有独立的回归用例，最后启用 `generator_nested_yield_from_destroy_finally.php`。
+
+#### 并行审计结果
+
+- Compiler：`compileProgram()` 已清除大部分 AST-bearing descriptors；`unsupportedDetail` 只保存 type/line/file/name 标量，不是隐藏 AST 引用链。本轮额外重置 break/continue/try/foreach 及 routine emission context，避免长生命周期 Compiler 对象携带残留状态。新增 Reflection 回归检查。
+- X64：`link()` 每次调用都会重建 external override/data label 的 open-addressing index；没有跨调用复用外部索引，因此不会把上次 RVA 带入下一次链接。内部 label index 持久化，label 重定义会更新 offset。data label 同名覆盖 override 是现有有意优先级。本轮增加重复 link、override 更新、data 优先级测试，并对 dataNames/dataOffsets 长度不一致提前抛出 InvalidArgumentException。
+- 大型项目峰值内存：本轮只验证元数据释放边界，没有声称已降低峰值。要继续测量，必须在固定 self-host 输入上记录各编译阶段峰值，并区分 PHP allocator 保留内存与 AST 对象仍可达；不能仅以 `memory_get_usage()` 的单次下降证明引用链消失。
