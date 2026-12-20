@@ -284,6 +284,7 @@ SRC, 'H|blocked', 0],
         '<?php $items = [[1], [2]]; $refs = []; foreach ($items as &$value) { $refs[] =& $value; } $copy = $items; $refs[0][] = 9; echo implode(",", $items[0]) . "|" . implode(",", $copy[0]);',
         '1,9|1,9', 0
     ],
+    'foreach_list_destructure_by_reference_updates_each_nested_bucket' => ['<?php $rows = [["a"], ["b"]]; foreach ($rows as [&$value]) { $value .= "!"; } echo $rows[0][0] . "|" . $rows[1][0] . "|" . $value;', 'a!|b!|b!', 0],
     'foreach_reference_bucket_survives_array_copy' => [
         '<?php $items = [1, 2]; $refs = []; foreach ($items as &$value) { $refs[] =& $value; } $copy = $items; $copy[0] = 7; echo implode(",", $items) . "|" . implode(",", $copy) . "|" . implode(",", $refs);',
         '7,2|7,2|7,2', 0
