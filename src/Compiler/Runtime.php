@@ -313,7 +313,7 @@ final class Runtime
         $asm->movRFromMem0(X64::R10, X64::RCX);
         $asm->cmpImm(X64::R10, Value::TYPE_REF);
         $asm->jne('rts_unbox_done');
-        $asm->movRFromMem32(X64::RCX, X64::RCX, 8);
+        $asm->movRFromMem32(X64::RCX, X64::RCX, Value::REF_VALUE_OFFSET);
         $asm->label('rts_unbox_done');
         $asm->movToBp(-8, X64::RCX);                // save unboxed tagged arg
 
@@ -1024,7 +1024,7 @@ final class Runtime
         $asm->cmpImm(X64::R10, Value::TYPE_REF);
         $asm->jne('rt_array_set_raw_replace');
         $asm->movToBp(-56, X64::RCX); // reference box
-        $asm->movRFromMem32(X64::R10, X64::RCX, 8);
+        $asm->movRFromMem32(X64::R10, X64::RCX, Value::REF_VALUE_OFFSET);
         $asm->movRFromBp(X64::R11, -24);
         // Raw stores transfer an existing owner. If the payload is unchanged,
         // releasing the old slot would undercount its references.
@@ -2683,7 +2683,7 @@ final class Runtime
         $asm->movRFromMem0(X64::R10, X64::RAX);
         $asm->cmpImm(X64::R10, Value::TYPE_REF);
         $asm->jne('rt_array_get_done');
-        $asm->movRFromMem32(X64::RAX, X64::RAX, 8);
+        $asm->movRFromMem32(X64::RAX, X64::RAX, Value::REF_VALUE_OFFSET);
         $asm->jmp('rt_array_get_done');
         $asm->label('rt_array_get_missing');
         $asm->movImm(X64::RAX, Value::NULL_);
@@ -2816,7 +2816,7 @@ final class Runtime
         $asm->cmpImm(X64::R10, Value::TYPE_REF);
         $asm->jne('rt_array_set_replace');
         $asm->movToBp(-56, X64::RCX);             // reference box
-        $asm->movRFromMem32(X64::RCX, X64::RCX, 8);
+        $asm->movRFromMem32(X64::RCX, X64::RCX, Value::REF_VALUE_OFFSET);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_release');
         $asm->addImm(X64::RSP, 32);
