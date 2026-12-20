@@ -44,19 +44,7 @@ rm -f "$STAGE2" "$STAGE3"
 run_compiler() {
   local compiler=$1 output=$2 label=$3
   echo "    building $label"
-  local diagnostic="$output.uncaught.bin"
-  rm -f "$diagnostic"
-  if "$compiler" --target=linux tests/_stage1_full.php "$output" 3>"$diagnostic"; then
-    rm -f "$diagnostic"
-  else
-    local rc=$?
-    if [[ -s "$diagnostic" ]]; then
-      echo "UNCAUGHT_EXCEPTION_CLASS:" >&2
-      cat "$diagnostic" >&2 || true
-    fi
-    rm -f "$diagnostic"
-    return "$rc"
-  fi
+  "$compiler" --target=linux tests/_stage1_full.php "$output"
   if [[ ! -s "$output" ]]; then
     echo "ERROR: $label was not produced or is empty: $output" >&2
     return 1
