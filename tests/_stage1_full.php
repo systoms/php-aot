@@ -286,6 +286,7 @@ $compiler = new \Aot\Compiler\Compiler($asm, $data, $target);
 // __DIR__ (e.g. vendor/nikic/php-parser/Lexer.php).
 $realInput = $root . $input;
 $compiler->setBaseDir(dirname($realInput), $realInput);
+$compiler->traceCb = function ($phase) { if (strpos($phase, 'STD:') === 0) echo $phase . ';'; };
 try {
     $compiler->compileProgram($ast);
 } catch (\Throwable $e) {
