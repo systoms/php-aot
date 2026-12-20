@@ -69,6 +69,10 @@ run_compiler "./$STAGE1" "$STAGE2" "stage2_linux"
 echo "    stage2_linux bytes=$(wc -c < "$STAGE2")"
 if ! cmp -s "$STAGE1" "$STAGE2"; then
   echo "FIXED POINT MISMATCH (stage1 != stage2)" >&2
+  echo "stage1 bytes=$(wc -c < "$STAGE1") sha256=$(sha256sum "$STAGE1" | cut -d' ' -f1)" >&2
+  echo "stage2 bytes=$(wc -c < "$STAGE2") sha256=$(sha256sum "$STAGE2" | cut -d' ' -f1)" >&2
+  echo "first differing byte positions (1-based):" >&2
+  cmp -l "$STAGE1" "$STAGE2" | head -n 12 >&2 || true
   exit 1
 fi
 echo "FIXED POINT OK: stage1 == stage2 (byte-identical)"
