@@ -18,10 +18,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-        with:
-          ref: fix/comprehensive-aot-correctness-2026-12-19
+      - name: Check out source (SHA-256 Git repository)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git init --object-format=sha256
+          git remote add origin https://github.com/${GITHUB_REPOSITORY}.git
+          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "refs/heads/fix/comprehensive-aot-correctness-2026-12-19"
+          git checkout --detach FETCH_HEAD
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
