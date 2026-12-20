@@ -922,6 +922,22 @@ $second = $g->current();
 $first["v"] = 9;
 echo $first["v"] . $second["v"];
 SRC, '92', 0],
+    'generator_send_array_replacement_cow' => [<<<'SRC'
+<?php
+function receiveArrays() {
+    $first = yield 0;
+    $second = yield $first;
+    yield $second;
+}
+$g = receiveArrays();
+$g->current();
+$a = ["v" => 1];
+$r1 = $g->send($a);
+$b = ["v" => 2];
+$r2 = $g->send($b);
+$a["v"] = 9;
+echo $r1["v"] . $r2["v"] . $a["v"];
+SRC, '129', 0],
     'generator_send_throw' => [<<<'SRC'
 <?php
 function echoer() {
