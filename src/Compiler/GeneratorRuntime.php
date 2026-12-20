@@ -1174,7 +1174,7 @@ final class GeneratorRuntime
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
         // Keep locals below the Win64 32-byte outgoing shadow space.
-        $asm->subImm(X64::RSP, 80);
+        $asm->subImm(X64::RSP, 48);
         $asm->movToBp(-8, X64::RCX);
         $asm->movToBp(-16, X64::RDX);
         $asm->movRFromMem32(X64::RAX, X64::RCX, self::OFF_STATE);
