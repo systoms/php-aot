@@ -9866,14 +9866,9 @@ final class Compiler
             && $cb->items[0] instanceof Node\ArrayItem && $cb->items[1] instanceof Node\ArrayItem
             && empty($cb->items[0]->unpack) && empty($cb->items[1]->unpack)) {
             $receiver = $cb->items[0]->value;
-            // Array-dimension reads may observe reference-backed buckets
-            // whose values can change through another alias. Keep callback
-            // dispatch dynamic instead of folding such a method name.
             $mname = $cb->items[1]->value instanceof Scalar\String_
                 ? $cb->items[1]->value->value
-                : ($cb->items[1]->value instanceof Expr\ArrayDimFetch
-                    ? null
-                    : $this->constStringOf($cb->items[1]->value));
+                : $this->constStringOf($cb->items[1]->value);
             if ($mname === null || $mname === '') return false;
             $recvStr = $receiver instanceof Scalar\String_
                 ? $receiver->value
