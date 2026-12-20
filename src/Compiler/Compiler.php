@@ -3368,6 +3368,8 @@ final class Compiler
                         $asm->movImm(X64::RAX, Value::NULL_);
                         $this->emitStoreRaxToVar($vname);
                     }
+                    // unset() detaches this variable name from its reference set.
+                    $this->scope->unlinkConstRefAlias($vname);
                     $this->scope->setConstString($vname, null);
                     $this->scope->setConstArray($vname, null);
                     $this->scope->setConstInt($vname, null);
