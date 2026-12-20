@@ -13,6 +13,36 @@ use Aot\Compiler\DataSection;
 use Aot\Compiler\Runtime;
 use PhpParser\ParserFactory;
 
+use PhpParser\ParserFactory;
+
+// Exercise X64's label hash across its growth threshold and duplicate-label
+// updates. A duplicate must update the existing offset without losing other
+// entries or breaking subsequent fixup resolution.
+$labelAsm = new X64();
+$labelAsm->label('duplicate_label');
+$labelAsm->buf->byte(0x90);
+$labelAsm->label('duplicate_label');
+if ($labelAsm->labelOffset('duplicate_label') !== 1) {
+    throw new RuntimeException('X64 duplicate label did not update its offset');
+}
+for ($labelIndex = 0; $labelIndex < 700; $labelIndex++) {
+    $labelAsm->label('bulk_label_' . $labelIndex);
+}
+$labelAsm->buf->byte(0x90);
+$labelAsm->label('bulk_label_0');
+if ($labelAsm->labelOffset('bulk_label_0') !== 2) {
+    throw new RuntimeException('X64 duplicate label update failed after hash growth');
+}
+for ($labelIndex = 1; $labelIndex < 700; $labelIndex++) {
+    if ($labelAsm->labelOffset('bulk_label_' . $labelIndex) !== 1) {
+        throw new RuntimeException('X64 label hash lost an entry during growth');
+    }
+}
+$labelAsm->leaRip(X64::RAX, 'late_fixup_label');
+$labelAsm->label('late_fixup_label');
+$labelAsm->link(0x1000);
+
+
 function compileSource(string $source, ?string $baseDir = null, string $target = 'pe'): string
 {
     $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($source);
