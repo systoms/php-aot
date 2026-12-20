@@ -4033,7 +4033,11 @@ final class Compiler
                         $asm->call('rt_release');
                         $asm->addImm(X64::RSP, 32);
                         $asm->label($rowReady);
+                        // Destructuring reads and writes through slots[0]. Keep
+                        // it pointed at the detached row, not the stale value
+                        // returned by rt_array_val_at before the COW split.
                         $asm->movRFromBp(X64::RAX, $rowSlot);
+                        $asm->movToBp($slots[0], X64::RAX);
                         $this->freeTemps(1);
                     } else {
                         $asm->movToBp($slots[0], X64::RAX);
