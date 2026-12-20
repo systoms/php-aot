@@ -1696,6 +1696,30 @@ $alias[1] = 7;
 $s .= $value[0] . ":" . $value[1] . ":" . $copy[0] . ":" . $copy[1];
 echo $s;
 SRC, '1,9:7:1:2', 0],
+    'generator_nested_yield_from_destroy_runs_finally_with_live_array_reference' => [<<<'SRC'
+<?php
+function deepArrayDestroyFinally(&$value) {
+    try {
+        yield $value[0];
+    } finally {
+        $value[1] = 7;
+    }
+}
+function middleArrayDestroyFinally(&$value) {
+    yield from deepArrayDestroyFinally($value);
+}
+function outerArrayDestroyFinally(&$value) {
+    return yield from middleArrayDestroyFinally($value);
+}
+$value = [1, 2];
+$copy = $value;
+$alias =& $value;
+$g = outerArrayDestroyFinally($value);
+$s = $g->current() . ",";
+unset($g);
+$s .= $alias[0] . ":" . $alias[1] . ":" . $copy[0] . ":" . $copy[1];
+echo $s;
+SRC, '1,1:7:1:2', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
