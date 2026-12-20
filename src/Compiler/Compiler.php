@@ -911,7 +911,7 @@ final class Compiler
             $className = $info['classId'];
             $propCount = count($info['props']);
             foreach ($cases as $caseName => $globalLabel) {
-                // New object with class id written at [obj+8].
+                // New object with its runtime class id in the object header.
                 $asm->movImm(X64::RCX, Value::encodeInt($propCount));
                 $asm->subImm(X64::RSP, 32);
                 $asm->call('rt_object_new');
@@ -919,9 +919,9 @@ final class Compiler
                 $asm->movToBp(-8, X64::RAX);
                 $asm->movImm(X64::R11, $className);
                 $asm->movRFromBp(X64::R10, -8);
-                $asm->movMem32FromR(X64::R10, 8, X64::R11);
+                $asm->movMem32FromR(X64::R10, Value::OBJECT_CLASS_ID_OFFSET, X64::R11);
 
-                // name property at offset 16.
+                // name property at the first declared property slot.
                 $nameLabel = $this->data->addCString($caseName, 'enumn_' . ($this->anonCounter++));
                 $asm->leaRip(X64::RCX, $nameLabel);
                 $asm->movImm(X64::RDX, strlen($caseName));
@@ -931,7 +931,7 @@ final class Compiler
                 $asm->movToBp(-16, X64::RAX);
                 $asm->movRFromBp(X64::R10, -8);
                 $asm->movRFromBp(X64::R11, -16);
-                $asm->movMem32FromR(X64::R10, 16, X64::R11);
+                $asm->movMem32FromR(X64::R10, Value::OBJECT_PROPERTIES_OFFSET, X64::R11);
 
                 // value property at offset 24 for backed enums.
                 $caseVal = $info['cases'][$caseName] ?? null;
@@ -5069,7 +5069,7 @@ final class Compiler
         // ---- object delegation ----
         $asm->label($objPath);
         $asm->movRFromBp(X64::R10, $iterSlot);
-        $asm->movRFromMem32(X64::R10, X64::R10, 8);   // runtime classId
+        $asm->movRFromMem32(X64::R10, X64::R10, Value::OBJECT_CLASS_ID_OFFSET); // runtime classId
         $genIds = $this->classes['Generator']['descendantIds']
             ?? (isset($this->classes['Generator']) ? [$this->classes['Generator']['classId']] : []);
         foreach ($genIds as $gid) {
@@ -10541,7 +10541,7 @@ final class Compiler
         $asm->movRFromMem0(X64::R10, X64::RAX);
         $asm->cmpImm(X64::R10, Value::TYPE_OBJECT);
         $asm->jne($matchLabel);
-        $asm->movRFromMem32(X64::R10, X64::RAX, 8);   // runtime classId
+        $asm->movRFromMem32(X64::R10, X64::RAX, Value::OBJECT_CLASS_ID_OFFSET); // runtime classId
         foreach ($known as $cls) {
             $ids = $this->classes[$cls]['descendantIds'] ?? [$this->classes[$cls]['classId']];
             foreach ($ids as $did) {
