@@ -214,7 +214,7 @@ final class Runtime
         $asm->movRFromMem0(X64::RAX, X64::R11); // old head
         $asm->movMem0FromR(X64::R10, X64::RAX); // node[0] = old head
         $asm->movRFromBp(X64::RAX, -8);
-        $asm->movMem32FromR(X64::R10, Value::REF_VALUE_OFFSET, X64::RAX);  // node[1] = target
+        $asm->movMem32FromR(X64::R10, 8, X64::RAX);  // node[1] = target
         $asm->movRFromBp(X64::RAX, -16);
         $asm->movMem32FromR(X64::R10, 16, X64::RAX); // node[2] = rsp
         $asm->movRFromBp(X64::RAX, -24);
@@ -470,7 +470,7 @@ final class Runtime
         $asm->jmp('rt_to_bool_false');
 
         $asm->label('rt_to_bool_string');
-        $asm->movRFromMem32(X64::R10, X64::RCX, Value::REF_VALUE_OFFSET);   // length
+        $asm->movRFromMem32(X64::R10, 8, X64::RCX);   // length
         $asm->testRR(X64::R10, X64::R10);
         $asm->je('rt_to_bool_false');
         $asm->cmpImm(X64::R10, 1);
