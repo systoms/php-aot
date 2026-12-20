@@ -1,0 +1,39 @@
+name: Linux ELF CI
+
+on:
+  push:
+    branches:
+      - main
+      - fix/comprehensive-aot-correctness-2026-12-19
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  linux-elf:
+    name: Linux ELF smoke, self-host and self-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          coverage: none
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Lint PHP sources
+        run: |
+          find src tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Run Linux ELF smoke tests
+        run: bash tests/linux_smoke.sh
+      - name: Build Linux self-host compiler
+        run: php -d memory_limit=2048M bin/aot compile tests/_stage1_full.php -o tests/_stage1_linux --target linux
+      - name: Verify Linux self-host fixed point and full self-tests
+        run: bash tests/linux_full.sh selftest
