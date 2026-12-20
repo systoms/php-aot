@@ -1604,6 +1604,39 @@ $g->next();
 $s .= ($g->valid() ? "T" : "F") . ":" . $copy[0] . ":" . $copy[1] . ":" . $alias[0] . ":" . $alias[1];
 echo $s;
 SRC, '1,cow-inner-failed,7,F:1:2:5:7', 0],
+    'generator_nested_yield_from_array_alias_write_while_recovered_suspended' => [<<<'SRC'
+<?php
+function deepArrayAliasSuspended(&$value) {
+    yield $value[0];
+    $value[0] = 5;
+    throw new Exception("alias-suspended");
+}
+function middleArrayAliasSuspended(&$value) {
+    try {
+        yield from deepArrayAliasSuspended($value);
+    } catch (Exception $e) {
+        yield $e->getMessage();
+        $value[1] = 7;
+    }
+    yield $value[0] + $value[1];
+}
+function outerArrayAliasSuspended(&$value) {
+    return yield from middleArrayAliasSuspended($value);
+}
+$value = [1, 2];
+$copy = $value;
+$alias =& $value;
+$g = outerArrayAliasSuspended($value);
+$s = $g->current() . ",";
+$g->next();
+$s .= $g->current() . ",";
+$alias[0] = 9;
+$g->next();
+$s .= $g->current() . ",";
+$g->next();
+$s .= ($g->valid() ? "T" : "F") . ":" . $copy[0] . ":" . $copy[1] . ":" . $alias[0] . ":" . $alias[1];
+echo $s;
+SRC, '1,alias-suspended,16,F:1:2:9:7', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
