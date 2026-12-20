@@ -2238,6 +2238,8 @@ SRC, '11011111', 0],
     'variadic_byref_method_updates_original' => ['<?php class VariadicRefMethod { function collect(&...$values) { $values[0] = 9; } } $value = 1; (new VariadicRefMethod())->collect($value); echo $value;', '9', 0],
     'variadic_byref_closure_updates_original' => ['<?php $collect = function (&...$values) { $values[0] = 9; }; $value = 1; $collect($value); echo $value;', '9', 0],
     'dynamic_closure_unpack' => ['<?php $f = function ($value) { echo $value; }; $args = [1]; $f(...$args);', '1', 0],
+    'call_user_func_array_byref_preserves_reference' => ['<?php function callbackByRef(&$value) { $value = "changed"; } $value = "before"; $args = [&$value]; call_user_func_array("callbackByRef", $args); echo $value . "|" . $args[0];', 'changed|changed', 0],
+    'call_user_func_array_byref_cow_keeps_plain_sibling_separate' => ['<?php function callbackNestedByRef(&$value) { $value["n"] = 9; } $value = ["n" => 1]; $copy = $value; $args = [&$value]; call_user_func_array("callbackNestedByRef", $args); echo $value["n"] . "|" . $copy["n"] . "|" . $args[0]["n"];', '9|1|9', 0],
 
 
 
