@@ -28,14 +28,14 @@ final class Buffer
     public function append(string $raw): self
     {
         $this->bytes .= $raw;
-        $this->cursor = strlen($this->bytes);
+        $this->cursor += strlen($raw);
         return $this;
     }
 
     public function byte(int $v): self
     {
         $this->bytes .= chr($v & 0xFF);
-        $this->cursor = strlen($this->bytes);
+        $this->cursor++;
         return $this;
     }
 
@@ -43,8 +43,8 @@ final class Buffer
     {
         foreach ($values as $v) {
             $this->bytes .= chr($v & 0xFF);
+            $this->cursor++;
         }
-        $this->cursor = strlen($this->bytes);
         return $this;
     }
 
@@ -52,7 +52,7 @@ final class Buffer
     public function u16(int $v): self
     {
         $this->bytes .= pack('v', $v & 0xFFFF);
-        $this->cursor = strlen($this->bytes);
+        $this->cursor += 2;
         return $this;
     }
 
@@ -60,7 +60,7 @@ final class Buffer
     public function u32(int $v): self
     {
         $this->bytes .= pack('V', $v & 0xFFFFFFFF);
-        $this->cursor = strlen($this->bytes);
+        $this->cursor += 4;
         return $this;
     }
 
@@ -68,7 +68,7 @@ final class Buffer
     public function u64(int $v): self
     {
         $this->bytes .= pack('P', $v);
-        $this->cursor = strlen($this->bytes);
+        $this->cursor += 8;
         return $this;
     }
 
@@ -89,12 +89,11 @@ final class Buffer
     {
         $len = strlen($raw);
         $need = $offset + $len;
-        $cur = strlen($this->bytes);
-        if ($need > $cur) {
-            $this->bytes .= str_repeat("\0", $need - $cur);
+        if ($need > $this->cursor) {
+            $this->bytes .= str_repeat("\0", $need - $this->cursor);
+            $this->cursor = $need;
         }
         $this->bytes = substr_replace($this->bytes, $raw, $offset, $len);
-        $this->cursor = strlen($this->bytes);
         return $this;
     }
 
@@ -111,7 +110,8 @@ final class Buffer
         // inside X64::link(). The compiler lowers this static call to a
         // machine-code helper; this PHP body is the host-side fallback.
         $this->bytes = \Aot\Backend\Buffer::patchI32Native($this->bytes, $offset, $v);
-        $this->cursor = strlen($this->bytes);
+        $need = $offset + 4;
+        if ($need > $this->cursor) $this->cursor = $need;
         return $this;
     }
 
@@ -129,10 +129,11 @@ final class Buffer
     /** Pad to an alignment boundary with NUL bytes. */
     public function align(int $alignment): self
     {
-        $mod = strlen($this->bytes) % $alignment;
+        $mod = $this->cursor % $alignment;
         if ($mod !== 0) {
-            $this->bytes .= str_repeat("\0", $alignment - $mod);
-            $this->cursor = strlen($this->bytes);
+            $padding = $alignment - $mod;
+            $this->bytes .= str_repeat("\0", $padding);
+            $this->cursor += $padding;
         }
         return $this;
     }
