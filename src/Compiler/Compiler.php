@@ -3375,7 +3375,10 @@ final class Compiler
                     $this->scope->setConstInt($vname, null);
                 } elseif ($var instanceof Expr\ArrayDimFetch) {
                     if ($var->var instanceof Expr\Variable && is_string($var->var->name)) {
-                        $this->scope->setConstArray($var->var->name, null);
+                        // Element removal changes the shared array for every alias.
+                        foreach ($this->scope->getConstRefAliases($var->var->name) as $aliasName) {
+                            $this->scope->setConstArray($aliasName, null);
+                        }
                     }
                     $baseCls = $this->inferClass($var->var);
                     if ($this->implementsInterface($baseCls, 'ArrayAccess')) {
