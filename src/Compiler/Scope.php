@@ -241,6 +241,18 @@ final class Scope
         foreach ($group as $name => $_) $this->constRefAliasGroups[$name] = $group;
     }
 
+    /** Remove a name from its previous reference-alias group before rebinding it. */
+    public function unlinkConstRefAlias(string $name): void
+    {
+        $oldGroup = $this->constRefAliasGroups[$name] ?? [];
+        unset($oldGroup[$name], $this->constRefAliasGroups[$name]);
+        if (empty($oldGroup)) return;
+
+        foreach ($oldGroup as $alias => $_) {
+            $this->constRefAliasGroups[$alias] = $oldGroup;
+        }
+    }
+
     /** Names that share the same reference-backed storage, including self. */
     public function getConstRefAliases(string $name): array
     {
