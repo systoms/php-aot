@@ -981,6 +981,26 @@ $g = delayedVariadicStack(0, 1, 2, 3, $items);
 $items[0] = 8;
 echo $g->current();
 SRC, '7', 0],
+    'generator_fixed_stack_string_snapshot' => [<<<'SRC'
+<?php
+function delayedFixedStackString($a, $b, $c, $d, $value) {
+    yield $value;
+}
+$value = "old";
+$g = delayedFixedStackString(1, 2, 3, 4, $value);
+$value = "new";
+echo $g->current();
+SRC, 'old', 0],
+    'generator_variadic_stack_string_snapshot' => [<<<'SRC'
+<?php
+function delayedVariadicStackString($head, ...$rest) {
+    yield $rest[3];
+}
+$value = "before";
+$g = delayedVariadicStackString(0, 1, 2, 3, $value);
+$value = "after";
+echo $g->current();
+SRC, 'before', 0],
     'generator_finished_repeat_resume' => [<<<'SRC'
 <?php
 function onceOnly() {
