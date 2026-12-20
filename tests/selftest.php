@@ -1242,6 +1242,25 @@ $alias[0] = 11;
 $s .= ($g->valid() ? "T" : "F") . ":" . $value[0] . ":" . $alias[0];
 echo $s;
 SRC, '1,F:11:11', 0],
+    'generator_yield_from_byref_array_alias_survives_completion' => [<<<'SRC'
+<?php
+function delegatedCompleteArrayReference(&$value) {
+    yield $value[0];
+    $value[0] = 9;
+    return 17;
+}
+function parentCompleteArrayReference(&$value) {
+    return yield from delegatedCompleteArrayReference($value);
+}
+$value = [1];
+$alias =& $value;
+$g = parentCompleteArrayReference($value);
+$s = $g->current() . ",";
+$g->next();
+$alias[0] = 11;
+$s .= ($g->valid() ? "T" : "F") . ":" . $value[0] . ":" . $alias[0];
+echo $s;
+SRC, '1,F:11:11', 0],
     'generator_yield_from_byref_array_alias_survives_unset_rebind' => [<<<'SRC'
 <?php
 function delegatedReboundArrayReference(&$value) {
