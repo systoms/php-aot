@@ -1413,6 +1413,32 @@ $g->next();
 $s .= $g->current() . ":" . $alias . ":" . $value;
 echo $s;
 SRC, '1,nested-scalar-failed:12:12:12', 0],
+    'generator_nested_yield_from_scalar_alias_survives_exception' => [<<<'SRC'
+<?php
+function nestedScalarThrow(&$value) {
+    yield $value;
+    $value = 9;
+    throw new Exception("deep-scalar-failed");
+}
+function middleScalarThrow(&$value) {
+    return yield from nestedScalarThrow($value);
+}
+function outerScalarThrow(&$value) {
+    return yield from middleScalarThrow($value);
+}
+$value = 1;
+$alias =& $value;
+$g = outerScalarThrow($value);
+$s = $g->current() . ",";
+try {
+    $g->next();
+} catch (Exception $e) {
+    $s .= $e->getMessage() . ":";
+}
+$alias = 11;
+$s .= ($g->valid() ? "T" : "F") . ":" . $value . ":" . $alias;
+echo $s;
+SRC, '1,deep-scalar-failed:F:11:11', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
