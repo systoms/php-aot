@@ -1541,6 +1541,37 @@ $alias[0] = 11;
 $s .= ($g->valid() ? "T" : "F") . ":" . $value[0] . ":" . $alias[0];
 echo $s;
 SRC, '1,rebind-array-failed:F:3:11', 0],
+    'generator_nested_yield_from_array_reference_recovers_after_caught_exception' => [<<<'SRC'
+<?php
+function deepArrayRecoverAfterThrow(&$value) {
+    yield $value[0];
+    $value[0] = 5;
+    throw new Exception("inner-array-failed");
+}
+function middleArrayRecoverAfterThrow(&$value) {
+    try {
+        yield from deepArrayRecoverAfterThrow($value);
+    } catch (Exception $e) {
+        yield $e->getMessage();
+        $value[1] = 7;
+    }
+    yield $value[1];
+}
+function outerArrayRecoverAfterThrow(&$value) {
+    return yield from middleArrayRecoverAfterThrow($value);
+}
+$value = [1, 2];
+$alias =& $value;
+$g = outerArrayRecoverAfterThrow($value);
+$s = $g->current() . ",";
+$g->next();
+$s .= $g->current() . ",";
+$g->next();
+$s .= $g->current() . ",";
+$g->next();
+$s .= ($g->valid() ? "T" : "F") . ":" . $alias[0] . ":" . $alias[1];
+echo $s;
+SRC, '1,inner-array-failed,7,F:5:7', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
