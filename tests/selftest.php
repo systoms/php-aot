@@ -1043,6 +1043,24 @@ $g->next();
 $s .= $value . ":" . $g->current();
 echo $s;
 SRC, '2,9:9', 0],
+    'generator_mixed_byref_and_value_array_parameters' => [<<<'SRC'
+<?php
+function delayedMixedReferences(&$alias, $copy) {
+    yield $alias[0] . ":" . $copy[0];
+    $alias[0] = 9;
+    $copy[0] = 8;
+    yield $alias[0] . ":" . $copy[0];
+}
+$alias = [1];
+$copy = [3];
+$g = delayedMixedReferences($alias, $copy);
+$alias[0] = 2;
+$copy[0] = 4;
+$s = $g->current() . ",";
+$g->next();
+$s .= $alias[0] . ":" . $copy[0] . ":" . $g->current();
+echo $s;
+SRC, '2:3,9:4:9:8', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
