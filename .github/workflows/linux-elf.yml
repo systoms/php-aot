@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          ref: fix/comprehensive-aot-correctness-2026-12-19
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
