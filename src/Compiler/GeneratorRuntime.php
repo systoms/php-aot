@@ -67,6 +67,7 @@ final class GeneratorRuntime
         self::emitInitCtx($asm);
         self::emitCaptureFixed($asm);
         self::emitCaptureVariadic($asm);
+        self::emitReleaseArgs($asm);
         self::emitResume($asm);
         self::emitStart($asm);
         self::emitYield($asm);
@@ -317,6 +318,73 @@ final class GeneratorRuntime
         $asm->movMem32FromR(X64::R10, self::OFF_SARGN, X64::RAX);
 
         $asm->label('rt_gen_capv_done');
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+    }
+
+    /**
+     * Drop the temporary argument snapshots after the body has bound its
+     * parameters. Parameter slots have already taken their own shares.
+     */
+    private static function emitReleaseArgs(X64 $asm): void
+    {
+        $asm->label('rt_gen_release_args');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 64);
+        $asm->movToBp(-8, X64::RCX);
+        $asm->zero(X64::R10);
+        $asm->movToBp(-16, X64::R10);
+        $asm->label('rt_gen_rel_regs');
+        $asm->movRFromBp(X64::R10, -16);
+        $asm->cmpImm(X64::R10, 4);
+        $asm->jge('rt_gen_rel_stack_init');
+        $asm->movRR(X64::R11, X64::R10);
+        $asm->shlImm(X64::R11, 3);
+        $asm->addImm(X64::R11, self::OFF_ARG0);
+        $asm->movRFromBp(X64::RCX, -8);
+        $asm->addRR(X64::R11, X64::RCX);
+        $asm->movRFromMem0(X64::RCX, X64::R11);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::R10, -16);
+        $asm->addImm(X64::R10, 1);
+        $asm->movToBp(-16, X64::R10);
+        $asm->jmp('rt_gen_rel_regs');
+
+        $asm->label('rt_gen_rel_stack_init');
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromMem32(X64::R11, X64::R10, self::OFF_SARGS);
+        $asm->movToBp(-24, X64::R11);
+        $asm->movRFromMem32(X64::R10, X64::R10, self::OFF_SARGN);
+        $asm->movToBp(-32, X64::R10);
+        $asm->zero(X64::R10);
+        $asm->movToBp(-16, X64::R10);
+        $asm->label('rt_gen_rel_stack');
+        $asm->movRFromBp(X64::R10, -16);
+        $asm->movRFromBp(X64::R11, -32);
+        $asm->cmpRR(X64::R10, X64::R11);
+        $asm->jge('rt_gen_rel_done');
+        $asm->movRR(X64::R11, X64::R10);
+        $asm->shlImm(X64::R11, 3);
+        $asm->movRFromBp(X64::RCX, -24);
+        $asm->addRR(X64::RCX, X64::R11);
+        $asm->movRFromMem0(X64::RCX, X64::RCX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::R10, -16);
+        $asm->addImm(X64::R10, 1);
+        $asm->movToBp(-16, X64::R10);
+        $asm->jmp('rt_gen_rel_stack');
+        $asm->label('rt_gen_rel_done');
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->zero(X64::R11);
+        foreach ([self::OFF_ARG0,self::OFF_ARG1,self::OFF_ARG2,self::OFF_ARG3,self::OFF_SARGS,self::OFF_SARGN] as $off) {
+            $asm->movMem32FromR(X64::R10, $off, X64::R11);
+        }
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
