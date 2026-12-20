@@ -7222,7 +7222,7 @@ final class Compiler
                 // The closure object is also the receiver expected in RCX.
                 $arrSlot = $this->buildArgsArray($node->args);
                 $asm->movRFromBp(X64::R11, $slot);
-                $asm->movRFromMem32(X64::RCX, X64::R11, 8); // closure code pointer
+                $asm->movRFromMem32(X64::RCX, X64::R11, Value::CLOSURE_CODE_OFFSET); // closure code pointer
                 $asm->movRFromBp(X64::RDX, $arrSlot);
                 $asm->movImm(X64::R8, 8 | (1 << 20)); // closure ABI: variadic sentinel
                 $asm->movRFromBp(X64::R9, $slot); // closure receiver
@@ -7239,7 +7239,7 @@ final class Compiler
                     $node->args, [X64::RDX, X64::R8, X64::R9], 8, null, true, $byRef
                 );
                 $asm->movRFromBp(X64::R11, $slot);
-                $asm->movRFromMem32(X64::R10, X64::R11, 8); // codeptr at [obj+8]
+                $asm->movRFromMem32(X64::R10, X64::R11, Value::CLOSURE_CODE_OFFSET); // codeptr
                 $asm->movRR(X64::RCX, X64::R11);           // $this = closure obj
                 $asm->callReg(X64::R10);
                 $asm->addImm(X64::RSP, $frame);
@@ -9749,12 +9749,12 @@ final class Compiler
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp($this->scope->scratch(1), X64::RAX);
 
-        // Write code pointer at [obj+8].
+        // Write code pointer in the closure payload.
         $asm->leaRip(X64::R11, $label);
         $asm->movRFromBp(X64::R10, $this->scope->scratch(1));
-        $asm->movMem32FromR(X64::R10, 8, X64::R11);
+        $asm->movMem32FromR(X64::R10, Value::CLOSURE_CODE_OFFSET, X64::R11);
 
-        // Copy captured values into [obj+16+i*8]. By-reference captures share
+        // Copy captured values into the closure capture area. By-reference captures share
         // a box with the enclosing scope: box the outer variable, then copy
         // the box pointer itself (not the dereferenced value).
         foreach ($captures as $i => $capName) {
