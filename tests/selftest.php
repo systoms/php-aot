@@ -1341,6 +1341,49 @@ $alias = 11;
 $s .= ($g->valid() ? "T" : "F") . ":" . $value . ":" . $alias;
 echo $s;
 SRC, '1,F:11:11', 0],
+    'generator_yield_from_byref_scalar_unset_rebind_keeps_original_reference' => [<<<'SRC'
+<?php
+function delegatedReboundScalarReference(&$value) {
+    yield $value;
+    $value = 9;
+    yield $value;
+}
+function parentReboundScalarReference(&$value) {
+    return yield from delegatedReboundScalarReference($value);
+}
+$value = 1;
+$alias =& $value;
+$g = parentReboundScalarReference($value);
+unset($value);
+$value = 3;
+$s = $g->current() . ",";
+$g->next();
+$s .= $value . ":" . $alias . ":" . $g->current();
+echo $s;
+SRC, '1,3:9:9', 0],
+    'generator_yield_from_byref_scalar_alias_survives_exception' => [<<<'SRC'
+<?php
+function delegatedThrowScalarReference(&$value) {
+    yield $value;
+    $value = 9;
+    throw new Exception("scalar-failed");
+}
+function parentThrowScalarReference(&$value) {
+    return yield from delegatedThrowScalarReference($value);
+}
+$value = 1;
+$alias =& $value;
+$g = parentThrowScalarReference($value);
+$s = $g->current() . ",";
+try {
+    $g->next();
+} catch (Exception $e) {
+    $s .= $e->getMessage() . ":";
+}
+$alias = 11;
+$s .= ($g->valid() ? "T" : "F") . ":" . $value . ":" . $alias;
+echo $s;
+SRC, '1,scalar-failed:F:11:11', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
