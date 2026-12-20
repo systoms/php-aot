@@ -51,6 +51,60 @@ a bytecode VM.
 - Generator normal completion and exception completion release stack-owned
   resources once; close is idempotent.
 
+### Current handler and object layouts (audited baseline)
+
+The current exception-handler node is 11 qwords (88 bytes), allocated by both
+`rt_try_push` and the generator resume barrier:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | Previous handler |
+| 8 | Ordinary exception continuation |
+| 16 | Caller stable RSP |
+| 24 | Caller RBP |
+| 32, 40, 48, 56 | Saved R12, R13, R14, R15 |
+| 64, 72, 80 | Saved RBX, RSI, RDI |
+
+There is currently only one continuation. `rt_throw` always selects offset 8,
+pops the node, restores the saved frame/register state, and jumps to that
+continuation. A generator barrier uses the same layout and is linked beneath
+the generator's active handler chain. It is not a close continuation.
+
+A future close-aware handler must preserve the ordinary exception target and
+add a separately initialized close target (proposed offset 88, making the
+record 96 bytes). The allocation size, all node producers, barrier creation,
+handler consumers, and stack/register restoration tests must change together.
+A zero/unset close target must never be interpreted as an executable address.
+Close dispatch must also be distinct from ordinary `rt_throw`; silently
+reusing the exception target would skip the required close/finally semantics.
+
+The current object allocation layout is `[type tag][class id][properties...]`.
+It has no object reference-count field. `rt_share` and `rt_release` recognize
+arrays and strings only, and the bump allocator does not reclaim object blocks.
+Consequently, adding object refcounts is an ABI/layout migration, not a safe
+local change to the two helpers: object property offsets, clone/copy paths,
+generator ownership, exception ownership, and every object allocation site
+must be audited before introducing a finalizer. No destructor or re-entrant
+destruction guarantee is currently provided.
+
+### Required close/lifecycle regression matrix
+
+Before enabling the close continuation or object finalization, cover at least:
+
+- Ordinary throw still selects the ordinary continuation with nested handlers.
+- Close selects only the close continuation and executes nested finally blocks
+  in LIFO order, including when a finally block throws.
+- A generator barrier preserves both continuation kinds across suspend/resume
+  and never routes an ordinary exception into close dispatch.
+- Repeated close, close after completion, and close during a running generator
+  have explicitly tested outcomes.
+- Object last-owner release keeps the object alive throughout its destructor;
+  recursive release of the same object is guarded, and destructor exceptions
+  follow a documented propagation policy.
+- Arrays/strings nested in object properties are released exactly once when
+  the object is finalized; cycles remain explicitly unsupported until a cycle
+  strategy exists.
+
 ## Stage 2 — cooperative async runtime
 
 The existing generator stack switch is the context primitive, but an event loop
