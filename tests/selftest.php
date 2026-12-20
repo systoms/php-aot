@@ -976,6 +976,23 @@ try {
 }
 echo ":" . ($g->valid() ? "T" : "F");
 SRC, 'IO:boom:F', 0],
+    'generator_reentrant_resume' => [<<<'SRC'
+<?php
+function reentrantResumeProbe() {
+    global $reentrantGenerator;
+    yield "ready";
+    try {
+        $reentrantGenerator->next();
+    } catch (Throwable $e) {
+        echo "caught";
+    }
+    yield "done";
+}
+$reentrantGenerator = reentrantResumeProbe();
+echo $reentrantGenerator->current();
+$reentrantGenerator->next();
+echo $reentrantGenerator->current();
+SRC, 'readycaughtdone', 0],
     'generator_lazy_creation' => [<<<'SRC'
 <?php
 $trace = "";
