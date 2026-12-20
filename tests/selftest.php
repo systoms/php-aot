@@ -973,6 +973,33 @@ $s .= ($g->valid() ? "T" : "F") . ",";
 $s .= $g->getReturn();
 echo $s;
 SRC, 'a,inside,c,F,done', 0],
+    'generator_yield_from_nested_finally_exception' => [<<<'SRC'
+<?php
+function innerYieldFailure() {
+    try {
+        yield "child";
+        throw new Exception("B");
+    } finally {
+        echo "I";
+    }
+}
+function outerYieldFailure() {
+    try {
+        yield from innerYieldFailure();
+    } finally {
+        echo "O";
+    }
+}
+$g = outerYieldFailure();
+$s = $g->current() . ",";
+try {
+    $g->next();
+} catch (Exception $e) {
+    $s .= $e->getMessage() . ",";
+}
+$s .= ($g->valid() ? "T" : "F");
+echo $s;
+SRC, 'child,IOB,F', 0],
     'generator_auto_keys' => [<<<'SRC'
 <?php
 function keys() {
