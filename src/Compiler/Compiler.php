@@ -1122,7 +1122,7 @@ final class Compiler
         $asm->je('__aot_cn_closure');
         $asm->cmpImm(X64::R10, Value::TYPE_OBJECT);
         $asm->jne('__aot_cn_fail');
-        $asm->movRFromMem32(X64::R10, X64::RCX, 8);
+        $asm->movRFromMem32(X64::R10, X64::RCX, Value::OBJECT_CLASS_ID_OFFSET);
         foreach ($byId as $id => $className) {
             $next = '__aot_cn_next_' . $id;
             $asm->cmpImm(X64::R10, Value::encodeInt($id));
@@ -1171,7 +1171,7 @@ final class Compiler
         $asm->movRFromMem0(X64::R10, X64::RCX);
         $asm->cmpImm(X64::R10, Value::TYPE_OBJECT);
         $asm->jne('__aot_cp_fail');
-        $asm->movRFromMem32(X64::R10, X64::RCX, 8);
+        $asm->movRFromMem32(X64::R10, X64::RCX, Value::OBJECT_CLASS_ID_OFFSET);
         foreach ($byId as $id => $className) {
             $next = '__aot_cp_next_' . $id;
             $asm->cmpImm(X64::R10, Value::encodeInt($id));
@@ -2879,7 +2879,7 @@ final class Compiler
             }
             $asm->testRR(X64::R10, X64::R10);
             $asm->je($skip);
-            $asm->movRFromMem32(X64::RCX, X64::R10, 8);
+            $asm->movRFromMem32(X64::RCX, X64::R10, Value::REF_VALUE_OFFSET);
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_release');
             $asm->addImm(X64::RSP, 32);
@@ -2915,7 +2915,7 @@ final class Compiler
             } else {
                 $asm->movRFromBp(X64::R10, $this->scope->slot($name));
             }
-            $asm->movMem32FromR(X64::R10, 8, X64::RAX);
+            $asm->movMem32FromR(X64::R10, Value::REF_VALUE_OFFSET, X64::RAX);
             return;
         }
         $this->emitStoreRaxRawToVar($name);
@@ -2949,7 +2949,7 @@ final class Compiler
         } else {
             $asm->movRFromBp(X64::R10, $this->scope->slot($name));
         }
-        $asm->movMem32FromR(X64::R10, 8, X64::RAX);
+        $asm->movMem32FromR(X64::R10, Value::REF_VALUE_OFFSET, X64::RAX);
     }
 
     /** slot value = rt_share(slot value): register one more array owner. */
@@ -2992,7 +2992,7 @@ final class Compiler
                 $this->emitLoadVarRawIntoRax($name);
                 $asm->movRR(X64::R10, X64::RAX);
                 $asm->movRFromBp(X64::R11, $valSlot);
-                $asm->movMem32FromR(X64::R10, 8, X64::R11);
+                $asm->movMem32FromR(X64::R10, Value::REF_VALUE_OFFSET, X64::R11);
                 return;
             }
             if (($label = $this->scope->getGlobalAlias($name)) !== null) {
@@ -5100,7 +5100,7 @@ final class Compiler
         $asm->label($travPath);
         $aggIds = $this->interfaces['IteratorAggregate']['descendantIds'] ?? [];
         $asm->movRFromBp(X64::R10, $iterSlot);
-        $asm->movRFromMem32(X64::R10, X64::R10, 8);
+        $asm->movRFromMem32(X64::R10, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
         if (!empty($aggIds) && isset($this->methodSlots['getiterator'])) {
             $aggLabel = $s->label('yf_agg');
             foreach ($aggIds as $aid) {
@@ -7430,7 +7430,7 @@ final class Compiler
                 $asm->jne($dupL);
                 $asm->movMem0FromR(X64::R10, X64::RAX);
                 $asm->movImm(X64::R11, 1);
-                $asm->movMem32FromR(X64::R10, 8, X64::R11);
+                $asm->movMem32FromR(X64::R10, Value::REF_VALUE_OFFSET, X64::R11);
                 $asm->movImm(X64::RAX, Value::TRUE_);
                 $asm->jmp($doneL);
                 $asm->label($dupL);
@@ -8323,7 +8323,7 @@ final class Compiler
                     $arrSlot = $this->buildArgsArray($node->args);
                     $targetSlot = $this->allocTemps(1)[0];
                     $asm->movRFromBp(X64::R10, $objSlot);
-                    $asm->movRFromMem32(X64::RAX, X64::R10, 8);
+                    $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
                     $asm->movImm(X64::R10, $this->methodSlots['__construct']);
                     $asm->subImm(X64::RSP, 32);
                     $asm->call('rt_dispatch');
@@ -8351,7 +8351,7 @@ final class Compiler
                     $fix = $this->pendingRefFixups;
                     $fixBase = $this->pendingRefTempBase;
                     $asm->movRFromBp(X64::R10, $objSlot);
-                    $asm->movRFromMem32(X64::RAX, X64::R10, 8);
+                    $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
                     $asm->movImm(X64::R10, $this->methodSlots['__construct']);
                     $asm->subImm(X64::RSP, 32);
                     $asm->call('rt_dispatch');
@@ -8569,7 +8569,7 @@ final class Compiler
         if (isset($this->methodSlots['__clone'])) {
             $skip = $this->scope->label('clone_noclone');
             $asm->movRFromBp(X64::R10, $newSlot);
-            $asm->movRFromMem32(X64::RAX, X64::R10, 8);
+            $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
             $asm->movImm(X64::R10, $this->methodSlots['__clone']);
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_dispatch');
@@ -9531,7 +9531,7 @@ final class Compiler
         $asm = $this->asm;
         $mname = strtolower($mname);
         $asm->movRFromBp(X64::R10, $objSlot);
-        $asm->movRFromMem32(X64::RAX, X64::R10, 8);
+        $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
         $asm->movImm(X64::R10, $this->methodSlots[$mname] ?? 0);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_dispatch');
