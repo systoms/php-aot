@@ -2383,6 +2383,14 @@ final class Compiler
             $asm->movToBp($scope->slot($thisSlot), X64::RCX);
         }
         $this->emitParamBinding($params, $scope, $argRegs);
+        if ($isGenerator) {
+            // Parameter slots now own their bound values; release the
+            // generator wrapper's temporary argument snapshots.
+            $asm->movRR(X64::RCX, X64::R13);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_gen_release_args');
+            $asm->addImm(X64::RSP, 32);
+        }
         $this->applyParamDefaults($params, $scope);
         $this->boxByRefParams($params, $scope);
         $this->preboxByRefVars($stmts ?? [], $scope);
