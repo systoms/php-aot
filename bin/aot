@@ -69,7 +69,9 @@ if ($cmd === 'compile' || $cmd === 'run') {
     try {
         $compiler->compileProgram($ast);
     } catch (\Throwable $e) {
-        fail($e->getMessage());
+        $message = $e->getMessage();
+        if (getenv('AOT_DEBUG_TRACE')) $message .= PHP_EOL . $e->getTraceAsString();
+        fail($message);
     }
 
     // Collect data labels through the public accessor (no runtime reflection).
