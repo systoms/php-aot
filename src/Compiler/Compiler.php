@@ -3369,6 +3369,8 @@ final class Compiler
                         $this->emitStoreRaxToVar($vname);
                     }
                     $this->scope->setConstString($vname, null);
+                    $this->scope->setConstArray($vname, null);
+                    $this->scope->setConstInt($vname, null);
                 } elseif ($var instanceof Expr\ArrayDimFetch) {
                     if ($var->var instanceof Expr\Variable && is_string($var->var->name)) {
                         $this->scope->setConstArray($var->var->name, null);
