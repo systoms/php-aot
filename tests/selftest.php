@@ -1489,6 +1489,30 @@ $alias[0] = 11;
 $s .= ($g->valid() ? "T" : "F") . ":" . $value[0] . ":" . $copy[0] . ":" . $alias[0];
 echo $s;
 SRC, '1,F:11:1:11', 0],
+    'generator_nested_yield_from_array_unset_rebind_after_completion' => [<<<'SRC'
+<?php
+function deepArrayRebindComplete(&$value) {
+    yield $value[0];
+    $value[0] = 9;
+    return 17;
+}
+function middleArrayRebindComplete(&$value) {
+    return yield from deepArrayRebindComplete($value);
+}
+function outerArrayRebindComplete(&$value) {
+    return yield from middleArrayRebindComplete($value);
+}
+$value = [1];
+$alias =& $value;
+$g = outerArrayRebindComplete($value);
+$s = $g->current() . ",";
+$g->next();
+unset($value);
+$value = [3];
+$alias[0] = 11;
+$s .= ($g->valid() ? "T" : "F") . ":" . $value[0] . ":" . $alias[0];
+echo $s;
+SRC, '1,F:3:11', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
