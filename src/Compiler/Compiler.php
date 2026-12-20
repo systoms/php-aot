@@ -3371,14 +3371,6 @@ final class Compiler
                     // unset() detaches this variable name from its reference set.
                     $this->scope->unlinkConstRefAlias($vname);
                     $this->scope->setConstString($vname, null);
-                    // A by-reference callee may replace the value with any
-                    // type. Invalidate every compile-time fact for the whole
-                    // variable-reference group, not only the argument name.
-                    foreach ($this->scope->getConstRefAliases($vname) as $aliasName) {
-                        $this->scope->setConstString($aliasName, null);
-                        $this->scope->setConstArray($aliasName, null);
-                        $this->scope->setConstInt($aliasName, null);
-                    }
                     $this->scope->setConstArray($vname, null);
                     $this->scope->setConstInt($vname, null);
                 } elseif ($var instanceof Expr\ArrayDimFetch) {
@@ -6644,7 +6636,14 @@ final class Compiler
                     $vname = $arg->value->name;
                     $this->emitBoxVar($vname);
                     $this->emitLoadVarRawIntoRax($vname);
-                    $this->scope->setConstString($vname, null);
+                    // A by-reference callee may replace the value with any
+                    // type. Invalidate every compile-time fact for the whole
+                    // variable-reference group, not only the argument name.
+                    foreach ($this->scope->getConstRefAliases($vname) as $aliasName) {
+                        $this->scope->setConstString($aliasName, null);
+                        $this->scope->setConstArray($aliasName, null);
+                        $this->scope->setConstInt($aliasName, null);
+                    }
                 } elseif ($isByRefArg && $this->isByRefLvalueNode($arg->value)) {
                     if ($arg->value instanceof Expr\ArrayDimFetch
                         && $arg->value->var instanceof Expr\Variable
