@@ -5175,9 +5175,9 @@ final class Compiler
         $asm->addImm(X64::RSP, 32);
         $asm->movRR(X64::R10, X64::RAX);
         $asm->movImm(X64::R11, $errorInfo['classId'] ?? Value::encodeInt(0));
-        $asm->movMem32FromR(X64::R10, 8, X64::R11);
+        $asm->movMem32FromR(X64::R10, Value::OBJECT_CLASS_ID_OFFSET, X64::R11);
         $asm->movRFromBp(X64::R11, $msgSlot);
-        $msgOff = 16 + ($errorInfo['propIndex']['message'] ?? 0) * 8;
+        $msgOff = Value::OBJECT_PROPERTIES_OFFSET + ($errorInfo['propIndex']['message'] ?? 0) * 8;
         $asm->movMem32FromR(X64::R10, $msgOff, X64::R11);
         $asm->movRR(X64::RCX, X64::R10);
         $asm->subImm(X64::RSP, 32);
@@ -9089,7 +9089,7 @@ final class Compiler
         }
         if ($this->hasSpreadArgs($args)) {
             $targetSlot = $this->allocTemps(1)[0];
-            // Dynamic dispatch: RAX = [obj+8] (tagged class id), R10 = slot.
+            // Dynamic dispatch reads the tagged class id from the object header.
             $asm->movRFromBp(X64::R10, $objSlot);
             $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
             $asm->movImm(X64::R10, $this->methodSlots[$mname]);
@@ -9106,7 +9106,7 @@ final class Compiler
         $frame = $this->emitCallArgs($args, [X64::RDX, X64::R8, X64::R9], $targetParams, $paramNames, $variadic, $byRef);
         $fix = $this->pendingRefFixups;
         $fixBase = $this->pendingRefTempBase;
-        // Dynamic dispatch: RAX = [obj+8] (tagged class id), R10 = slot.
+        // Dynamic dispatch reads the tagged class id from the object header.
         $asm->movRFromBp(X64::R10, $objSlot);
         $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
         $asm->movImm(X64::R10, $this->methodSlots[$mname]);
@@ -9398,7 +9398,7 @@ final class Compiler
         $asm->movToBp($s->scratch(14), X64::RAX);
 
         // Guard: only a real heap object (TYPE_OBJECT, runtime type code 5)
-        // may carry a classId at [obj+8]. Tagged integers, immediate sentinels
+        // may carry a class id in the object header. Tagged integers, immediate sentinels
         // (NULL_/TRUE_/FALSE_/UNDEF_), strings and arrays must short-circuit to
         // false; otherwise reading [value+8] on an immediate segfaults.
         $asm->movRR(X64::RCX, X64::RAX);
