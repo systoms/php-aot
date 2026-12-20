@@ -275,38 +275,6 @@ final class Runtime
         $asm->jmpReg(X64::RAX);
 
         $asm->label('rt_throw_uncaught');
-        // Optional out-of-band ELF diagnostic: resolve the thrown object's
-        // runtime class name and write it to fd 3, leaving stdout/stderr intact.
-        if (self::$target === 'elf') {
-            $asm->push(X64::RBP);
-            $asm->movRR(X64::RBP, X64::RSP);
-            $asm->subImm(X64::RSP, 32);
-            $asm->leaRip(X64::R10, '__aot_exc');
-            $asm->movRFromMem0(X64::RCX, X64::R10);
-            $asm->call('__aot_class_name');
-            $asm->movRR(X64::R10, X64::RAX);   // tagged class-name string
-            $asm->movRFromMem32(X64::RDX, X64::R10, 8); // byte length
-            $asm->movRR(X64::RSI, X64::R10);
-            $asm->addImm(X64::RSI, 16);        // string bytes
-            $asm->movImm(X64::RDI, 3);
-            $asm->movImm(X64::RAX, 1);         // SYS_write
-            $asm->syscall();
-            // PhpParser\\Error stores its raw parse message in property 0.
-            // Emit that string through the same private fd when available.
-            $asm->leaRip(X64::R10, '__aot_exc');
-            $asm->movRFromMem0(X64::R10, X64::R10);
-            $asm->movRFromMem32(X64::RCX, X64::R10, 16);
-            $asm->call('rt_to_string');
-            $asm->movRR(X64::R10, X64::RAX);
-            $asm->movRFromMem32(X64::RDX, X64::R10, 8);
-            $asm->movRR(X64::RSI, X64::R10);
-            $asm->addImm(X64::RSI, 16);
-            $asm->movImm(X64::RDI, 3);
-            $asm->movImm(X64::RAX, 1);
-            $asm->syscall();
-            $asm->movRR(X64::RSP, X64::RBP);
-            $asm->pop(X64::RBP);
-        }
         $asm->movImm(X64::RCX, 255);
         $asm->subImm(X64::RSP, 40);
         $asm->call('rt_os_exit');
