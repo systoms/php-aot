@@ -286,11 +286,10 @@ $compiler = new \Aot\Compiler\Compiler($asm, $data, $target);
 // __DIR__ (e.g. vendor/nikic/php-parser/Lexer.php).
 $realInput = $root . $input;
 $compiler->setBaseDir(dirname($realInput), $realInput);
-$compiler->traceCb = function ($phase) { echo 'PHASE:' . $phase . ';'; };
 try {
     $compiler->compileProgram($ast);
 } catch (\Throwable $e) {
-    echo 'CFAIL:' . $e->getMessage() . ';TRACE:' . $e->getTraceAsString() . ';';
+    echo 'CFAIL:' . $e->getMessage() . ';'
     exit(2);
 }
 $imports = \Aot\Compiler\Runtime::imports($target);
