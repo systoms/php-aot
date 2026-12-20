@@ -1255,7 +1255,7 @@ final class Compiler
                 $asm->addImm(X64::RSP, 32);
                 $asm->movToBp(-24, X64::RAX);
                 $asm->movRFromBp(X64::R10, -8);
-                $asm->movRFromMem32(X64::R11, X64::R10, 16 + $slot * 8);
+                $asm->movRFromMem32(X64::R11, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
                 $asm->movToBp(-32, X64::R11);
                 $asm->movRFromBp(X64::RCX, -16);
                 $asm->movRFromBp(X64::RDX, -24);
@@ -1322,7 +1322,7 @@ final class Compiler
                 $asm->testRR(X64::RAX, X64::RAX);
                 $asm->je('__aot_pg_try_' . $id . '_' . ($pi + 1));
                 $asm->movRFromBp(X64::R10, -8);       // object
-                $asm->movRFromMem32(X64::R11, X64::R10, 16 + $slot * 8);
+                $asm->movRFromMem32(X64::R11, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
                 $asm->movToBp(-24, X64::R11);
                 $asm->jmp('__aot_pg_done');
                 $asm->label('__aot_pg_try_' . $id . '_' . ($pi + 1));
@@ -1383,7 +1383,7 @@ final class Compiler
                 $sameValue = '__aot_ps_same_' . $id . '_' . $pi;
                 $releaseOld = '__aot_ps_release_' . $id . '_' . $pi;
                 $asm->movRFromBp(X64::R10, -8);       // object
-                $asm->movRFromMem32(X64::RCX, X64::R10, 16 + $slot * 8);
+                $asm->movRFromMem32(X64::RCX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
                 $asm->movRFromBp(X64::R11, -24);     // replacement value
                 $asm->cmpRR(X64::RCX, X64::R11);
                 $asm->jne($releaseOld);
@@ -1400,7 +1400,7 @@ final class Compiler
                 $asm->label($sameValue);
                 $asm->movRFromBp(X64::R10, -8);
                 $asm->movRFromBp(X64::R11, -24);
-                $asm->movMem32FromR(X64::R10, 16 + $slot * 8, X64::R11);
+                $asm->movMem32FromR(X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8, X64::R11);
                 $asm->jmp('__aot_ps_done');
                 $asm->label('__aot_ps_try_' . $id . '_' . ($pi + 1));
                 $pi++;
@@ -3090,7 +3090,7 @@ final class Compiler
         }
         $info = $this->classes[$cls];
         if (isset($info['propIndex'][$propName])) {
-            $off = 16 + $info['propIndex'][$propName] * 8;
+            $off = Value::OBJECT_PROPERTIES_OFFSET + $info['propIndex'][$propName] * 8;
             $hookSet = $info['hooks'][$propName]['set'] ?? null;
             if ($hookSet !== null && $this->hookBackingProp !== $propName) {
                 $this->emitCallOnObjSlots($hookSet, $objSlot, [$valSlot]);
@@ -3335,7 +3335,7 @@ final class Compiler
         $asm->movToBp($scope->slot('__closure'), X64::RCX);
         foreach ($clo['captures'] as $i => $capName) {
             $asm->movRFromBp(X64::R10, $scope->slot('__closure'));
-            $asm->movRFromMem32(X64::R10, X64::R10, 16 + $i * 8);
+            $asm->movRFromMem32(X64::R10, X64::R10, Value::CLOSURE_CAPTURES_OFFSET + $i * 8);
             $asm->movToBp($scope->slot($capName), X64::R10);
             if (!isset($byRefSet[$capName]) && $capName !== 'this') {
                 // The local slot becomes another owner of the captured array.
@@ -8138,7 +8138,7 @@ final class Compiler
         // to an already-initialized readonly slot throws at runtime.
         foreach ($info['readonlyProps'] ?? [] as $pname => $_) {
             if (!isset($info['propIndex'][$pname])) continue;
-            $off = 16 + $info['propIndex'][$pname] * 8;
+            $off = Value::OBJECT_PROPERTIES_OFFSET + $info['propIndex'][$pname] * 8;
             $asm->movRFromBp(X64::R10, $objSlot);
             $asm->movImm(X64::R11, Value::UNDEF_);
             $asm->movMem32FromR(X64::R10, $off, X64::R11);
@@ -8156,7 +8156,7 @@ final class Compiler
         $this->currentTraitName = null;
         foreach ($info['propDefaults'] as $pname => $defaultExpr) {
             if (!isset($info['propIndex'][$pname])) continue;
-            $off = 16 + $info['propIndex'][$pname] * 8;
+            $off = Value::OBJECT_PROPERTIES_OFFSET + $info['propIndex'][$pname] * 8;
             $this->compileExpr($defaultExpr);
             $this->emitShareRax();
             $asm->movToBp($valSlot, X64::RAX);
@@ -8276,14 +8276,14 @@ final class Compiler
             // UNDEF, then declared defaults initialize their slots.
             foreach ($defaultInfo['readonlyProps'] ?? [] as $readonlyName => $_) {
                 if (!isset($defaultInfo['propIndex'][$readonlyName])) continue;
-                $readonlyOff = 16 + $defaultInfo['propIndex'][$readonlyName] * 8;
+                $readonlyOff = Value::OBJECT_PROPERTIES_OFFSET + $defaultInfo['propIndex'][$readonlyName] * 8;
                 $asm->movRFromBp(X64::R10, $objSlot);
                 $asm->movImm(X64::R11, Value::UNDEF_);
                 $asm->movMem32FromR(X64::R10, $readonlyOff, X64::R11);
             }
             foreach ($defaultInfo['propDefaults'] ?? [] as $pname => $defaultExpr) {
                 if (!isset($defaultInfo['propIndex'][$pname])) continue;
-                $off = 16 + $defaultInfo['propIndex'][$pname] * 8;
+                $off = Value::OBJECT_PROPERTIES_OFFSET + $defaultInfo['propIndex'][$pname] * 8;
                 $this->compileExpr($defaultExpr);
                 $this->emitShareRax();
                 $asm->movToBp($valSlot, X64::RAX);
@@ -8446,14 +8446,14 @@ final class Compiler
             // UNDEF, then declared defaults initialize their slots.
             foreach ($defaultInfo['readonlyProps'] ?? [] as $readonlyName => $_) {
                 if (!isset($defaultInfo['propIndex'][$readonlyName])) continue;
-                $readonlyOff = 16 + $defaultInfo['propIndex'][$readonlyName] * 8;
+                $readonlyOff = Value::OBJECT_PROPERTIES_OFFSET + $defaultInfo['propIndex'][$readonlyName] * 8;
                 $asm->movRFromBp(X64::R10, $objSlot);
                 $asm->movImm(X64::R11, Value::UNDEF_);
                 $asm->movMem32FromR(X64::R10, $readonlyOff, X64::R11);
             }
             foreach ($defaultInfo['propDefaults'] ?? [] as $pname => $defaultExpr) {
                 if (!isset($defaultInfo['propIndex'][$pname])) continue;
-                $off = 16 + $defaultInfo['propIndex'][$pname] * 8;
+                $off = Value::OBJECT_PROPERTIES_OFFSET + $defaultInfo['propIndex'][$pname] * 8;
                 $this->compileExpr($defaultExpr);
                 $this->emitShareRax();
                 $asm->movToBp($valSlot, X64::RAX);
@@ -8746,7 +8746,7 @@ final class Compiler
                 $this->freeTemps(1);
                 return;
             }
-            $off = 16 + $info['propIndex'][$propName] * 8;
+            $off = Value::OBJECT_PROPERTIES_OFFSET + $info['propIndex'][$propName] * 8;
             $this->compileExpr($node->var);            // RAX = object ptr
             $asm->movRFromMem32(X64::RAX, X64::RAX, $off);
             return;
@@ -8847,7 +8847,7 @@ final class Compiler
         }
         $info = $this->classes[$cls];
         if (isset($info['propIndex'][$propName])) {
-            $off = 16 + $info['propIndex'][$propName] * 8;
+            $off = Value::OBJECT_PROPERTIES_OFFSET + $info['propIndex'][$propName] * 8;
             $hookSet = $info['hooks'][$propName]['set'] ?? null;
             if ($hookSet !== null && $this->hookBackingProp !== $propName) {
                 $this->emitCallOnObjSlots($hookSet, $objSlot, [$valSlot]);
@@ -9151,7 +9151,7 @@ final class Compiler
             if ($hookGet !== null && $this->hookBackingProp !== $propName) {
                 $this->emitCallOnObjSlots($hookGet, $objSlot, []);
             } else {
-                $off = 16 + $info['propIndex'][$propName] * 8;
+                $off = Value::OBJECT_PROPERTIES_OFFSET + $info['propIndex'][$propName] * 8;
                 $asm->movRFromBp(X64::R10, $objSlot);
                 $asm->movRFromMem32(X64::RAX, X64::R10, $off);
             }
@@ -9769,7 +9769,7 @@ final class Compiler
             $asm->movToBp($this->scope->scratch(2), X64::RAX);
             $asm->movRFromBp(X64::R10, $this->scope->scratch(1));
             $asm->movRFromBp(X64::R11, $this->scope->scratch(2));
-            $asm->movMem32FromR(X64::R10, 16 + $i * 8, X64::R11);
+            $asm->movMem32FromR(X64::R10, Value::CLOSURE_CAPTURES_OFFSET + $i * 8, X64::R11);
         }
 
         $asm->movRFromBp(X64::RAX, $this->scope->scratch(1));
