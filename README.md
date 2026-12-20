@@ -48,7 +48,7 @@ php bin/aot compile tests/fixtures/hello.php -o hello.exe
 # 编译并运行（退出码即程序返回值）
 php bin/aot run tests/fixtures/t_ret.php
 
-# 自测（499 个用例）
+# 自测（507 个用例）
 php tests/selftest.php
 ```
 
