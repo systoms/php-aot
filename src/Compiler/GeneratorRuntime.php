@@ -1173,7 +1173,8 @@ final class GeneratorRuntime
         $asm->label('rt_gen_send');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
-        $asm->subImm(X64::RSP, 48);
+        // Keep locals below the Win64 32-byte outgoing shadow space.
+        $asm->subImm(X64::RSP, 80);
         $asm->movToBp(-8, X64::RCX);
         $asm->movToBp(-16, X64::RDX);
         $asm->movRFromMem32(X64::RAX, X64::RCX, self::OFF_STATE);
@@ -1259,13 +1260,13 @@ final class GeneratorRuntime
         // Fresh: deliver the exception at the first yield. OFF_SENT owns
         // one reference, just as it does for send(); replace it transactionally.
         $asm->zero(X64::R10);
-        $asm->movToBp(-32, X64::R10);       // action = normal until first yield
+        $asm->movToBp(-40, X64::R10);       // action = normal until first yield
         $asm->movImm(X64::R10, 2);
         $asm->movMem32FromR(X64::RCX, self::OFF_PRIMED, X64::R10);
         $asm->jmp('rt_gen_throw_store');
         $asm->label('rt_gen_throw_suspended');
         $asm->movImm(X64::R10, 1);
-        $asm->movToBp(-32, X64::R10);       // action = throw at suspended yield
+        $asm->movToBp(-40, X64::R10);       // action = throw at suspended yield
         $asm->movMem32FromR(X64::RCX, self::OFF_ADV, X64::R10);
 
         $asm->label('rt_gen_throw_store');
@@ -1284,7 +1285,7 @@ final class GeneratorRuntime
         $asm->movRFromBp(X64::R10, -8);
         $asm->movRFromBp(X64::RAX, -24);
         $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::RAX);
-        $asm->movRFromBp(X64::R11, -32);
+        $asm->movRFromBp(X64::R11, -40);
         $asm->movMem32FromR(X64::R10, self::OFF_ACTION, X64::R11);
         $asm->label('rt_gen_throw_resume');
         $asm->subImm(X64::RSP, 32);
