@@ -4308,6 +4308,8 @@ final class Compiler
                     }
                 }
                 if ($expr->var instanceof Expr\Variable && is_string($expr->var->name)) {
+                    $refName = $this->scope->getConstArrayRefVar($expr->var->name, $idx);
+                    if ($refName !== null) return $this->scope->getConstString($refName);
                     $arr = $this->scope->getConstArray($expr->var->name);
                     if ($arr !== null && array_key_exists($idx, $arr)) return $arr[$idx];
                 }
@@ -4350,29 +4352,41 @@ final class Compiler
     /** Update constant-string tracking after assigning $expr to $name. */
     private function recordVarStringAssign(string $name, Node $expr): void
     {
+        $this->scope->clearConstArrayRefVars($name);
         $this->scope->setConstString($name, $this->constStringOf($expr));
         $this->scope->setConstInt($name, $this->constIntOf($expr));
         if ($expr instanceof Expr\Array_) {
             $values = [];
+            $refVars = [];
             $nextIndex = 0;
             foreach ($expr->items as $item) {
-                // Unpacking can merge keys and values using runtime array semantics;
-                // do not publish a partial constant-array model for it.
-                if (!(($item instanceof Node\ArrayItem) && !$item->unpack && !$item->byRef)) { $values = null; break; }
+                if (!(($item instanceof Node\ArrayItem) && !$item->unpack)) { $values = null; $refVars = []; break; }
                 if ($item->key === null) {
                     $key = $nextIndex++;
                 } else {
                     $key = $this->constIntOf($item->key);
                     if ($key === null) $key = $this->constStringOf($item->key);
-                    if ($key === null) { $values = null; break; }
+                    if ($key === null) { $values = null; $refVars = []; break; }
                     $key = $this->normalizeArrayKey($key);
                     if (is_int($key) && $key >= $nextIndex) $nextIndex = $key + 1;
                 }
-                $values[$key] = $this->constStringOf($item->value);
+                if ($item->byRef) {
+                    if ($item->value instanceof Expr\Variable && is_string($item->value->name)) {
+                        $refVars[$key] = $item->value->name;
+                    } else {
+                        unset($refVars[$key]);
+                    }
+                    $values = null;
+                } else {
+                    unset($refVars[$key]);
+                    if ($values !== null) $values[$key] = $this->constStringOf($item->value);
+                }
             }
             $this->scope->setConstArray($name, $values);
+            $this->scope->setConstArrayRefVars($name, $refVars);
         } else {
             $this->scope->setConstArray($name, null);
+            $this->scope->clearConstArrayRefVars($name);
         }
     }
 
@@ -7632,6 +7646,8 @@ final class Compiler
         $valSlot = $this->allocTemps(1)[0];
         if ($target->var instanceof Expr\Variable && is_string($target->var->name)) {
             $this->scope->setConstString($target->var->name, null);
+            $this->scope->setConstArray($target->var->name, null);
+            $this->scope->clearConstArrayRefVars($target->var->name);
         }
         // Auto-vivify an undefined / null array variable into an empty array.
         if ($target->var instanceof Expr\Variable && is_string($target->var->name)) {
