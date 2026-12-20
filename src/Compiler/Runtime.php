@@ -214,7 +214,7 @@ final class Runtime
         $asm->movRFromMem0(X64::RAX, X64::R11); // old head
         $asm->movMem0FromR(X64::R10, X64::RAX); // node[0] = old head
         $asm->movRFromBp(X64::RAX, -8);
-        $asm->movMem32FromR(X64::R10, 8, X64::RAX);  // node[1] = target
+        $asm->movMem32FromR(X64::R10, Value::REF_VALUE_OFFSET, X64::RAX);  // node[1] = target
         $asm->movRFromBp(X64::RAX, -16);
         $asm->movMem32FromR(X64::R10, 16, X64::RAX); // node[2] = rsp
         $asm->movRFromBp(X64::RAX, -24);
@@ -470,7 +470,7 @@ final class Runtime
         $asm->jmp('rt_to_bool_false');
 
         $asm->label('rt_to_bool_string');
-        $asm->movRFromMem32(X64::R10, X64::RCX, 8);   // length
+        $asm->movRFromMem32(X64::R10, X64::RCX, Value::REF_VALUE_OFFSET);   // length
         $asm->testRR(X64::R10, X64::R10);
         $asm->je('rt_to_bool_false');
         $asm->cmpImm(X64::R10, 1);
@@ -522,7 +522,7 @@ final class Runtime
         $asm->movRFromBp(X64::RAX, -16);
         $asm->movMem0FromR(X64::RAX, X64::R10);  // [obj] = type
 
-        // init props to NULL at offsets 16 + i*8 (offset +8 stores classId)
+        // init props to NULL after the class id.
         $asm->zero(X64::R11);                   // i
         $asm->label('rt_obj_init_loop');
         $asm->movRFromBp(X64::R10, -8);
@@ -531,7 +531,7 @@ final class Runtime
         $asm->movRFromBp(X64::RAX, -16);
         $asm->movRR(X64::R10, X64::R11);
         $asm->shlImm(X64::R10, 3);
-        $asm->addImm(X64::R10, 16);             // props start at offset 16
+        $asm->addImm(X64::R10, Value::OBJECT_PROPERTIES_OFFSET); // props start
         $asm->addRR(X64::R10, X64::RAX);        // &prop[i]
         $asm->movImm(X64::R8, Value::NULL_);
         $asm->movMem0FromR(X64::R10, X64::R8);
@@ -557,7 +557,7 @@ final class Runtime
         $asm->movRR(X64::RBP, X64::RSP);
         $asm->subImm(X64::RSP, 64);
         $asm->movToBp(-8, X64::RCX);            // src object
-        $asm->movRFromMem32(X64::RAX, X64::RCX, 8); // tagged class id
+        $asm->movRFromMem32(X64::RAX, X64::RCX, Value::OBJECT_CLASS_ID_OFFSET); // tagged class id
         $asm->sarImm(X64::RAX, 1);              // class id
         $asm->leaRip(X64::R10, '__aot_class_props');
         $asm->movRScaled0(X64::R11, X64::R10, X64::RAX, 8);
@@ -582,7 +582,7 @@ final class Runtime
         $asm->movRFromBp(X64::R10, -16);
         $asm->movRR(X64::R9, X64::R11);
         $asm->shlImm(X64::R9, 3);
-        $asm->addImm(X64::R9, 8);
+        $asm->addImm(X64::R9, Value::OBJECT_CLASS_ID_OFFSET);
         $asm->addRR(X64::RAX, X64::R9);
         $asm->addRR(X64::R10, X64::R9);
         $asm->movRFromMem0(X64::R8, X64::RAX);
@@ -682,7 +682,7 @@ final class Runtime
         $asm->movImm(X64::R10, Value::TYPE_REF);
         $asm->movMem0FromR(X64::RAX, X64::R10);
         $asm->movRFromBp(X64::R11, -8);
-        $asm->movMem32FromR(X64::RAX, 8, X64::R11);
+        $asm->movMem32FromR(X64::RAX, Value::REF_VALUE_OFFSET, X64::R11);
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
@@ -1110,7 +1110,7 @@ final class Runtime
         $asm->movRFromBp(X64::RAX, -16);
         $asm->movRR(X64::R10, X64::R11);
         $asm->shlImm(X64::R10, 3);
-        $asm->addImm(X64::R10, 16);
+        $asm->addImm(X64::R10, Value::CLOSURE_CAPTURES_OFFSET);
         $asm->addRR(X64::R10, X64::RAX);
         $asm->movImm(X64::R8, Value::NULL_);
         $asm->movMem0FromR(X64::R10, X64::R8);
