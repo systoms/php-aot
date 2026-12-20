@@ -6,6 +6,7 @@
 require __DIR__ . '/../vendor/autoload.php';
 
 use Aot\Backend\X64;
+use Aot\Backend\HostLink;
 use Aot\Backend\PE;
 use Aot\Backend\ELF;
 use Aot\Compiler\Compiler;
@@ -39,6 +40,35 @@ for ($labelIndex = 1; $labelIndex < 700; $labelIndex++) {
 $labelAsm->leaRip(X64::RAX, 'late_fixup_label');
 $labelAsm->label('late_fixup_label');
 $labelAsm->link(0x1000);
+
+// HostLink must resolve internal labels through X64's index without building
+// a second name => offset map, while preserving override precedence.
+$hostLinkAsm = new X64();
+$hostLinkAsm->leaRip(X64::RAX, 'host_link_target');
+$hostLinkAsm->label('host_link_target');
+$hostLinkAsm->buf->byte(0x90);
+$hostLinked = HostLink::linkFast($hostLinkAsm, [], 0x1000);
+$expectedLinkAsm = new X64();
+$expectedLinkAsm->leaRip(X64::RAX, 'host_link_target');
+$expectedLinkAsm->label('host_link_target');
+$expectedLinkAsm->buf->byte(0x90);
+$expectedLinkAsm->link(0x1000);
+if ($hostLinked !== $expectedLinkAsm->code()) {
+    throw new RuntimeException('HostLink internal label resolution mismatch');
+}
+$overrideAsm = new X64();
+$overrideAsm->leaRip(X64::RAX, 'host_link_target');
+$overrideAsm->label('host_link_target');
+$overrideAsm->buf->byte(0x90);
+$overrideCode = HostLink::linkFast($overrideAsm, ['host_link_target' => 0x3000], 0x1000);
+$expectedOverrideAsm = new X64();
+$expectedOverrideAsm->leaRip(X64::RAX, 'host_link_target');
+$expectedOverrideAsm->label('host_link_target');
+$expectedOverrideAsm->buf->byte(0x90);
+$expectedOverrideAsm->link(0x1000, ['host_link_target' => 0x3000]);
+if ($overrideCode !== $expectedOverrideAsm->code()) {
+    throw new RuntimeException('HostLink override priority mismatch');
+}
 
 
 function compileSource(string $source, ?string $baseDir = null, string $target = 'pe'): string
