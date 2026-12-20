@@ -28,6 +28,18 @@ use PhpParser\Node\Scalar;
  */
 final class Compiler
 {
+    /** @var array<string,array<int,string>> Stable AST child names cached per node class. */
+    private static $subNodeNamesCache = [];
+
+    /** Avoid rebuilding identical child-name arrays for every AST node. */
+    private function subNodeNames(Node $node): array
+    {
+        $class = get_class($node);
+        if (!isset(self::$subNodeNamesCache[$class])) {
+            self::$subNodeNamesCache[$class] = $node->getSubNodeNames();
+        }
+        return self::$subNodeNamesCache[$class];
+    }
     /**
      * CMOVcc r64, r/m64 : reg field is the DESTINATION.
      * For "cmovne rax, r11": dest=rax(reg=000,REX.R=0), src=r11(rm=011,REX.B=1)
@@ -212,7 +224,7 @@ final class Compiler
                                     "A void {$label} must not return a value"
                                 );
                             }
-                            foreach ($stmt->getSubNodeNames() as $subName) {
+                            foreach ($this->subNodeNames($stmt) as $subName) {
                                 $child = $stmt->$subName;
                                 if (is_array($child)) {
                                     foreach ($child as $item) if ($item instanceof Node) $todo[] = $item;
@@ -225,7 +237,7 @@ final class Compiler
                 }
             }
 
-            foreach ($node->getSubNodeNames() as $subName) {
+            foreach ($this->subNodeNames($node) as $subName) {
                 $child = $node->$subName;
                 if (is_array($child)) {
                     foreach ($child as $item) if ($item instanceof Node) $stack[] = $item;
@@ -272,7 +284,7 @@ final class Compiler
                     $name = strtolower(ltrim($node->value, '\\'));
                     if (isset($known[$name])) $queue[$name] = true;
                 }
-                foreach ($node->getSubNodeNames() as $subName) {
+                foreach ($this->subNodeNames($node) as $subName) {
                     $child = $node->$subName;
                     if (is_array($child)) {
                         foreach ($child as $item) if ($item instanceof Node) $todo[] = $item;
@@ -428,7 +440,7 @@ final class Compiler
                     }
                 }
             }
-            foreach ($node->getSubNodeNames() as $sub) {
+            foreach ($this->subNodeNames($node) as $sub) {
                 $value = $node->$sub;
                 if ($value instanceof Node) {
                     $stack[] = $value;
@@ -686,7 +698,7 @@ final class Compiler
         }
 
         // Recurse into child nodes.
-        foreach ($node->getSubNodeNames() as $sub) {
+        foreach ($this->subNodeNames($node) as $sub) {
             $v = $node->$sub;
             if ($v instanceof Node\Name) continue;
             if ($v instanceof Node) {
@@ -791,7 +803,7 @@ final class Compiler
     private function annotateNamespace(Node $node, string $ns): void
     {
         $node->setAttribute('aot_namespace', $ns);
-        foreach ($node->getSubNodeNames() as $name) {
+        foreach ($this->subNodeNames($node) as $name) {
             $v = $node->$name;
             if ($v instanceof Node) {
                 $this->annotateNamespace($v, $ns);
@@ -1488,7 +1500,7 @@ final class Compiler
             return true;
         }
         if (!($node instanceof Node)) return false;
-        foreach ($node->getSubNodeNames() as $name) {
+        foreach ($this->subNodeNames($node) as $name) {
             $v = $node->$name;
             if ($this->bodyHasNewStatic($v)) return true;
         }
@@ -1646,7 +1658,7 @@ final class Compiler
                 || $n instanceof Stmt\Function_ || $n instanceof Stmt\ClassLike) {
                 continue;
             }
-            foreach ($n->getSubNodeNames() as $sub) {
+            foreach ($this->subNodeNames($n) as $sub) {
                 $v = $n->$sub;
                 if ($v instanceof Node) {
                     $stack[] = $v;
@@ -5161,7 +5173,7 @@ final class Compiler
             }
             return;
         }
-        foreach ($node->getSubNodeNames() as $sub) {
+        foreach ($this->subNodeNames($node) as $sub) {
             $v = $node->$sub;
             if ($v instanceof Node) {
                 $this->rewriteAnonInNode($v);
@@ -5197,7 +5209,7 @@ final class Compiler
                     }
                 }
             }
-            foreach ($n->getSubNodeNames() as $sub) {
+            foreach ($this->subNodeNames($n) as $sub) {
                 $v = $n->$sub;
                 if ($v instanceof Node) $stack[] = $v;
                 elseif (is_array($v)) {
@@ -10173,7 +10185,7 @@ final class Compiler
                 $found[$n->name] = true;
                 continue; // don't descend into variable name
             }
-            foreach ($n->getSubNodeNames() as $sub) {
+            foreach ($this->subNodeNames($n) as $sub) {
                 $v = $n->$sub;
                 if ($v instanceof Node) {
                     $stack[] = $v;
@@ -10554,7 +10566,7 @@ final class Compiler
                     }
                 }
             }
-            foreach ($n->getSubNodeNames() as $sub) {
+            foreach ($this->subNodeNames($n) as $sub) {
                 $vv = $n->$sub;
                 if ($vv instanceof Node) $stack[] = $vv;
                 elseif (is_array($vv)) {
@@ -10570,7 +10582,7 @@ final class Compiler
         if ($node instanceof Expr\Include_) {
             $node->setAttribute('aot_dir', $dir);
         }
-        foreach ($node->getSubNodeNames() as $name) {
+        foreach ($this->subNodeNames($node) as $name) {
             $v = $node->$name;
             if ($v instanceof Node) {
                 $this->annotateIncludes($v, $dir);
@@ -10601,7 +10613,7 @@ final class Compiler
 
     private function expandNestedIncludes(Node $node, string $dir): void
     {
-        foreach ($node->getSubNodeNames() as $name) {
+        foreach ($this->subNodeNames($node) as $name) {
             $v = $node->$name;
             if (is_array($v) && !empty($v)) {
                 $allStmts = true;
@@ -10715,7 +10727,7 @@ final class Compiler
                         }
                     }
                 }
-                foreach ($candidate->getSubNodeNames() as $subName) {
+                foreach ($this->subNodeNames($candidate) as $subName) {
                     $child = $candidate->$subName;
                     if ($child instanceof Node) {
                         $restoreStack[] = $child;
@@ -10754,7 +10766,7 @@ final class Compiler
             $node->setAttribute('aot_src_file', $file);
             $node->setAttribute('aot_src_dir', $dir);
         }
-        foreach ($node->getSubNodeNames() as $name) {
+        foreach ($this->subNodeNames($node) as $name) {
             $v = $node->$name;
             if ($v instanceof Node) {
                 $this->annotateSourceInfo($v, $file, $dir);
@@ -10976,7 +10988,7 @@ final class Compiler
                     }
                 }
             }
-            foreach ($n->getSubNodeNames() as $sub) {
+            foreach ($this->subNodeNames($n) as $sub) {
                 $v = $n->$sub;
                 if ($v instanceof Node) $stack[] = $v;
                 elseif (is_array($v)) {
@@ -11007,7 +11019,7 @@ final class Compiler
                 }
                 continue;
             }
-            foreach ($n->getSubNodeNames() as $sub) {
+            foreach ($this->subNodeNames($n) as $sub) {
                 $v = $n->$sub;
                 if ($v instanceof Node) $stack[] = $v;
                 elseif (is_array($v)) {
