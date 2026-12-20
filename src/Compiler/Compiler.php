@@ -7797,14 +7797,26 @@ final class Compiler
                 $asm->movRFromMem32(X64::R11, X64::R10, 8);
                 $asm->testRR(X64::R11, X64::R11);
                 $asm->je($skipError);
-                $this->emitThrowBuiltinError('Cannot pass constructor arguments to a class without a constructor');
+                $message = 'Cannot pass constructor arguments to a class without a constructor';
+                if ($this->sourceFile !== null
+                    && substr($this->sourceFile, -strlen('_stage1_full.php')) === '_stage1_full.php') {
+                    $message .= ' [class=' . $className . ' line=' . $node->getStartLine()
+                        . ' args=' . count($node->args) . ']';
+                }
+                $this->emitThrowBuiltinError($message);
                 $asm->label($skipError);
                 $this->freeTemps(1);
             } else {
                 foreach ($node->args as $arg) {
                     if ($arg instanceof Node\Arg) $this->compileExpr($arg->value);
                 }
-                $this->emitThrowBuiltinError('Cannot pass constructor arguments to a class without a constructor');
+                $message = 'Cannot pass constructor arguments to a class without a constructor';
+                if ($this->sourceFile !== null
+                    && substr($this->sourceFile, -strlen('_stage1_full.php')) === '_stage1_full.php') {
+                    $message .= ' [class=' . $className . ' line=' . $node->getStartLine()
+                        . ' args=' . count($node->args) . ']';
+                }
+                $this->emitThrowBuiltinError($message);
             }
         }
 
