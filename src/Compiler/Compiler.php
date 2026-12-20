@@ -7650,9 +7650,32 @@ final class Compiler
         $keySlot = $this->allocTemps(1)[0];
         $valSlot = $this->allocTemps(1)[0];
         if ($target->var instanceof Expr\Variable && is_string($target->var->name)) {
-            $this->scope->setConstString($target->var->name, null);
-            $this->scope->setConstArray($target->var->name, null);
-            $this->scope->clearConstArrayRefVars($target->var->name);
+            $baseName = $target->var->name;
+            $aliases = $this->scope->getConstRefAliases($baseName);
+            $constantKey = $target->dim === null ? null : $this->constIntOf($target->dim);
+            if ($constantKey === null && $target->dim !== null) {
+                $constantKey = $this->constStringOf($target->dim);
+            }
+            if ($constantKey !== null) $constantKey = $this->normalizeArrayKey($constantKey);
+            $constantValue = $valueExpr !== null ? $this->constStringOf($valueExpr) : null;
+            $updatedArrays = [];
+            if ($constantKey !== null && $constantValue !== null) {
+                foreach ($aliases as $aliasName) {
+                    $known = $this->scope->getConstArray($aliasName);
+                    if ($known === null) continue;
+                    $known[$constantKey] = $constantValue;
+                    $updatedArrays[$aliasName] = $known;
+                }
+            }
+            foreach ($aliases as $aliasName) {
+                $this->scope->setConstString($aliasName, null);
+                $this->scope->setConstInt($aliasName, null);
+                if (isset($updatedArrays[$aliasName])) {
+                    $this->scope->setConstArray($aliasName, $updatedArrays[$aliasName]);
+                } else {
+                    $this->scope->setConstArray($aliasName, null);
+                }
+            }
         }
         // Auto-vivify an undefined / null array variable into an empty array.
         if ($target->var instanceof Expr\Variable && is_string($target->var->name)) {
