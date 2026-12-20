@@ -289,7 +289,7 @@ $compiler->setBaseDir(dirname($realInput), $realInput);
 try {
     $compiler->compileProgram($ast);
 } catch (\Throwable $e) {
-    echo 'CFAIL:' . $e->getMessage() . ';';
+    echo 'CFAIL:' . $e->getMessage() . ';TRACE:' . $e->getTraceAsString() . ';';
     exit(2);
 }
 $imports = \Aot\Compiler\Runtime::imports($target);
