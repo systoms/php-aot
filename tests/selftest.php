@@ -1166,6 +1166,33 @@ $g->next();
 $s .= $value[0] . ":" . $copy[0] . ":" . $g->current();
 echo $s;
 SRC, '3,7:1:7', 0],
+    'generator_yield_from_byref_array_cow_preserves_sibling_after_exception' => [<<<'SRC'
+<?php
+function delegatedArrayCowFailure(&$value) {
+    yield $value[0];
+    $value[0] = 7;
+    throw new Exception("cow-failed");
+}
+function parentArrayCowFailure(&$value) {
+    try {
+        yield from delegatedArrayCowFailure($value);
+    } catch (Exception $e) {
+        yield $e->getMessage();
+    }
+    $value[0] = 8;
+    yield $value[0];
+}
+$value = [1];
+$copy = $value;
+$g = parentArrayCowFailure($value);
+$value[0] = 3;
+$s = $g->current() . ",";
+$g->next();
+$s .= $g->current() . ":" . $value[0] . ":" . $copy[0] . ",";
+$g->next();
+$s .= $g->current() . ":" . $value[0] . ":" . $copy[0];
+echo $s;
+SRC, '3,cow-failed:7:1,8:1', 0],
     'generator_yield_from_byref_scalar_preserves_alias_after_send' => [<<<'SRC'
 <?php
 function delegatedScalarReference(&$value) {
