@@ -999,7 +999,7 @@ try {
 }
 $s .= ($g->valid() ? "T" : "F");
 echo $s;
-SRC, 'child,IOB,F', 0],
+SRC, 'IOBchild,B,F', 0],
     'generator_auto_keys' => [<<<'SRC'
 <?php
 function keys() {
