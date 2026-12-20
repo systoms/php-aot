@@ -8591,10 +8591,14 @@ final class Compiler
             if (isset($this->classes[$actual])
                 && in_array($expected, $this->classes[$actual]['ancestors'] ?? [], true)) continue;
             if ($this->implementsInterface($actual, $expected)) continue;
-            throw new \RuntimeException(
-                "Argument " . ($index + 1) . " passed to " . $callable
-                . " must be an instance of " . $expected . ", " . $actual . " given"
-            );
+            $message = "Argument " . ($index + 1) . " passed to " . $callable
+                . " must be an instance of " . $expected . ", " . $actual . " given";
+            if (getenv('AOT_DEBUG_TRACE')) {
+                $message .= " [expected interfaces: "
+                    . implode(', ', $this->classes[$expected]['interfaces'] ?? [])
+                    . "; actual interface known: " . (isset($this->rawInterfaces[$actual]) ? 'yes' : 'no') . "]";
+            }
+            throw new \RuntimeException($message);
         }
     }
 
