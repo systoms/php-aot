@@ -14,7 +14,7 @@ namespace Aot\Backend;
  *
  * This class is only required by the host-side CLI (bin/aot) and is never
  * referenced by tests/_stage1_full.php, so it is never compiled to native code.
- * It reaches X64's fixup list via Reflection and applies every relocation in a
+ * It reaches X64's parallel fixup lists via Reflection and applies every relocation in a
  * single monotonic pass: fixups are appended in emission order, so `at` is
  * non-decreasing and one linear concatenation is O(n).
  */
@@ -29,26 +29,30 @@ final class HostLink
     public static function linkFast(X64 $asm, array $rvaOverrides, int $codeBaseRva = 0x1000): string
     {
         $rc = new \ReflectionClass($asm);
-        $pFix = $rc->getProperty('fixups');
-        $pFix->setAccessible(true);
-        $fixups = $pFix->getValue($asm);
+        $pNames = $rc->getProperty('fixupNames');
+        $pNames->setAccessible(true);
+        $fixupNames = $pNames->getValue($asm);
+        $pOffsets = $rc->getProperty('fixupOffsets');
+        $pOffsets->setAccessible(true);
+        $fixupOffsets = $pOffsets->getValue($asm);
         $labels = $asm->labels();
 
         $code = $asm->code();
         $len = strlen($code);
         $out = '';
         $prev = 0;
-        foreach ($fixups as $f) {
-            $name = $f['name'];
+        $fixupCount = count($fixupNames);
+        for ($i = 0; $i < $fixupCount; $i++) {
+            $name = $fixupNames[$i];
+            $at = $fixupOffsets[$i];
             if (isset($rvaOverrides[$name])) {
                 $target = $rvaOverrides[$name];
             } elseif (isset($labels[$name])) {
                 $target = $codeBaseRva + $labels[$name];
             } else {
-                throw new \RuntimeException("Unresolved label: {$name}");
+                throw new \\RuntimeException("Unresolved label: {$name}");
             }
-            $disp = $target - ($codeBaseRva + $f['at'] + 4);
-            $at = $f['at'];
+            $disp = $target - ($codeBaseRva + $at + 4);
             if ($at > $prev) {
                 $out .= substr($code, $prev, $at - $prev);
             }
