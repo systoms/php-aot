@@ -64,11 +64,6 @@ if ($cmd === 'compile' || $cmd === 'run') {
         elseif ($t === 'pe' || $t === 'windows' || $t === 'win') $target = 'pe';
     }
     $compiler = new Compiler($asm, $data, $target);
-    if (getenv('AOT_DEBUG_TRACE')) {
-        $compiler->traceCb = function ($phase) {
-            if (strpos($phase, 'STD:') === 0) fwrite(STDERR, $phase . PHP_EOL);
-        };
-    }
     $realInput = realpath($input);
     $compiler->setBaseDir(dirname($realInput !== false ? $realInput : $input), $realInput !== false ? $realInput : $input);
     try {
