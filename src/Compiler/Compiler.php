@@ -9835,6 +9835,15 @@ final class Compiler
             $recvStr = $receiver instanceof Scalar\String_
                 ? $receiver->value
                 : $this->constStringOf($receiver);
+            // A [SomeClass::class, 'method'] callable is a static callback.
+            // Treat the ::class expression as its class name rather than
+            // compiling it as an object receiver for an instance method call.
+            if ($recvStr === null && $receiver instanceof Expr\ClassConstFetch
+                && $receiver->name instanceof Node\Identifier
+                && strtolower($receiver->name->toString()) === 'class'
+                && $receiver->class instanceof Node\Name) {
+                $recvStr = $receiver->class->toString();
+            }
             if ($recvStr !== null) {
                 $this->compileStaticCall(new Expr\StaticCall(
                     new Node\Name(ltrim($recvStr, '\\')),
