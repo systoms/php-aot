@@ -17,7 +17,9 @@ use PhpParser\Node\Scalar;
  * Object model (static dispatch, no dynamic variables):
  *   - A class descriptor (collected at compile time) maps property names to
  *     fixed indices and method names to code labels. Inheritance is flattened.
- *   - Object memory: [type=3][prop0][prop1]...  prop i at offset 8+i*8.
+ *   - Object memory: [type=3][classId][prop0][prop1]...  classId at +8,
+ *     property i at +16+i*8. Runtime object helpers and generated property
+ *     accesses share this layout.
  *   - Methods receive $this in RCX, user args in RDX,R8,R9 (+ stack beyond).
  *   - Closures are heap objects [type=4][codeptr][cap0]...; calling loads the
  *     code pointer and performs an indirect call.
