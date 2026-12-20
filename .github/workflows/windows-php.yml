@@ -32,7 +32,7 @@ jobs:
           $archive = Join-Path $env:RUNNER_TEMP 'php-aot-source.zip'
           $extract = Join-Path $env:RUNNER_TEMP 'php-aot-source'
           $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
-          Invoke-WebRequest -Uri 'https://api.github.com/repos/systoms/php-aot/zipball/fix/comprehensive-aot-correctness-2026-12-19' -Headers $headers -OutFile $archive
+          Invoke-WebRequest -Uri 'https://api.github.com/repos/systoms/php-aot/zipball/${{ github.sha }}' -Headers $headers -OutFile $archive
           Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
           $root = Get-ChildItem -LiteralPath $extract -Directory | Select-Object -First 1
           if (-not $root) { throw 'GitHub source archive did not contain a repository directory.' }
