@@ -50,7 +50,7 @@ final class HostLink
             } elseif (isset($labels[$name])) {
                 $target = $codeBaseRva + $labels[$name];
             } else {
-                throw new \\RuntimeException("Unresolved label: {$name}");
+                throw new \RuntimeException("Unresolved label: {$name}");
             }
             $disp = $target - ($codeBaseRva + $at + 4);
             if ($at > $prev) {
