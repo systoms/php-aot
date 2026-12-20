@@ -3,7 +3,6 @@
 namespace Aot\Compiler;
 
 use PhpParser\Node\Stmt;
-use PhpParser\ParserFactory;
 
 /**
  * Built-in function library. The implementations are written in the PHP
@@ -25,7 +24,7 @@ final class Stdlib
     public static function functions(): array
     {
         if (self::$cache !== null) return self::$cache;
-        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+        $parser = new \PhpParser\Parser\Php8(new \PhpParser\Lexer());
         try {
             $stmts = $parser->parse(self::SOURCE);
         } catch (\PhpParser\Error $e) {
