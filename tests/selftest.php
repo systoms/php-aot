@@ -1672,6 +1672,30 @@ $g->next();
 $s .= ($g->valid() ? "T" : "F") . ":" . $value[0] . ":" . $copy[0] . ":" . $copy[1] . ":" . $alias[0] . ":" . $alias[1];
 echo $s;
 SRC, '1,rebind-suspended,16,F:3:1:2:9:7', 0],
+    'generator_nested_yield_from_array_alias_survives_suspended_destruction' => [<<<'SRC'
+<?php
+function deepArrayDestroySuspended(&$value) {
+    yield $value[0];
+    $value[0] = 5;
+    yield $value[1];
+}
+function middleArrayDestroySuspended(&$value) {
+    yield from deepArrayDestroySuspended($value);
+}
+function outerArrayDestroySuspended(&$value) {
+    return yield from middleArrayDestroySuspended($value);
+}
+$value = [1, 2];
+$copy = $value;
+$alias =& $value;
+$g = outerArrayDestroySuspended($value);
+$s = $g->current() . ",";
+unset($g);
+$alias[0] = 9;
+$alias[1] = 7;
+$s .= $value[0] . ":" . $value[1] . ":" . $copy[0] . ":" . $copy[1];
+echo $s;
+SRC, '1,9:7:1:2', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
