@@ -10353,15 +10353,32 @@ final class Compiler
             throw new \RuntimeException("include parse error in '{$path}': " . $e->getMessage());
         }
         if ($embeddedStdlib !== null) {
-            foreach ($ast ?? [] as $top) {
-                if (!($top instanceof Stmt\Class_)) continue;
-                if (strtolower($top->name->toString()) !== 'stdlib') continue;
-                foreach ($top->stmts as $member) {
-                    if (!($member instanceof Stmt\ClassConst)) continue;
-                    foreach ($member->consts as $constant) {
-                        if ($constant->name->toString() === 'SOURCE'
-                            && $constant->value instanceof Scalar\String_) {
-                            $constant->value->value = $embeddedStdlib;
+            // Included files may wrap declarations in Stmt\Namespace_ nodes;
+            // walk the complete AST rather than inspecting only top-level
+            // statements, otherwise Stdlib::SOURCE remains the placeholder.
+            $restoreStack = $ast ?? [];
+            while (!empty($restoreStack)) {
+                $candidate = array_pop($restoreStack);
+                if (!($candidate instanceof Node)) continue;
+                if ($candidate instanceof Stmt\Class_
+                    && strtolower($candidate->name->toString()) === 'stdlib') {
+                    foreach ($candidate->stmts as $member) {
+                        if (!($member instanceof Stmt\ClassConst)) continue;
+                        foreach ($member->consts as $constant) {
+                            if ($constant->name->toString() === 'SOURCE'
+                                && $constant->value instanceof Scalar\String_) {
+                                $constant->value->value = $embeddedStdlib;
+                            }
+                        }
+                    }
+                }
+                foreach ($candidate->getSubNodeNames() as $subName) {
+                    $child = $candidate->$subName;
+                    if ($child instanceof Node) {
+                        $restoreStack[] = $child;
+                    } elseif (is_array($child)) {
+                        foreach ($child as $item) {
+                            if ($item instanceof Node) $restoreStack[] = $item;
                         }
                     }
                 }
