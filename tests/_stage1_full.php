@@ -271,7 +271,12 @@ $code = file_get_contents($root . $input);
 if ($code === false) { echo 'NOINPUT:' . $input . ';'; exit(1); }
 $lexer = new \PhpParser\Lexer([]);
 $parser = new \PhpParser\Parser\Php8($lexer);
-$ast = $parser->parse($code);
+try {
+    $ast = $parser->parse($code);
+} catch (\\Throwable $e) {
+    echo 'PARSEFAIL:' . $e->getMessage() . ';';
+    exit(2);
+}
 if ($ast === null) { echo 'PARSEFAIL;'; exit(1); }
 $asm = new \Aot\Backend\X64();
 $data = new \Aot\Compiler\DataSection();
