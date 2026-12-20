@@ -161,3 +161,33 @@ Before reclaiming generator resources, the implementation must establish:
    the ELF allocator's actual allocation granularity.
 4. Tests proving that finalization does not invalidate a still-reachable
    generator, delegated generator, yielded value, or exception path.
+
+
+### Generator argument ownership audit
+
+The two capture helpers currently allocate a private qword buffer with
+`rt_alloc` and copy the raw argument words into it. The copy loops do not call
+`rt_share`, and the helpers do not record an ownership bitmap or a value-kind
+descriptor for the copied slots. The generator wrapper separately stores the
+four register arguments directly in the generator object.
+
+This is an observed implementation detail, not proof of a use-after-free: the
+correct interpretation depends on the compiler's call-site argument ownership
+convention and on how the generated generator body consumes those slots. Until
+that convention is traced end-to-end, neither adding `rt_release` to capture
+nor clearing argument slots at completion is safe. In particular, blindly
+sharing every qword would be incorrect because raw arguments can include
+non-managed values and sentinel words.
+
+Required next checks before changing the implementation:
+
+1. Trace ordinary function-call argument preparation, including array/string
+   sharing and ownership transfer, for register and stack arguments.
+2. Compare that path with generator wrapper calls for fixed, optional, and
+   variadic parameters.
+3. Determine whether generator-body parameter binding consumes, borrows, or
+   transfers each captured value.
+4. Add aliasing tests where the caller mutates or releases an array/string after
+   generator creation but before its first resume, and where the generator is
+   resumed more than once.
+5. Only then add typed capture metadata and balanced release behavior.
