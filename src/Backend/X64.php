@@ -740,7 +740,7 @@ final class X64
         // the temporary lookup table; otherwise an absent offset is silently read
         // as null and can produce a plausible but invalid relocation.
         if (count($dataNames) !== count($dataOffsets)) {
-            throw new \\InvalidArgumentException('X64::link dataNames and dataOffsets must have equal lengths');
+            throw new \InvalidArgumentException('X64::link dataNames and dataOffsets must have equal lengths');
         }
         // Build a flat open-addressing index over external overrides and
         // data labels. Internal labels already have a persistent index and are
