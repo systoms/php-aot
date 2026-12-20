@@ -196,9 +196,11 @@ idempotent across normal completion, exception escape, delegation, and close.
 `rt_gen_throw` now follows the same ownership protocol as `rt_gen_send`:
 it shares the incoming exception before releasing the previous `OFF_SENT` owner,
 then installs the new value and action. This covers both an unstarted generator
-(primed throw) and a suspended generator. At the yield boundary, the exception
-owner is transferred to `rt_throw` by clearing `OFF_SENT` before unwinding;
-the slot therefore cannot later release the same owner a second time.
+(primed throw) and a suspended generator. At the yield boundary, `rt_throw` publishes a borrowed pointer through
+`__aot_exc`; `OFF_SENT` remains the owning generator slot. Clearing that slot
+before the catch path takes its own reference invalidates the exception channel
+and can corrupt delegated-generator unwinding. The generator slot remains
+responsible for the owner until a dedicated, tested cleanup path is available.
 
 The self-test suite now includes replacement of an existing sent value by
 `throw()` and delivery of `throw()` to a generator before its first resume.
