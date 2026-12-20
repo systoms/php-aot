@@ -1013,6 +1013,21 @@ $fixed[0] = 22;
 $tail = "after";
 echo $g->current();
 SRC, '11:before', 0],
+    'generator_byref_parameter_preserves_alias' => [<<<'SRC'
+<?php
+function delayedReference(&$value) {
+    yield $value;
+    $value = 9;
+    yield $value;
+}
+$value = 1;
+$g = delayedReference($value);
+$value = 2;
+$s = $g->current() . ",";
+$g->next();
+$s .= $value . ":" . $g->current();
+echo $s;
+SRC, '2,9:9', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
