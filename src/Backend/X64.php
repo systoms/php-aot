@@ -86,10 +86,8 @@ final class X64
     /** (Re)allocate the label hash table with the given capacity (power of two). */
     private function labelInit(int $cap): void
     {
-        $this->labelSlots = [];
-        for ($i = 0; $i < $cap; $i++) {
-            $this->labelSlots[$i] = 0;
-        }
+        // Allocate the complete slot vector in one operation.
+        $this->labelSlots = array_fill(0, $cap, 0);
         $this->labelMask = $cap - 1;
         $n = count($this->labelNames);
         for ($j = 0; $j < $n; $j++) {
