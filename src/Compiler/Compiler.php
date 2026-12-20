@@ -7430,7 +7430,7 @@ final class Compiler
                 $asm->jne($dupL);
                 $asm->movMem0FromR(X64::R10, X64::RAX);
                 $asm->movImm(X64::R11, 1);
-                $asm->movMem32FromR(X64::R10, Value::REF_VALUE_OFFSET, X64::R11);
+                $asm->movMem32FromR(X64::R10, 8, X64::R11);
                 $asm->movImm(X64::RAX, Value::TRUE_);
                 $asm->jmp($doneL);
                 $asm->label($dupL);
