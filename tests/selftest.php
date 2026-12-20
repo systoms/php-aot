@@ -1013,6 +1013,24 @@ $fixed[0] = 22;
 $tail = "after";
 echo $g->current();
 SRC, '11:before', 0],
+    'generator_default_throws_on_first_resume' => [<<<'SRC'
+<?php
+function generatorDefaultFailure() {
+    throw new Exception("default-failed");
+}
+function delayedDefaultFailure($value = generatorDefaultFailure()) {
+    yield $value;
+}
+$g = delayedDefaultFailure();
+echo "created:";
+try {
+    $g->current();
+} catch (Exception $e) {
+    echo $e->getMessage();
+}
+echo ":";
+echo $g->valid() ? "T" : "F";
+SRC, 'created:default-failed:F', 0],
     'generator_finished_repeat_resume' => [<<<'SRC'
 <?php
 function onceOnly() {
