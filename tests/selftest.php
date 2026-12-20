@@ -1209,6 +1209,23 @@ $g->next();
 $s .= $g->current() . ":" . $alias[0];
 echo $s;
 SRC, '1,9:9', 0],
+    'generator_byref_array_unset_rebind_keeps_original_reference' => [<<<'SRC'
+<?php
+function delayedReboundArrayReference(&$value) {
+    yield $value[0];
+    $value[0] = 9;
+    yield $value[0];
+}
+$value = [1];
+$alias =& $value;
+$g = delayedReboundArrayReference($value);
+unset($value);
+$value = [3];
+$s = $g->current() . ",";
+$g->next();
+$s .= $value[0] . ":" . $alias[0] . ":" . $g->current();
+echo $s;
+SRC, '1,3:9:9', 0],
     'generator_yield_from_byref_scalar_preserves_alias_after_send' => [<<<'SRC'
 <?php
 function delegatedScalarReference(&$value) {
