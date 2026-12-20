@@ -61,6 +61,7 @@ final class GeneratorRuntime
         $data->addCString("Cannot get return value of a generator that hasn't returned", 's_gen_getreturn_err');
         $data->addCString('Generator passed to yield from was aborted without proper return and is unable to continue', 's_gen_yf_aborted');
         $data->addCString('Impossible to yield from the Generator being currently run', 's_gen_yf_running');
+        $data->addCString('Cannot resume a generator that is already running', 's_gen_reentrant_err');
 
         self::emitSwitch($asm);
         self::emitError($asm);
@@ -418,6 +419,23 @@ final class GeneratorRuntime
         $asm->movRR(X64::RBP, X64::RSP);
         $asm->subImm(X64::RSP, 96);
         $asm->movToBp(-8, X64::RCX);          // gen
+
+        // A generator may not resume itself (directly or through a nested
+        // call) while its body is active. Check before replacing the caller's
+        // handler head or switching stacks; the error is thrown on the
+        // currently active generator stack so an enclosing try/catch can
+        // handle it without corrupting the suspended context.
+        $asm->movRFromMem32(X64::RAX, X64::RCX, self::OFF_BUSY);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_gen_res_not_busy');
+        $asm->leaRip(X64::RCX, 's_gen_reentrant_err');
+        $asm->movImm(X64::RDX, strlen('Cannot resume a generator that is already running'));
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_gen_error');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
+        $asm->label('rt_gen_res_not_busy');
+
         $asm->leaRip(X64::R10, '__aot_handler_head');
         $asm->movRFromMem0(X64::R11, X64::R10);
         $asm->movToBp(-16, X64::R11);         // H
