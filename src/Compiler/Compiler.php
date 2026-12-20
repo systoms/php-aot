@@ -7734,11 +7734,18 @@ final class Compiler
                     $this->unsupported($target);
                     continue;
                 }
-                // The nested array is now owned by a child destructuring
-                // frame as well as by its parent bucket. Retain that ownership
-                // so a later by-reference insertion performs COW instead of
-                // mutating sibling arrays that share the parent payload.
+                // A nested by-reference destructuring frame must detach
+                // its child before binding even an existing bucket: ref_at
+                // binds directly to the bucket and does not itself COW-split
+                // the array. Keep a separate temporary owner so the recursive
+                // writeback can safely transfer the result into the parent.
                 $asm->movRR(X64::RCX, X64::RAX);
+                if ($this->listContainsByRefItem($target)) {
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_array_cow');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->movRR(X64::RCX, X64::RAX);
+                }
                 $asm->subImm(X64::RSP, 32);
                 $asm->call('rt_share');
                 $asm->addImm(X64::RSP, 32);
