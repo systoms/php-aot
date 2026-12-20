@@ -1000,6 +1000,40 @@ try {
 $s .= ($g->valid() ? "T" : "F");
 echo $s;
 SRC, 'IOchild,B,F', 0],
+    'generator_yield_from_three_level_finally_exception' => [<<<'SRC'
+<?php
+function deepestFailure() {
+    try {
+        yield "leaf";
+        throw new Exception("deep");
+    } finally {
+        echo "I";
+    }
+}
+function middleFailure() {
+    try {
+        yield from deepestFailure();
+    } finally {
+        echo "M";
+    }
+}
+function outerFailure() {
+    try {
+        yield from middleFailure();
+    } finally {
+        echo "O";
+    }
+}
+$g = outerFailure();
+$s = $g->current() . ",";
+try {
+    $g->next();
+} catch (Exception $e) {
+    $s .= $e->getMessage() . ",";
+}
+$s .= ($g->valid() ? "T" : "F");
+echo $s;
+SRC, 'IMOleaf,deep,F', 0],
     'generator_auto_keys' => [<<<'SRC'
 <?php
 function keys() {
