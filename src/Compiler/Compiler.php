@@ -8473,12 +8473,12 @@ final class Compiler
     private function resolveClassName(Node\Name $name): ?string
     {
         $n = $name->toString();
-        $lower = strtolower($n);
-        if ($lower === 'self' || $lower === 'static') {
+        // Avoid allocating a lowercased copy for ordinary class names.
+        if (strcasecmp($n, 'self') === 0 || strcasecmp($n, 'static') === 0) {
             if ($this->constEvalClass !== null) return $this->constEvalClass;
             return $this->currentClass;
         }
-        if ($lower === 'parent') {
+        if (strcasecmp($n, 'parent') === 0) {
             $owner = $this->constEvalClass ?? $this->currentClass;
             if ($owner !== null && isset($this->classes[$owner]['ancestors'][1])) {
                 return $this->classes[$owner]['ancestors'][1];
