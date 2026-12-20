@@ -10334,7 +10334,7 @@ final class Compiler
         // the Php8 parser cannot consume. The plain Php8 + Lexer combination
         // parses all PHP 8+ sources here without token emulation.
         if ($this->cachedParser === null) {
-            $this->cachedParser = new \PhpParser\Parser\Php8(new \PhpParser\Lexer([]));
+            $this->cachedParser = new \PhpParser\Parser\Php8(new \PhpParser\Lexer());
         }
         $parser = $this->cachedParser;
         try {
