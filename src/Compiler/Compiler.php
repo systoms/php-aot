@@ -381,6 +381,9 @@ final class Compiler
             $tc = $this->traceCb; if ($tc !== null) $tc('F:' . $fn->name->toString());
             $this->emitUserFunction($fn);
         }
+        // The standard-library AST is no longer needed once its reachable
+        // function bodies have been emitted.
+        unset($sf, $stdlibReachable, $stdlibToEmit, $fn);
         $tc = $this->traceCb; if ($tc !== null) $tc('P9');
 
         // Class methods. Inherited methods keep the declaring class as owner,
@@ -396,9 +399,11 @@ final class Compiler
         $tc = $this->traceCb; if ($tc !== null) $tc('P10');
         $this->scope = new Scope('main');
         $this->emitUserMain();
-        // Main statements have been emitted; do not retain the full AST on a
-        // long-lived Compiler instance after compilation.
+        // Main statements have been emitted. Drop both the property and
+        // compileProgram's local AST references; clearing only mainAst would
+        // leave the same top-level tree reachable until this method returns.
         $this->mainAst = [];
+        unset($ast, $node);
         $tc = $this->traceCb; if ($tc !== null) $tc('P11');
 
         // Closure bodies may themselves create closures -> drain the queue.
