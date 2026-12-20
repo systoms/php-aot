@@ -8128,11 +8128,11 @@ final class Compiler
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp($objSlot, X64::RAX);
 
-        // Write runtime class id at [obj+8].
+        // Write the runtime class id in the object header.
         $classId = $this->classes[$className]['classId'] ?? Value::encodeInt(0);
         $asm->movRFromBp(X64::R10, $objSlot);
         $asm->movImm(X64::R11, $classId);
-        $asm->movMem32FromR(X64::R10, 8, X64::R11);
+        $asm->movMem32FromR(X64::R10, Value::OBJECT_CLASS_ID_OFFSET, X64::R11);
 
         // Uninitialized readonly properties use the UNDEF sentinel; assigning
         // to an already-initialized readonly slot throws at runtime.
@@ -9091,7 +9091,7 @@ final class Compiler
             $targetSlot = $this->allocTemps(1)[0];
             // Dynamic dispatch: RAX = [obj+8] (tagged class id), R10 = slot.
             $asm->movRFromBp(X64::R10, $objSlot);
-            $asm->movRFromMem32(X64::RAX, X64::R10, 8);
+            $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
             $asm->movImm(X64::R10, $this->methodSlots[$mname]);
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_dispatch');
@@ -9108,7 +9108,7 @@ final class Compiler
         $fixBase = $this->pendingRefTempBase;
         // Dynamic dispatch: RAX = [obj+8] (tagged class id), R10 = slot.
         $asm->movRFromBp(X64::R10, $objSlot);
-        $asm->movRFromMem32(X64::RAX, X64::R10, 8);
+        $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
         $asm->movImm(X64::R10, $this->methodSlots[$mname]);
         $asm->call('rt_dispatch');
         $asm->movRR(X64::R11, X64::RAX);
@@ -9408,9 +9408,9 @@ final class Compiler
         $asm->cmpImm(X64::RAX, Value::encodeInt(5));
         $asm->jne($falseLabel);
 
-        // Read classId at [obj+8].
+        // Read the class id from the object header.
         $asm->movRFromBp(X64::R10, $s->scratch(14));
-        $asm->movRFromMem32(X64::R10, X64::R10, 8);
+        $asm->movRFromMem32(X64::R10, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
 
         // Compare object's concrete class id against target class + descendants.
         foreach ($descIds as $did) {
