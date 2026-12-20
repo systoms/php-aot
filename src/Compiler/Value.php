@@ -33,6 +33,17 @@ final class Value
     const TYPE_CLASS   = 5;
     const TYPE_REF     = 6;   // box cell backing PHP references: [type=6][value]
 
+    // Heap payload layout. Keep these offsets centralized: object ownership
+    // metadata must be introduced without silently shifting class/property,
+    // closure-capture, or reference-box accesses in generated code.
+    const HEAP_TYPE_OFFSET             = 0;
+    const OBJECT_CLASS_ID_OFFSET       = 8;
+    const OBJECT_PROPERTIES_OFFSET     = 16;
+    const CLOSURE_CODE_OFFSET          = 8;
+    const CLOSURE_CAPTURES_OFFSET      = 16;
+    const REF_VALUE_OFFSET             = 8;
+    const HEAP_HEADER_SIZE             = 8;
+
     /**
      * Special immediate marking an omitted call argument. Argument registers
      * and stack slots for missing parameters are filled with this sentinel so
