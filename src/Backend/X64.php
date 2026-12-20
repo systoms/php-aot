@@ -37,8 +37,10 @@ final class X64
     /** @var int */
     private $labelMask = -1;
 
-    /** @var array<int,array{name:string,kind:string}> disp field offset => fixup */
-    private $fixups = [];
+    /** @var array<int,string> label name for each disp32 fixup */
+    private $fixupNames = [];
+    /** @var array<int,int> displacement-field offset (parallel to $fixupNames) */
+    private $fixupOffsets = [];
 
     public function __construct()
     {
@@ -166,7 +168,8 @@ final class X64
         $this->buf->byte((($reg & 7) << 3) | 0x05);
         $dispOffset = $this->buf->offset();
         $this->buf->i32(0);
-        $this->fixups[] = ['name' => $label, 'kind' => 'disp32', 'at' => $dispOffset];
+        $this->fixupNames[] = $label;
+        $this->fixupOffsets[] = $dispOffset;
         return $this;
     }
 
@@ -176,7 +179,8 @@ final class X64
         $this->buf->byte(0x48)->byte(0x8B)->byte(0x05); // mov rax,[rip+disp32]
         $dispOffset = $this->buf->offset();
         $this->buf->i32(0);
-        $this->fixups[] = ['name' => $label, 'kind' => 'disp32', 'at' => $dispOffset];
+        $this->fixupNames[] = $label;
+        $this->fixupOffsets[] = $dispOffset;
         return $this;
     }
 
@@ -453,7 +457,8 @@ final class X64
         $this->buf->byte(0x0F)->byte(0xB6)->byte(0x05);
         $dispOffset = $this->buf->offset();
         $this->buf->i32(0);
-        $this->fixups[] = ['name' => $label, 'kind' => 'disp32', 'at' => $dispOffset];
+        $this->fixupNames[] = $label;
+        $this->fixupOffsets[] = $dispOffset;
         return $this;
     }
 
@@ -569,7 +574,8 @@ final class X64
         $this->buf->byte(0x0F)->byte(0x80 + $cc);
         $dispOffset = $this->buf->offset();
         $this->buf->i32(0);
-        $this->fixups[] = ['name' => $label, 'kind' => 'disp32', 'at' => $dispOffset];
+        $this->fixupNames[] = $label;
+        $this->fixupOffsets[] = $dispOffset;
         return $this;
     }
 
@@ -578,7 +584,8 @@ final class X64
         $this->buf->byte(0xE9);
         $dispOffset = $this->buf->offset();
         $this->buf->i32(0);
-        $this->fixups[] = ['name' => $label, 'kind' => 'disp32', 'at' => $dispOffset];
+        $this->fixupNames[] = $label;
+        $this->fixupOffsets[] = $dispOffset;
         return $this;
     }
 
@@ -599,7 +606,8 @@ final class X64
         $this->buf->byte(0xE8);
         $dispOffset = $this->buf->offset();
         $this->buf->i32(0);
-        $this->fixups[] = ['name' => $label, 'kind' => 'disp32', 'at' => $dispOffset];
+        $this->fixupNames[] = $label;
+        $this->fixupOffsets[] = $dispOffset;
         return $this;
     }
 
@@ -609,7 +617,8 @@ final class X64
         $this->buf->byte(0xFF)->byte(0x15);
         $dispOffset = $this->buf->offset();
         $this->buf->i32(0);
-        $this->fixups[] = ['name' => $label, 'kind' => 'disp32', 'at' => $dispOffset];
+        $this->fixupNames[] = $label;
+        $this->fixupOffsets[] = $dispOffset;
         return $this;
     }
 
@@ -794,8 +803,9 @@ final class X64
                 $h = ($h + 1) & $mask;
             }
         }
-        foreach ($this->fixups as $f) {
-            $name = $f['name'];
+        $fixupCount = count($this->fixupNames);
+        for ($fixupIndex = 0; $fixupIndex < $fixupCount; $fixupIndex++) {
+            $name = $this->fixupNames[$fixupIndex];
             $h = self::hashKey($name) & $mask;
             $targetRva = -1;
             while (true) {
@@ -813,8 +823,9 @@ final class X64
             if ($targetRva < 0) {
                 throw new \RuntimeException("Unresolved label: {$name}");
             }
-            $disp = $targetRva - ($codeBaseRva + $f['at'] + 4);
-            $this->buf->patchI32($f['at'], $disp);
+            $at = $this->fixupOffsets[$fixupIndex];
+            $disp = $targetRva - ($codeBaseRva + $at + 4);
+            $this->buf->patchI32($at, $disp);
         }
         return $this;
     }
