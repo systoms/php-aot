@@ -415,6 +415,28 @@ final class Compiler
         $this->emitEntryPoint();
         $this->emitDispatchTables();
         $tc = $this->traceCb; if ($tc !== null) $tc('P12');
+
+        // Code and data sections now contain the complete output. Release
+        // compile-only metadata that retains AST nodes so long-lived callers
+        // do not keep the full source tree alive after a large compilation.
+        $this->classes = [];
+        $this->rawClasses = [];
+        $this->interfaces = [];
+        $this->rawInterfaces = [];
+        $this->rawTraits = [];
+        $this->functions = [];
+        $this->functionParamTypes = [];
+        $this->functionParamCounts = [];
+        $this->functionParams = [];
+        $this->functionParamByRef = [];
+        $this->functionVariadic = [];
+        $this->functionGenerators = [];
+        $this->anonClassNodes = [];
+        $this->globalConstDefaults = [];
+        $this->staticPropDefaults = [];
+        $this->staticLocalDefaults = [];
+        $this->finallyByDepth = [];
+        $this->cachedParser = null;
     }
 
     /**
