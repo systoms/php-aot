@@ -51,8 +51,8 @@ run_compiler() {
   else
     local rc=$?
     if [[ -s "$diagnostic" ]]; then
-      echo "UNCAUGHT_OBJECT_RAW (type, class-id):" >&2
-      od -An -tx8 "$diagnostic" >&2 || true
+      echo "UNCAUGHT_EXCEPTION_CLASS:" >&2
+      cat "$diagnostic" >&2 || true
     fi
     rm -f "$diagnostic"
     return "$rc"
