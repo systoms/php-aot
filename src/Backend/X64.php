@@ -742,17 +742,15 @@ final class X64
         $keys = [];
         $vals = [];
         $count = 0;
-        $cap = 64;
-        $labelCount = count($this->labelNames);
         $dataCount = count($dataNames);
-        $total = count($rvaOverrides) + $dataCount + $labelCount;
+        // Internal labels already have a persistent index on this assembler.
+        // Keep the temporary link index limited to external overrides/data.
+        $total = count($rvaOverrides) + $dataCount;
+        $cap = 64;
         while ($cap < $total * 2 + 16) {
             $cap = $cap + $cap;
         }
-        $slots = [];
-        for ($i = 0; $i < $cap; $i++) {
-            $slots[$i] = 0;
-        }
+        $slots = array_fill(0, $cap, 0);
         $mask = $cap - 1;
         foreach ($rvaOverrides as $name => $rva) {
             $h = self::hashKey($name) & $mask;
@@ -784,26 +782,6 @@ final class X64
                 $h = ($h + 1) & $mask;
             }
         }
-        for ($j = 0; $j < $labelCount; $j++) {
-            $name = $this->labelNames[$j];
-            $off = $this->labelOffsets[$j];
-            $h = self::hashKey($name) & $mask;
-            while (true) {
-                $si = $slots[$h];
-                if ($si === 0) {
-                    $keys[] = $name;
-                    $vals[] = $codeBaseRva + $off;
-                    $count++;
-                    $slots[$h] = $count;
-                    break;
-                }
-                $k = $keys[$si - 1];
-                if ($k === $name) {
-                    break;
-                }
-                $h = ($h + 1) & $mask;
-            }
-        }
         $fixupCount = count($this->fixupNames);
         for ($fixupIndex = 0; $fixupIndex < $fixupCount; $fixupIndex++) {
             $name = $this->fixupNames[$fixupIndex];
@@ -822,7 +800,11 @@ final class X64
                 $h = ($h + 1) & $mask;
             }
             if ($targetRva < 0) {
-                throw new \RuntimeException("Unresolved label: {$name}");
+                $labelOffset = $this->labelOffset($name);
+                if ($labelOffset < 0) {
+                    throw new \RuntimeException("Unresolved label: {$name}");
+                }
+                $targetRva = $codeBaseRva + $labelOffset;
             }
             $at = $this->fixupOffsets[$fixupIndex];
             $disp = $targetRva - ($codeBaseRva + $at + 4);
