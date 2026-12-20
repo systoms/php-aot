@@ -909,6 +909,19 @@ $h->next();
 $s .= "|" . ($h->valid() ? "1" : "0") . "," . $h->getReturn();
 echo $s;
 SRC, 'SMESMEITa1b2|1,a,1|2,b,1|0,9', 0],
+    'generator_current_replacement_preserves_array_cow' => [<<<'SRC'
+<?php
+function yieldedArrays() {
+    yield ["v" => 1];
+    yield ["v" => 2];
+}
+$g = yieldedArrays();
+$first = $g->current();
+$g->next();
+$second = $g->current();
+$first["v"] = 9;
+echo $first["v"] . $second["v"];
+SRC, '92', 0],
     'generator_send_throw' => [<<<'SRC'
 <?php
 function echoer() {
