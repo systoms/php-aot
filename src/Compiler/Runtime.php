@@ -275,15 +275,6 @@ final class Runtime
         $asm->jmpReg(X64::RAX);
 
         $asm->label('rt_throw_uncaught');
-        // Preserve the thrown value in the uncaught path so a self-hosted
-        // compiler failure is observable instead of silently exiting 255.
-        $asm->leaRip(X64::R10, '__aot_exc');
-        $asm->movRFromMem0(X64::RCX, X64::R10);
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_to_string');
-        $asm->movRR(X64::RCX, X64::RAX);
-        $asm->call('rt_print');
-        $asm->addImm(X64::RSP, 32);
         $asm->movImm(X64::RCX, 255);
         $asm->subImm(X64::RSP, 40);
         $asm->call('rt_os_exit');
