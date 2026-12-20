@@ -50,6 +50,9 @@ final class Scope
     /** Constant integer facts for variables, used for dynamic-name array indexes. */
     private $constInts = [];
 
+    /** @var array<string,array<int|string,string>> array name => key => referenced variable */
+    private $constArrayRefVars = [];
+
     /** @var array<string,string> variable name => data label for global-backed storage */
     private $globalAliases = [];
 
@@ -201,6 +204,28 @@ final class Scope
         return $this->constArrays[$name] ?? null;
     }
 
+    /** Track array elements that alias simple variables by reference. */
+    public function setConstArrayRefVars(string $name, array $refs): void
+    {
+        if (empty($refs) || isset($this->globalAliases[$name])) {
+            unset($this->constArrayRefVars[$name]);
+            return;
+        }
+        $this->constArrayRefVars[$name] = $refs;
+    }
+
+    /** Return the variable aliased by a known array key, if any. */
+    public function getConstArrayRefVar(string $name, $key): ?string
+    {
+        if (isset($this->globalAliases[$name])) return null;
+        return $this->constArrayRefVars[$name][$key] ?? null;
+    }
+
+    public function clearConstArrayRefVars(string $name): void
+    {
+        unset($this->constArrayRefVars[$name]);
+    }
+
     /** Record (or clear, with null) the constant integer held by a variable. */
     public function setConstInt(string $name, ?int $value): void
     {
@@ -223,6 +248,7 @@ final class Scope
     {
         $this->constStrings = [];
         $this->constArrays = [];
+        $this->constArrayRefVars = [];
         $this->constInts = [];
     }
 
