@@ -1242,6 +1242,29 @@ $alias[0] = 11;
 $s .= ($g->valid() ? "T" : "F") . ":" . $value[0] . ":" . $alias[0];
 echo $s;
 SRC, '1,F:11:11', 0],
+    'generator_yield_from_byref_array_alias_survives_exception' => [<<<'SRC'
+<?php
+function delegatedThrowArrayReference(&$value) {
+    yield $value[0];
+    $value[0] = 9;
+    throw new Exception("delegated-failed");
+}
+function parentThrowArrayReference(&$value) {
+    return yield from delegatedThrowArrayReference($value);
+}
+$value = [1];
+$alias =& $value;
+$g = parentThrowArrayReference($value);
+$s = $g->current() . ",";
+try {
+    $g->next();
+} catch (Exception $e) {
+    $s .= $e->getMessage() . ":";
+}
+$alias[0] = 11;
+$s .= ($g->valid() ? "T" : "F") . ":" . $value[0] . ":" . $alias[0];
+echo $s;
+SRC, '1,delegated-failed:F:11:11', 0],
     'generator_yield_from_byref_array_alias_survives_completion' => [<<<'SRC'
 <?php
 function delegatedCompleteArrayReference(&$value) {
