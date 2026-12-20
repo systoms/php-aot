@@ -1193,6 +1193,22 @@ $g->next();
 $s .= $g->current() . ":" . $value[0] . ":" . $copy[0];
 echo $s;
 SRC, '3,cow-failed:7:1,8:8:1', 0],
+    'generator_byref_array_alias_survives_caller_unset' => [<<<'SRC'
+<?php
+function delayedUnsetArrayReference(&$value) {
+    yield $value[0];
+    $value[0] = 9;
+    yield $value[0];
+}
+$value = [1];
+$alias =& $value;
+$g = delayedUnsetArrayReference($value);
+unset($value);
+$s = $g->current() . ",";
+$g->next();
+$s .= $g->current() . ":" . $alias[0];
+echo $s;
+SRC, '1,9:9', 0],
     'generator_yield_from_byref_scalar_preserves_alias_after_send' => [<<<'SRC'
 <?php
 function delegatedScalarReference(&$value) {
