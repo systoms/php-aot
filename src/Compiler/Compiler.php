@@ -9520,10 +9520,18 @@ final class Compiler
             else $asm->movImm(X64::RAX, Value::encodeInt(0));
             $asm->movToBp($targetKey, X64::RAX);
             $asm->movRFromBp(X64::RCX, $targetBase);
-            $asm->movRFromBp(X64::RDX, $targetKey);
-            $asm->movRFromBp(X64::R8, $sourceBox);
-            $asm->subImm(X64::RSP, 32);
-            $asm->call('rt_array_bind_ref');
+            if ($node->var->dim === null) {
+                // Appending a bucket reference must preserve existing numeric
+                // keys; binding key 0 would silently replace the first bucket.
+                $asm->movRFromBp(X64::RDX, $sourceBox);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_array_append_arr');
+            } else {
+                $asm->movRFromBp(X64::RDX, $targetKey);
+                $asm->movRFromBp(X64::R8, $sourceBox);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_array_bind_ref');
+            }
             $asm->addImm(X64::RSP, 32);
             $asm->movToBp($targetBase, X64::RAX);
             $this->emitLValueRawStore($node->var->var, $targetBase);
