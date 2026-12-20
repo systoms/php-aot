@@ -395,6 +395,9 @@ final class Compiler
                 $this->emitMethod($className, $methodName, $meta);
             }
         }
+        // Foreach variables otherwise keep the final class/method descriptor
+        // (and its AST nodes) alive even after the metadata arrays are cleared.
+        unset($info, $meta);
 
         $tc = $this->traceCb; if ($tc !== null) $tc('P10');
         $this->scope = new Scope('main');
@@ -417,6 +420,7 @@ final class Compiler
         }
         // Closure AST nodes are no longer needed once the queue is drained.
         $this->pendingClosures = [];
+        unset($clo);
 
         $this->emitEnumInit();
         $this->emitStaticInit();
