@@ -2211,7 +2211,7 @@ class C {
 }
 function f() { return __FUNCTION__ . '|' . __METHOD__ . '|' . (__CLASS__ === '' ? 'empty' : 'bad'); }
 echo (new C())->t() . '|' . (new C())->m() . '|' . f() . '|' . C::K . '|' . (new C())->p . '|' . __NAMESPACE__ . '|' . basename(__FILE__) . '|' . basename(__DIR__);
-SRC, 'Demo\C|Demo\T|Demo\T::t|t|Demo\{closure}|Demo\{closure}|Demo\C||Demo\f|Demo\f|empty|Demo\C|Demo\C|Demo|main.php|fixtures', 0],
+SRC, 'Demo\\C|Demo\\T|Demo\\T::t|t|Demo\\{closure}|Demo\\{closure}|Demo\\C||Demo\\f|Demo\\f|empty|Demo\\C|Demo\\C|Demo|main.php|fixtures', 0],
     'magic_line' => ["<?php\n\necho __LINE__;", "3", 0],
     'anonymous_class' => [<<<'SRC'
 <?php
@@ -2241,11 +2241,11 @@ SRC, 'yn|5|x|5|1||1|8|1|11|integer,string,array,NULL', 0],
 <?php
 $o = strcmp('a', 'b') . '|' . strcasecmp('A', 'a') . '|' . strncmp('abc', 'abd', 2) . '|' . strncasecmp('ABC', 'abd', 2) . '|';
 $o .= stripos('Hello', 'l') . '|' . ucwords('hello world') . '|' . substr_count('banana', 'an') . '|';
-$o .= str_ireplace('A', 'x', 'banana') . '|' . addslashes("a'b") . '|' . stripslashes("a\'b") . '|';
+$o .= str_ireplace('A', 'x', 'banana') . '|' . addslashes("a'b") . '|' . stripslashes("a\\'b") . '|';
 $o .= nl2br("a\nb", false) . '|' . htmlspecialchars('<a href="x">') . '|' . htmlspecialchars_decode('&lt;a&gt;') . '|';
 $o .= number_format(1234567, 2) . '|' . strtr('abc', 'ab', 'xy') . '|' . strtr('abc', ['ab' => 'X']) . '|' . chunk_split('abc', 2, '-') . '|' . substr_replace('abcdef', 'X', 2, 2);
 echo $o;
-SRC, "-1|0|0|0|2|Hello World|2|bxnxnx|a\'b|a'b|a<br>\nb|&lt;a href=&quot;x&quot;&gt;|<a>|1,234,567.00|xyc|Xc|ab-c-|abXef", 0],
+SRC, "-1|0|0|0|2|Hello World|2|bxnxnx|a\\'b|a'b|a<br>\nb|&lt;a href=&quot;x&quot;&gt;|<a>|1,234,567.00|xyc|Xc|ab-c-|abXef", 0],
     'stdlib_arrays_more' => [<<<'SRC'
 <?php
 $a = [1, 2, 3, 4, 5];
@@ -2485,7 +2485,7 @@ $o .= str_replace("\n", '/', wordwrap('A very long woooooooooooord.', 8, "\n", f
 $o .= str_replace("\n", '/', wordwrap('a b c d e', 3, "\n", true)) . '|';
 $o .= str_replace("\n", '/', wordwrap("foo\nbar baz qux", 5, "\n", true));
 echo $o;
-SRC, "s is a test|F|22|2|Uryyb Jbeyq!|Hello\. \(a\+b\)\*\?|2,1,n|abc|254|y|8|Hello,world,again|Hello,world,again|Hello world!|Hello <b>world</b>!|The quick brown/fox sat over/the lazy dog.|A very/long/wooooooo/ooooord.|A very/long/woooooooooooord.|a b/c d/e|foo/bar/baz/qux", 0],
+SRC, "s is a test|F|22|2|Uryyb Jbeyq!|Hello\\. \\(a\\+b\\)\\*\\?|2,1,n|abc|254|y|8|Hello,world,again|Hello,world,again|Hello world!|Hello <b>world</b>!|The quick brown/fox sat over/the lazy dog.|A very/long/wooooooo/ooooord.|A very/long/woooooooooooord.|a b/c d/e|foo/bar/baz/qux", 0],
     'math_base_funcs' => [<<<'SRC'
 <?php
 $o = decbin(5) . ',' . decoct(8) . ',' . dechex(255) . '|';
@@ -2605,7 +2605,7 @@ $o .= _flat($g) . '|';
 $o .= var_export([1, 'x' => [true, false, null], 2 => []], true) . '|';
 $o .= var_export("it's", true) . '|';
 echo $o;
-SRC, "2,0,1,0,-3|/ghi|World|Hello |bcabc|a=1;0=x;1=y;2=4/0=2;b=3|1,2,3,z,5/4|a=1;0=XY/b=2;c=3|img1.png,img2.png,img10.png,img12.png|img2.png,IMG10.png,img12.png|a=1;c=2;b=3|c=2;b=3;a=1|array (\n  0 => 1,\n  'x' => \n  array (\n    0 => true,\n    1 => false,\n    2 => NULL,\n  ),\n  2 => \n  array (\n  ),\n)|'it\'s'|", 0],
+SRC, "2,0,1,0,-3|/ghi|World|Hello |bcabc|a=1;0=x;1=y;2=4/0=2;b=3|1,2,3,z,5/4|a=1;0=XY/b=2;c=3|img1.png,img2.png,img10.png,img12.png|img2.png,IMG10.png,img12.png|a=1;c=2;b=3|c=2;b=3;a=1|array (\n  0 => 1,\n  'x' => \n  array (\n    0 => true,\n    1 => false,\n    2 => NULL,\n  ),\n  2 => \n  array (\n  ),\n)|'it\\'s'|", 0],
     'var_dump_format' => [<<<'SRC'
 <?php
 var_dump(1, 'hi', true, false, null);
@@ -2615,7 +2615,7 @@ SRC, "int(1)\nstring(2) \"hi\"\nbool(true)\nbool(false)\nNULL\narray(2) {\n  [\"
 <?php
 function j($v, $f = 0) { return json_encode($v, $f); }
 $o = '';
-$o .= j(null) . '|' . j(true) . '|' . j(false) . '|' . j(-12) . '|' . j('a"b\c/d') . '|';
+$o .= j(null) . '|' . j(true) . '|' . j(false) . '|' . j(-12) . '|' . j('a"b\\c/d') . '|';
 $o .= j("a\tb\nc\x01") . '|';
 $o .= j(['x' => 1, 'y' => [true, false, null], 3 => 'z']) . '|';
 $o .= j([]) . '|' . j([1, 2, 3]) . '|' . j([0 => 'a', 1 => 'b']) . '|';
@@ -2630,19 +2630,19 @@ $vars = get_object_vars($obj);
 $o .= implode(',', array_keys($vars)) . ':' . $vars['base'] . $vars['own'] . $vars['num'] . '|';
 $d = json_decode('{"a":1,"b":[2,3],"c":{"d":"e"},"n":-7,"t":true,"f":false,"z":null}', true);
 $o .= $d['a'] . ',' . $d['b'][1] . ',' . $d['c']['d'] . ',' . $d['n'] . ',' . ($d['t'] === true ? 'T' : '-') . ($d['f'] === false ? 'F' : '-') . ($d['z'] === null ? 'N' : '-') . '|';
-$e = json_decode('"a\"b\\c\/d\b\f\n\r\t\u0041\u4e2d\ud83d\ude00"', true);
+$e = json_decode('"a\\"b\\\\c\\/d\\b\\f\\n\\r\\t\\u0041\\u4e2d\\ud83d\\ude00"', true);
 $o .= strlen($e) . ':' . json_encode($e) . '|';
 $o .= (json_decode('bad', true) === null ? 'N' : 'x') . (json_decode('{"a":}', true) === null ? 'N' : 'x') . (json_decode('[1,2', true) === null ? 'N' : 'x') . '|';
 $o .= json_decode(' [ 1 , 2 , [ 3 ] ] ', true)[2][0] . '|' . json_decode('true', true) . '|' . json_decode('-9', true) . '|' . count(json_decode('{}', true)) . '|';
 echo $o . "\n";
 SRC, <<<'OUT'
-null|true|false|-12|"a\"b\c\/d"|"a\tb\nc\u0001"|{"x":1,"y":[true,false,null],"3":"z"}|[]|[1,2,3]|["a","b"]|"a/b"|["\u4e2d","\ud83d\ude00"]|U|{"0":1,"1":2}|{
+null|true|false|-12|"a\"b\\c\/d"|"a\tb\nc\u0001"|{"x":1,"y":[true,false,null],"3":"z"}|[]|[1,2,3]|["a","b"]|"a/b"|["\u4e2d","\ud83d\ude00"]|U|{"0":1,"1":2}|{
     "a": 1,
     "b": [
         2,
         3
     ]
-}|{"own":"c","num":5,"base":"b"}|own,num,base:bc5|1,3,e,-7,TFN|20:"a\"b\c\/d\b\f\n\r\tA\u4e2d\ud83d\ude00"|NNN|3|1|-9|0|
+}|{"own":"c","num":5,"base":"b"}|own,num,base:bc5|1,3,e,-7,TFN|20:"a\"b\\c\/d\b\f\n\r\tA\u4e2d\ud83d\ude00"|NNN|3|1|-9|0|
 
 OUT, 0],
     'encoding_entities_url' => [<<<'SRC'
@@ -2684,7 +2684,7 @@ foreach ($classes as $ex) {
     $o .= ($ex instanceof Throwable ? 'T' : '-') . ($ex instanceof Exception ? 'E' : '-') . $ex->getMessage() . ';';
 }
 echo $o . "\n";
-SRC, "N:1|3:a,b,E|a\"b,c,d,e|a|b|c|3|3|5|a\.b/c|a\.b\/c|CcokN0|TEm;TEr;TEl;TEi;T-e;\n", 0],
+SRC, "N:1|3:a,b,E|a\"b,c,d,e|a|b|c|3|3|5|a\\.b/c|a\\.b\\/c|CcokN0|TEm;TEr;TEl;TEi;T-e;\n", 0],
     'dynamic_names' => [<<<'SRC'
 <?php
 class P { public $x = 1; public $y = ''; function m(){return 'M';} static function s(){return 'S';} function add($a,$b){return $a+$b;} }
@@ -2778,11 +2778,11 @@ $o = '';
 $o .= h(bin2hex('')) . '|' . h(bin2hex('abc')) . '|' . h(bin2hex("\x00\x1f\xff")) . '|';
 $o .= bb(hex2bin('616263')) . '|' . bb(hex2bin('ABCDEF')) . '|' . bb(hex2bin('abc')) . '|' . bb(hex2bin('zz')) . '|' . bb(hex2bin('6g')) . '|' . bb(hex2bin('')) . '|';
 $o .= h(addcslashes("a\nb", "\n")) . '|' . h(addcslashes("a\tb", "\t")) . '|' . h(addcslashes("a\x1bb", "\x1b")) . '|' . h(addcslashes("a\xffb", "\xff")) . '|';
-$o .= h(addcslashes('a"b', '"')) . '|' . h(addcslashes('a\b', '\')) . '|' . h(addcslashes('a b', ' ')) . '|' . h(addcslashes('xABCz', 'A..C')) . '|';
+$o .= h(addcslashes('a"b', '"')) . '|' . h(addcslashes('a\\b', '\\')) . '|' . h(addcslashes('a b', ' ')) . '|' . h(addcslashes('xABCz', 'A..C')) . '|';
 $o .= h(addcslashes('a09b', '0..9')) . '|' . h(addcslashes('a.bcd', '.b..c')) . '|' . h(addcslashes('abc', '')) . '|';
-$o .= h(stripcslashes('\n\r\t\v\f\a\b\e')) . '|' . h(stripcslashes('\\\$"\\'')) . '|';
+$o .= h(stripcslashes('\n\r\t\v\f\a\b\e')) . '|' . h(stripcslashes('\\\\\$"\\\'')) . '|';
 $o .= h(stripcslashes('\7')) . '|' . h(stripcslashes('\12')) . '|' . h(stripcslashes('\101')) . '|' . h(stripcslashes('\1011')) . '|';
-$o .= h(stripcslashes('\x4')) . '|' . h(stripcslashes('\x41')) . '|' . h(stripcslashes('\x411')) . '|' . h(stripcslashes('\xZZ')) . '|' . h(stripcslashes('abc\')) . '|';
+$o .= h(stripcslashes('\x4')) . '|' . h(stripcslashes('\x41')) . '|' . h(stripcslashes('\x411')) . '|' . h(stripcslashes('\xZZ')) . '|' . h(stripcslashes('abc\\')) . '|';
 echo $o;
 SRC, '|363136323633|303031666666|616263|abcdef|F|F|F||615c6e62|615c7462|615c30333362|615c33373762|615c2262|615c5c62|615c2062|785c415c425c437a|615c305c3962|615c2e5c625c6364|616263|0a0d090b0c070865|5c242227|07|0a|41|4131|04|41|4131|785a5a|6162635c|', 0],
     'soundex' => [<<<'SRC'
@@ -2984,7 +2984,7 @@ $cwd = getcwd();
 $o .= 'C:' . ($cwd !== false && strlen($cwd) > 0 ? 'T' : 'F') . ';';
 $o .= 'R:' . (realpath('tests/_probe2.php') !== false ? 'T' : 'F') . ';';
 $o .= 'P:' . (preg_replace('/[^A-Za-z0-9_]/', '_', 'a-b c') === 'a_b_c' ? 'T' : 'F') . ';';
-$o .= 'A:' . (preg_match('/^(?:[A-Za-z]:[\\\/]|[\\\/])/', 'C:/x') === 1 ? 'T' : 'F') . ';';
+$o .= 'A:' . (preg_match('/^(?:[A-Za-z]:[\\\\\/]|[\\\\\/])/', 'C:/x') === 1 ? 'T' : 'F') . ';';
 echo $o;
 SRC, 'C:T;R:T;P:T;A:T;', 0],
     'array_ptr' => [<<<'SRC'
@@ -3337,7 +3337,7 @@ SRC, '11011111', 0],
     'call_user_func_array_invokable_object_byref_preserves_reference' => ['<?php class CallbackInvokableByRef { public function __invoke(&$value) { $value = "invoke"; } } $callback = new CallbackInvokableByRef(); $value = "before"; $args = [&$value]; call_user_func_array($callback, $args); echo $value . "|" . $args[0];', 'invoke|invoke', 0],
     'call_user_func_array_static_method_byref_preserves_reference' => ['<?php class CallbackStaticByRef { public static function update(&$value) { $value = "static"; } } $value = "before"; $args = [&$value]; call_user_func_array([CallbackStaticByRef::class, "update"], $args); echo $value . "|" . $args[0];', 'static|static', 0],
     'call_user_func_array_static_method_const_name_byref' => ['<?php class CallbackStaticConstName { public static function update(&$value) { $value = "const-name"; } } $value = "before"; $args = [&$value]; call_user_func_array([CallbackStaticConstName::class, "up" . "date"], $args); echo $value . "|" . $args[0];', 'const-name|const-name', 0],
-    'call_user_func_array_fully_qualified_static_method_byref' => ['<?php class CallbackFullyQualifiedStatic { public static function update(&$value) { $value = "qualified"; } } $value = "before"; $args = [&$value]; call_user_func_array([\CallbackFullyQualifiedStatic::class, "update"], $args); echo $value . "|" . $args[0];', 'qualified|qualified', 0],
+    'call_user_func_array_fully_qualified_static_method_byref' => ['<?php class CallbackFullyQualifiedStatic { public static function update(&$value) { $value = "qualified"; } } $value = "before"; $args = [&$value]; call_user_func_array([\\CallbackFullyQualifiedStatic::class, "update"], $args); echo $value . "|" . $args[0];', 'qualified|qualified', 0],
     'call_user_func_array_inherited_static_method_byref' => ['<?php class CallbackStaticParent { public static function update(&$value) { $value = "inherited"; } } class CallbackStaticChild extends CallbackStaticParent {} $value = "before"; $args = [&$value]; call_user_func_array([CallbackStaticChild::class, "update"], $args); echo $value . "|" . $args[0];', 'inherited|inherited', 0],
     'call_user_func_array_object_method_const_name_byref' => ['<?php class CallbackObjectConstName { public function update(&$value) { $value = "object-name"; } } $object = new CallbackObjectConstName(); $value = "before"; $args = [&$value]; call_user_func_array([$object, "up" . "date"], $args); echo $value . "|" . $args[0];', 'object-name|object-name', 0],
     'call_user_func_array_static_method_name_from_constant_array' => ['<?php class CallbackStaticArrayName { public static function update(&$value) { $value = "static-array"; } } $methods = ["update"]; $value = "before"; $args = [&$value]; call_user_func_array([CallbackStaticArrayName::class, $methods[0]], $args); echo $value . "|" . $args[0];', 'static-array|static-array', 0],
