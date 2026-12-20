@@ -686,7 +686,12 @@ final class GeneratorRuntime
         $asm->movImm(X64::RDX, 1);
         $asm->jmp('rt_gen_y_epilogue');
         $asm->label('rt_gen_y_pt_body');
+        // Transfer the generator's exception owner to rt_throw/__aot_exc.
+        // Clear the slot first so later cleanup cannot release it twice.
         $asm->movRR(X64::RCX, X64::RAX);
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movImm(X64::R11, Value::NULL_);
+        $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::R11);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_throw');
         $asm->addImm(X64::RSP, 32);
@@ -822,7 +827,11 @@ final class GeneratorRuntime
         $asm->movImm(X64::RDX, 1);
         $asm->jmp('rt_gen_y_epilogue');
         $asm->label('rt_gen_y_res_throw');
+        // Transfer OFF_SENT's exception owner into the exception channel.
         $asm->movRR(X64::RCX, X64::RAX);
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movImm(X64::R11, Value::NULL_);
+        $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::R11);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_throw');
         $asm->addImm(X64::RSP, 32);
@@ -1253,20 +1262,36 @@ final class GeneratorRuntime
         $asm->je('rt_gen_throw_propagate');
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->jne('rt_gen_throw_suspended');
-        // Fresh: primed throw is delivered at the first yield.
-        $asm->movRFromBp(X64::R10, -16);
-        $asm->movMem32FromR(X64::RCX, self::OFF_SENT, X64::R10);
+        // Fresh: deliver the exception at the first yield. OFF_SENT owns
+        // one reference, just as it does for send(); replace it transactionally.
         $asm->zero(X64::R10);
-        $asm->movMem32FromR(X64::RCX, self::OFF_ACTION, X64::R10);
+        $asm->movToBp(-32, X64::R10);       // action = normal until first yield
         $asm->movImm(X64::R10, 2);
         $asm->movMem32FromR(X64::RCX, self::OFF_PRIMED, X64::R10);
-        $asm->jmp('rt_gen_throw_resume');
+        $asm->jmp('rt_gen_throw_store');
         $asm->label('rt_gen_throw_suspended');
-        $asm->movRFromBp(X64::R10, -16);
-        $asm->movMem32FromR(X64::RCX, self::OFF_SENT, X64::R10);
         $asm->movImm(X64::R10, 1);
-        $asm->movMem32FromR(X64::RCX, self::OFF_ACTION, X64::R10);
+        $asm->movToBp(-32, X64::R10);       // action = throw at suspended yield
         $asm->movMem32FromR(X64::RCX, self::OFF_ADV, X64::R10);
+
+        $asm->label('rt_gen_throw_store');
+        // Acquire the incoming exception before releasing the previous sent
+        // value; this also handles replacing OFF_SENT with the same object.
+        $asm->movRFromBp(X64::RCX, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_share');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-24, X64::RAX);
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromMem32(X64::RCX, X64::R10, self::OFF_SENT);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromBp(X64::RAX, -24);
+        $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::RAX);
+        $asm->movRFromBp(X64::R11, -32);
+        $asm->movMem32FromR(X64::R10, self::OFF_ACTION, X64::R11);
         $asm->label('rt_gen_throw_resume');
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_gen_resume');

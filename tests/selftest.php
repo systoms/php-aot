@@ -1832,6 +1832,38 @@ $alias[1] = 7;
 $s .= $value[0] . ":" . $value[1] . ":" . $copy[0] . ":" . $copy[1];
 echo $s;
 SRC, '1,9:7:1:2', 0],
+    'generator_throw_replaces_sent_owner' => [<<<'SRC'
+<?php
+function generatorThrowReplacesSentOwner() {
+    try {
+        $sent = yield "ready";
+        yield "sent:" . $sent;
+    } catch (Exception $e) {
+        yield "caught:" . $e->getMessage();
+    }
+    return "done";
+}
+$g = generatorThrowReplacesSentOwner();
+$s = $g->current() . ",";
+$s .= $g->send("old") . ",";
+$s .= $g->throw(new Exception("boom")) . ",";
+$g->next();
+$s .= ($g->valid() ? "T" : "F") . ",";
+$s .= $g->getReturn();
+echo $s;
+SRC, 'ready,sent:old,caught:boom,F,done', 0],
+    'generator_primed_throw_is_delivered_at_first_yield' => [<<<'SRC'
+<?php
+function generatorPrimedThrow() {
+    try {
+        yield "not-visible";
+    } catch (Exception $e) {
+        yield "caught:" . $e->getMessage();
+    }
+}
+$g = generatorPrimedThrow();
+echo $g->throw(new Exception("primed"));
+SRC, 'caught:primed', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
