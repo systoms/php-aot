@@ -191,7 +191,7 @@ final class Scope
     public function setConstArray(string $name, ?array $values): void
     {
         if ($values === null) {
-            unset($this->constArrays[$name]);
+            unset($this->constArrays[$name], $this->constArrayRefVars[$name]);
             return;
         }
         $this->constArrays[$name] = $values;
