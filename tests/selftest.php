@@ -1572,6 +1572,38 @@ $g->next();
 $s .= ($g->valid() ? "T" : "F") . ":" . $alias[0] . ":" . $alias[1];
 echo $s;
 SRC, '1,inner-array-failed,7,F:5:7', 0],
+    'generator_nested_yield_from_array_reference_recovers_exception_preserves_cow' => [<<<'SRC'
+<?php
+function deepArrayCowRecover(&$value) {
+    yield $value[0];
+    $value[0] = 5;
+    throw new Exception("cow-inner-failed");
+}
+function middleArrayCowRecover(&$value) {
+    try {
+        yield from deepArrayCowRecover($value);
+    } catch (Exception $e) {
+        yield $e->getMessage();
+        $value[1] = 7;
+    }
+    yield $value[1];
+}
+function outerArrayCowRecover(&$value) {
+    return yield from middleArrayCowRecover($value);
+}
+$value = [1, 2];
+$copy = $value;
+$alias =& $value;
+$g = outerArrayCowRecover($value);
+$s = $g->current() . ",";
+$g->next();
+$s .= $g->current() . ",";
+$g->next();
+$s .= $g->current() . ",";
+$g->next();
+$s .= ($g->valid() ? "T" : "F") . ":" . $copy[0] . ":" . $copy[1] . ":" . $alias[0] . ":" . $alias[1];
+echo $s;
+SRC, '1,cow-inner-failed,7,F:1:2:5:7', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
