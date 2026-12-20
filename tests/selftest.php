@@ -929,6 +929,27 @@ try {
 }
 echo ":" . ($g->valid() ? "T" : "F");
 SRC, 'IO:boom:F', 0],
+    'generator_finished_repeat_resume' => [<<<'SRC'
+<?php
+function onceOnly() {
+    yield 1;
+    yield 2;
+    return "done";
+}
+$g = onceOnly();
+$s = $g->current() . ",";
+$g->next();
+$s .= $g->current() . ",";
+$g->next();
+$s .= ($g->valid() ? "T" : "F") . ",";
+$g->next();
+$g->next();
+$s .= ($g->valid() ? "T" : "F") . ",";
+$s .= ($g->current() === null ? "N" : "V") . ",";
+$s .= ($g->key() === null ? "N" : "V") . ",";
+$s .= $g->getReturn();
+echo $s;
+SRC, '1,2,F,F,N,N,done', 0],
     'generator_auto_keys' => [<<<'SRC'
 <?php
 function keys() {
