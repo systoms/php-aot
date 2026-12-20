@@ -275,7 +275,6 @@ final class Runtime
         $asm->jmpReg(X64::RAX);
 
         $asm->label('rt_throw_uncaught');
-        if (self::$target === 'elf') $asm->label('rt_uncaught_newline');
         // Optional out-of-band ELF diagnostic: resolve the thrown object's
         // runtime class name and write it to fd 3, leaving stdout/stderr intact.
         if (self::$target === 'elf') {
@@ -291,11 +290,6 @@ final class Runtime
             $asm->addImm(X64::RSI, 16);        // string bytes
             $asm->movImm(X64::RDI, 3);
             $asm->movImm(X64::RAX, 1);         // SYS_write
-            $asm->syscall();
-            $asm->movImm(X64::RAX, 1);
-            $asm->movImm(X64::RDI, 3);
-            $asm->leaRip(X64::RSI, 'rt_uncaught_newline');
-            $asm->movImm(X64::RDX, 1);
             $asm->syscall();
             $asm->movRR(X64::RSP, X64::RBP);
             $asm->pop(X64::RBP);
