@@ -2861,7 +2861,7 @@ final class Compiler
         if ($this->scope->isBoxed($name)) {
             // Storage holds a box pointer; the value lives at [box+8].
             $this->asm->movRR(X64::R10, X64::RAX);
-            $this->asm->movRFromMem32(X64::RAX, X64::R10, 8);
+            $this->asm->movRFromMem32(X64::RAX, X64::R10, Value::REF_VALUE_OFFSET);
         }
     }
 
@@ -2980,7 +2980,7 @@ final class Compiler
                 // The box owns its current payload. A detached COW value is
                 // transferred into the box, so release the previous payload
                 // only when rt_array_cow produced a different array pointer.
-                $asm->movRFromMem32(X64::RCX, X64::R10, 8);
+                $asm->movRFromMem32(X64::RCX, X64::R10, Value::REF_VALUE_OFFSET);
                 $asm->movRFromBp(X64::R11, $valSlot);
                 $sameValue = $this->scope->label('boxed_raw_store_same');
                 $asm->cmpRR(X64::RCX, X64::R11);
@@ -7027,7 +7027,7 @@ final class Compiler
                 $this->emitLValueRawStore($f['container'], $f['base']);
             } else {
                 $asm->movRFromBp(X64::R10, $f['box']);
-                $asm->movRFromMem32(X64::R11, X64::R10, 8);
+                $asm->movRFromMem32(X64::R11, X64::R10, Value::REF_VALUE_OFFSET);
                 $asm->movToBp($valSlot, X64::R11);
                 $this->emitLValueRawStore($f['lv'], $valSlot);
             }
@@ -8250,7 +8250,7 @@ final class Compiler
 
         // Copy the runtime class id from $this into the new object.
         $asm->movRFromBp(X64::R10, $thisSlot);
-        $asm->movRFromMem32(X64::R11, X64::R10, 8);
+        $asm->movRFromMem32(X64::R11, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
         $asm->movRFromBp(X64::R10, $objSlot);
         $asm->movMem32FromR(X64::R10, Value::OBJECT_CLASS_ID_OFFSET, X64::R11);
 
@@ -8309,7 +8309,7 @@ final class Compiler
             if ($ctorClassId === null) continue;
             $ctorNext = $this->scope->label('lsb_ctor_next');
             $asm->movRFromBp(X64::R10, $thisSlot);
-            $asm->movRFromMem32(X64::R11, X64::R10, 8);
+            $asm->movRFromMem32(X64::R11, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
             $asm->cmpImm(X64::R11, $ctorClassId);
             $asm->jne($ctorNext);
 
