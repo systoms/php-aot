@@ -993,6 +993,30 @@ echo $reentrantGenerator->current();
 $reentrantGenerator->next();
 echo $reentrantGenerator->current();
 SRC, 'readycaughtdone', 0],
+    'generator_cross_reentrant_yield_from' => [<<<'SRC'
+<?php
+function reentrantInner() {
+    global $reentrantOuter;
+    yield "inner-ready";
+    try {
+        $reentrantOuter->next();
+    } catch (Throwable $e) {
+        yield "caught";
+    }
+    yield "inner-done";
+}
+function reentrantOuterFactory() {
+    $inner = reentrantInner();
+    yield from $inner;
+    yield "outer-done";
+}
+$reentrantOuter = reentrantOuterFactory();
+echo $reentrantOuter->current();
+$reentrantOuter->next();
+echo $reentrantOuter->current();
+$reentrantOuter->next();
+echo $reentrantOuter->current();
+SRC, 'inner-readycaughtinner-done', 0],
     'generator_lazy_creation' => [<<<'SRC'
 <?php
 $trace = "";
