@@ -2859,7 +2859,7 @@ final class Compiler
     {
         $this->emitLoadVarRawIntoRax($name);
         if ($this->scope->isBoxed($name)) {
-            // Storage holds a box pointer; the value lives at [box+8].
+            // Storage holds a box pointer; the value lives at the reference payload offset.
             $this->asm->movRR(X64::R10, X64::RAX);
             $this->asm->movRFromMem32(X64::RAX, X64::R10, Value::REF_VALUE_OFFSET);
         }
