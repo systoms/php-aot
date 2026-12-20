@@ -734,11 +734,11 @@ final class X64
      */
     public function link(int $codeBaseRva, array $rvaOverrides = [], array $dataNames = [], array $dataOffsets = [], int $dataBaseRva = 0): self
     {
-        // Build a flat open-addressing index over $rvaOverrides (which takes
-        // priority) plus internal labels. In the AOT runtime a string-keyed
-        // array lookup is a linear scan, so resolving ~220k fixups against
-        // ~18k overrides was O(n*m) (~35s in native stage1). Three plain
-        // integer-indexed lists make every lookup O(1).
+        // Build a flat open-addressing index over external overrides and
+        // data labels. Internal labels already have a persistent index and are
+        // checked as a fallback, avoiding a second copy of every code label.
+        // Data entries replace same-name override entries, preserving the
+        // established insertion precedence.
         $keys = [];
         $vals = [];
         $count = 0;
