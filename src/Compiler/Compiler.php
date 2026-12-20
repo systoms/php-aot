@@ -9426,6 +9426,11 @@ final class Compiler
                 // must use nextKey rather than aliasing integer key zero.
                 $asm->movRFromBp(X64::RCX, $sourceBase);
                 $asm->movRFromMem32(X64::RAX, X64::RCX, 48);
+                $asm->testRR(X64::RAX, X64::RAX);
+                $hasNextKey = $this->scope->label('assign_ref_source_append_has_key');
+                $asm->jne($hasNextKey);
+                $asm->movImm(X64::RAX, Value::encodeInt(0));
+                $asm->label($hasNextKey);
                 $asm->movToBp($sourceKey, X64::RAX);
                 $asm->movImm(X64::RDX, Value::NULL_);
                 $asm->subImm(X64::RSP, 32);
@@ -9495,6 +9500,11 @@ final class Compiler
                 // must use nextKey rather than aliasing integer key zero.
                 $asm->movRFromBp(X64::RCX, $sourceBase);
                 $asm->movRFromMem32(X64::RAX, X64::RCX, 48);
+                $asm->testRR(X64::RAX, X64::RAX);
+                $hasNextKey = $this->scope->label('assign_ref_source_append_has_key');
+                $asm->jne($hasNextKey);
+                $asm->movImm(X64::RAX, Value::encodeInt(0));
+                $asm->label($hasNextKey);
                 $asm->movToBp($sourceKey, X64::RAX);
                 $asm->movImm(X64::RDX, Value::NULL_);
                 $asm->subImm(X64::RSP, 32);
