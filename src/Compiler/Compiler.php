@@ -108,6 +108,8 @@ final class Compiler
     private $functionVariadic = [];
     /** @var array<string,array<int,bool>> function name => param index => by-ref */
     private $functionParamByRef = [];
+    /** @var array<string,array<int,bool>> method name => union of by-ref parameter positions */
+    private $methodByRefCache = [];
     /** @var array<string,array<int,Node|null>> declared parameter types for known functions */
     private $functionParamTypes = [];
     /** @var array<string,int> method name => vtable slot index */
@@ -10932,13 +10934,20 @@ final class Compiler
                 || $n instanceof Expr\StaticCall) {
                 if ($n->name instanceof Node\Identifier) {
                     $m = strtolower($n->name->toString());
-                    $any = [];
-                    foreach ($this->classes as $info) {
-                        if (isset($info['methods'][$m])) {
-                            $fl = $this->paramByRefFlags($info['methods'][$m]['params']);
-                            foreach ($fl as $idx => $b) if ($b) $any[$idx] = true;
+                    // The same method name can occur at many call sites. Its
+                    // conservative by-reference signature is the union across
+                    // all known classes, so compute it once per compilation.
+                    if (!isset($this->methodByRefCache[$m])) {
+                        $any = [];
+                        foreach ($this->classes as $info) {
+                            if (isset($info['methods'][$m])) {
+                                $fl = $this->paramByRefFlags($info['methods'][$m]['params']);
+                                foreach ($fl as $idx => $b) if ($b) $any[$idx] = true;
+                            }
                         }
+                        $this->methodByRefCache[$m] = $any;
                     }
+                    $any = $this->methodByRefCache[$m];
                     if (!empty($any)) {
                         foreach ($n->args as $i => $arg) {
                             if ($arg instanceof Node\Arg && !empty($any[$i])
