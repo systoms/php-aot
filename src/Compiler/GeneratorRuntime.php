@@ -686,12 +686,9 @@ final class GeneratorRuntime
         $asm->movImm(X64::RDX, 1);
         $asm->jmp('rt_gen_y_epilogue');
         $asm->label('rt_gen_y_pt_body');
-        // Transfer the generator's exception owner to rt_throw/__aot_exc.
-        // Clear the slot first so later cleanup cannot release it twice.
+        // rt_throw publishes a borrowed exception pointer in __aot_exc;
+        // OFF_SENT remains the owning generator slot until its normal cleanup.
         $asm->movRR(X64::RCX, X64::RAX);
-        $asm->movRFromBp(X64::R10, -8);
-        $asm->movImm(X64::R11, Value::NULL_);
-        $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::R11);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_throw');
         $asm->addImm(X64::RSP, 32);
@@ -827,11 +824,8 @@ final class GeneratorRuntime
         $asm->movImm(X64::RDX, 1);
         $asm->jmp('rt_gen_y_epilogue');
         $asm->label('rt_gen_y_res_throw');
-        // Transfer OFF_SENT's exception owner into the exception channel.
+        // rt_throw publishes a borrowed pointer; OFF_SENT retains ownership.
         $asm->movRR(X64::RCX, X64::RAX);
-        $asm->movRFromBp(X64::R10, -8);
-        $asm->movImm(X64::R11, Value::NULL_);
-        $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::R11);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_throw');
         $asm->addImm(X64::RSP, 32);
