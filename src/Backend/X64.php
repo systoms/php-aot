@@ -736,6 +736,12 @@ final class X64
      */
     public function link(int $codeBaseRva, array $rvaOverrides = [], array $dataNames = [], array $dataOffsets = [], int $dataBaseRva = 0): self
     {
+        // Data labels are parallel vectors. Reject a malformed pair before building
+        // the temporary lookup table; otherwise an absent offset is silently read
+        // as null and can produce a plausible but invalid relocation.
+        if (count($dataNames) !== count($dataOffsets)) {
+            throw new \\InvalidArgumentException('X64::link dataNames and dataOffsets must have equal lengths');
+        }
         // Build a flat open-addressing index over external overrides and
         // data labels. Internal labels already have a persistent index and are
         // checked as a fallback, avoiding a second copy of every code label.
