@@ -7744,6 +7744,23 @@ final class Compiler
                 $asm->addImm(X64::RSP, 32);
                 $asm->movToBp($childSlots[0], X64::RAX);
                 $this->compileListFromSlot($target, $depth + 1);
+                // A nested destructuring frame may COW-detach its array when
+                // it creates a missing by-reference bucket. Write that final
+                // child pointer back through this parent key, then propagate
+                // any parent COW split to the next enclosing destructuring
+                // frame. Each recursive caller performs the same writeback,
+                // preserving the complete path to the foreach row.
+                $asm->movRFromBp(X64::RCX, $arrSlot);
+                $asm->movRFromBp(X64::RDX, $keySlot);
+                $asm->movRFromBp(X64::R8, $childSlots[0]);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_array_set');
+                $asm->addImm(X64::RSP, 32);
+                $asm->movToBp($arrSlot, X64::RAX);
+                $asm->movRFromBp(X64::RCX, $childSlots[0]);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_release');
+                $asm->addImm(X64::RSP, 32);
             } elseif ($target instanceof Expr\ArrayDimFetch) {
                 $asm->movToBp($keySlot, X64::RAX);
                 if ($target->var instanceof Expr\Variable && is_string($target->var->name)) {
