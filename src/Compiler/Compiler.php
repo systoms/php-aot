@@ -4277,7 +4277,7 @@ final class Compiler
         if ($expr instanceof Expr\Variable && is_string($expr->name)) {
             return $this->scope->getConstString($expr->name);
         }
-        if ($expr instanceof Expr\Concat) {
+        if ($expr instanceof Expr\Concat || $expr instanceof Expr\BinaryOp\Concat) {
             $l = $this->constStringOf($expr->left);
             $r = $this->constStringOf($expr->right);
             if ($l !== null && $r !== null) return $l . $r;
