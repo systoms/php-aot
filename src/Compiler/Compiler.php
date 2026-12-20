@@ -9396,6 +9396,10 @@ final class Compiler
             $asm->addImm(X64::RSP, 32);
             $sourceFound = $this->scope->label('assign_ref_var_source_found');
             $sourceReady = $this->scope->label('assign_ref_var_source_ready');
+            // Both control-flow branches must write the same merge slot.
+            // Allocating a second slot in the found branch made the missing
+            // branch read an uninitialized box pointer after the join.
+            $boxSlot = $this->allocTemps(1)[0];
             $asm->testRR(X64::RAX, X64::RAX);
             $asm->jne($sourceFound);
             $asm->movRFromBp(X64::RCX, $sourceBase);
@@ -9403,7 +9407,6 @@ final class Compiler
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_dim_get');
             $asm->addImm(X64::RSP, 32);
-            $boxSlot = $this->allocTemps(1)[0];
             $this->emitMakeBoxFromRax($boxSlot);
             $asm->movRFromBp(X64::RCX, $sourceBase);
             $asm->movRFromBp(X64::RDX, $sourceKey);
@@ -9419,7 +9422,6 @@ final class Compiler
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_array_ref_at');
             $asm->addImm(X64::RSP, 32);
-            $boxSlot = $this->allocTemps(1)[0];
             $asm->movToBp($boxSlot, X64::RAX);
             $asm->label($sourceReady);
             $this->emitLValueRawStore($node->expr->var, $sourceBase);
@@ -9451,6 +9453,8 @@ final class Compiler
             $asm->addImm(X64::RSP, 32);
             $sourceFound = $this->scope->label('assign_ref_source_found');
             $sourceReady = $this->scope->label('assign_ref_source_ready');
+            // Keep one stable slot across the missing/existing bucket join.
+            $sourceBox = $this->allocTemps(1)[0];
             $asm->testRR(X64::RAX, X64::RAX);
             $asm->jne($sourceFound);
             $asm->movRFromBp(X64::RCX, $sourceBase);
@@ -9458,7 +9462,6 @@ final class Compiler
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_dim_get');
             $asm->addImm(X64::RSP, 32);
-            $sourceBox = $this->allocTemps(1)[0];
             $this->emitMakeBoxFromRax($sourceBox);
             // A missing source dimension becomes a real reference bucket too.
             $asm->movRFromBp(X64::RCX, $sourceBase);
@@ -9475,7 +9478,6 @@ final class Compiler
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_array_ref_at');
             $asm->addImm(X64::RSP, 32);
-            $sourceBox = $this->allocTemps(1)[0];
             $asm->movToBp($sourceBox, X64::RAX);
             $asm->label($sourceReady);
             $this->emitLValueRawStore($node->expr->var, $sourceBase);
