@@ -165,29 +165,27 @@ Before reclaiming generator resources, the implementation must establish:
 
 ### Generator argument ownership audit
 
-The two capture helpers currently allocate a private qword buffer with
-`rt_alloc` and copy the raw argument words into it. The copy loops do not call
-`rt_share`, and the helpers do not record an ownership bitmap or a value-kind
-descriptor for the copied slots. The generator wrapper separately stores the
-four register arguments directly in the generator object.
+Generator wrapper arguments now receive explicit temporary ownership holds.
+For the four register argument slots, the wrapper calls `rt_share` before
+returning the generator object. The fixed and variadic stack-capture loops also
+call `rt_share` for each copied qword and recompute their loop addresses after
+the call (the helper may clobber volatile registers).
 
-This is an observed implementation detail, not proof of a use-after-free: the
-correct interpretation depends on the compiler's call-site argument ownership
-convention and on how the generated generator body consumes those slots. Until
-that convention is traced end-to-end, neither adding `rt_release` to capture
-nor clearing argument slots at completion is safe. In particular, blindly
-sharing every qword would be incorrect because raw arguments can include
-non-managed values and sentinel words.
+After generator-body parameter binding has copied values into parameter slots
+or the variadic parameter array, the body calls `rt_gen_release_args`. That
+helper releases the wrapper's four register holds and every captured stack
+argument, then zeros the corresponding fields to make repeated cleanup
+idempotent. Existing aliasing tests cover register, fixed-stack, variadic-stack,
+array, string, and mixed array/string arguments mutated before first resume.
 
-Required next checks before changing the implementation:
+This balances the temporary ownership holds; it does not reclaim the backing
+generator object, private stack, copied argument buffer, or bump-allocated
+barrier. `rt_release` currently adjusts managed array/string reference counts
+but does not free their storage. The capture buffers and generator resources
+therefore remain process-lifetime allocations until a target-aware finalizer
+and allocator free protocol exist.
 
-1. Trace ordinary function-call argument preparation, including array/string
-   sharing and ownership transfer, for register and stack arguments.
-2. Compare that path with generator wrapper calls for fixed, optional, and
-   variadic parameters.
-3. Determine whether generator-body parameter binding consumes, borrows, or
-   transfers each captured value.
-4. Add aliasing tests where the caller mutates or releases an array/string after
-   generator creation but before its first resume, and where the generator is
-   resumed more than once.
-5. Only then add typed capture metadata and balanced release behavior.
+Remaining checks include exceptional exits during parameter binding and
+finalization of generators that are never resumed. Any future finalizer must
+distinguish generator-owned allocations from arena-owned barrier nodes and be
+idempotent across normal completion, exception escape, delegation, and close.
