@@ -340,6 +340,9 @@ final class Compiler
         $tc = $this->traceCb; if ($tc !== null) $tc('P4');
         $this->collectDefineConsts($ast);
         $this->scanMethodsNeedingLsb();
+        // Trait declarations are no longer needed after method metadata and
+        // late-static-binding requirements have been collected.
+        $this->rawTraits = [];
         $tc = $this->traceCb; if ($tc !== null) $tc('P5');
 
         // Register the built-in library. A user function with the same name
@@ -437,6 +440,23 @@ final class Compiler
         $this->staticLocalDefaults = [];
         $this->finallyByDepth = [];
         $this->cachedParser = null;
+
+        // Drop secondary lookup indexes and per-scope compile facts as well.
+        // These do not contribute to the emitted code and can be sizable in
+        // projects with many declarations or symbols.
+        $this->classLowerIndex = null;
+        $this->knownConstNamesCache = null;
+        $this->methodByRefCache = [];
+        $this->methodSlots = [];
+        $this->methodsNeedingLsb = [];
+        $this->globalVars = [];
+        $this->globalConsts = [];
+        $this->defineConsts = [];
+        $this->includedOnce = [];
+        $this->gotoLabels = [];
+        $this->enumCaseGlobals = [];
+        $this->classIds = [];
+        $this->scope = new Scope('main');
     }
 
     /**
@@ -1437,6 +1457,10 @@ final class Compiler
                 }
             }
         }
+        // Class resolution is complete. Resolved descriptors now own every
+        // method/property detail needed by later emission; retaining the raw
+        // declarations would keep a second set of large AST-bearing arrays.
+        $this->rawClasses = [];
         foreach ($this->classes as $cname => $info) {
             if (!empty($info['abstract'])) continue;
             $required = [];
@@ -8512,9 +8536,6 @@ final class Compiler
             $owner = $this->constEvalClass ?? $this->currentClass;
             if ($owner !== null && isset($this->classes[$owner]['ancestors'][1])) {
                 return $this->classes[$owner]['ancestors'][1];
-            }
-            if ($owner !== null && isset($this->rawClasses[$owner]['parent'])) {
-                return $this->rawClasses[$owner]['parent'];
             }
             return null;
         }
