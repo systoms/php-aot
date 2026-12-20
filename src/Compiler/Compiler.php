@@ -3737,6 +3737,33 @@ final class Compiler
         $lenSlot = $s->scratch($base + 2);
         $elemCls = $this->inferElemClass($node->expr);
 
+        if (!empty($node->byRef)
+            && $node->valueVar instanceof Expr\Variable
+            && is_string($node->valueVar->name)) {
+            // The loop variable remains bound to the final bucket after the
+            // loop. Replace its prior alias relationship before iteration.
+            $valueName = $node->valueVar->name;
+            $s->unlinkConstRefAlias($valueName);
+            $s->setConstString($valueName, null);
+            $s->setConstArray($valueName, null);
+            $s->setConstInt($valueName, null);
+
+            // A referenced bucket can mutate the iterated array through any
+            // nested array-dimension expression. Invalidate facts for the
+            // root variable and all of its reference aliases.
+            $iterable = $node->expr;
+            while ($iterable instanceof Expr\ArrayDimFetch) {
+                $iterable = $iterable->var;
+            }
+            if ($iterable instanceof Expr\Variable && is_string($iterable->name)) {
+                foreach ($s->getConstRefAliases($iterable->name) as $aliasName) {
+                    $s->setConstString($aliasName, null);
+                    $s->setConstArray($aliasName, null);
+                    $s->setConstInt($aliasName, null);
+                }
+            }
+        }
+
         // Evaluate the iterable once into ptrSlot. By-reference foreach over
         // a variable must keep writing into the original array storage, so
         // detach (copy-on-write) the variable container instead of just
@@ -3891,23 +3918,6 @@ final class Compiler
         $byRef = !empty($node->byRef)
             && $node->valueVar instanceof Expr\Variable
             && is_string($node->valueVar->name);
-        if ($byRef) {
-            // foreach (&$value) leaves value bound to the last bucket after
-            // the loop. Replace its prior alias relationship and invalidate
-            // facts for every possible element mutation through the reference.
-            $valueName = $node->valueVar->name;
-            $s->unlinkConstRefAlias($valueName);
-            $s->setConstString($valueName, null);
-            $s->setConstArray($valueName, null);
-            $s->setConstInt($valueName, null);
-            if ($node->expr instanceof Expr\Variable && is_string($node->expr->name)) {
-                foreach ($s->getConstRefAliases($node->expr->name) as $aliasName) {
-                    $s->setConstString($aliasName, null);
-                    $s->setConstArray($aliasName, null);
-                    $s->setConstInt($aliasName, null);
-                }
-            }
-        }
         $wb = $byRef ? $s->label('fe_wb') : null;
         // Nested by-reference foreach loops must not share their saved
         // cursor keys: an inner loop otherwise overwrites the outer loop's
