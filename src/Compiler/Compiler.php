@@ -4284,8 +4284,10 @@ final class Compiler
         }
         if ($expr instanceof Expr\ArrayDimFetch) {
             $idx = $this->constIntOf($expr->dim);
+            if ($idx === null) $idx = $this->constStringOf($expr->dim);
             if ($idx !== null) {
                 if ($expr->var instanceof Expr\Array_
+                    && is_int($idx)
                     && isset($expr->var->items[$idx])
                     && $expr->var->items[$idx] instanceof Node\ArrayItem) {
                     return $this->constStringOf($expr->var->items[$idx]->value);
@@ -4328,9 +4330,18 @@ final class Compiler
         $this->scope->setConstInt($name, $this->constIntOf($expr));
         if ($expr instanceof Expr\Array_) {
             $values = [];
+            $nextIndex = 0;
             foreach ($expr->items as $item) {
                 if (!($item instanceof Node\ArrayItem)) { $values = null; break; }
-                $values[] = $this->constStringOf($item->value);
+                if ($item->key === null) {
+                    $key = $nextIndex++;
+                } else {
+                    $key = $this->constIntOf($item->key);
+                    if ($key === null) $key = $this->constStringOf($item->key);
+                    if ($key === null) { $values = null; break; }
+                    if (is_int($key) && $key >= $nextIndex) $nextIndex = $key + 1;
+                }
+                $values[$key] = $this->constStringOf($item->value);
             }
             $this->scope->setConstArray($name, $values);
         } else {
