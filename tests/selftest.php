@@ -1034,6 +1034,37 @@ try {
 $s .= ($g->valid() ? "T" : "F");
 echo $s;
 SRC, 'IMOleaf,deep,F', 0],
+    'generator_yield_from_three_level_finally_return' => [<<<'SRC'
+<?php
+function deepestReturn() {
+    try {
+        yield "leaf";
+        return "D";
+    } finally {
+        echo "I";
+    }
+}
+function middleReturn() {
+    try {
+        $r = yield from deepestReturn();
+        return $r . "M";
+    } finally {
+        echo "M";
+    }
+}
+function outerReturn() {
+    try {
+        $r = yield from middleReturn();
+        return $r . "O";
+    } finally {
+        echo "O";
+    }
+}
+$g = outerReturn();
+$g->current();
+$g->next();
+echo ":" . ($g->valid() ? "T" : "F") . ":" . $g->getReturn();
+SRC, 'IMO:F:DMO', 0],
     'generator_auto_keys' => [<<<'SRC'
 <?php
 function keys() {
