@@ -2244,6 +2244,8 @@ SRC, '11011111', 0],
     'call_user_func_array_object_method_byref_preserves_reference' => ['<?php class CallbackByRefObject { public function update(&$value) { $value = "method"; } } $object = new CallbackByRefObject(); $value = "before"; $args = [&$value]; call_user_func_array([$object, "update"], $args); echo $value . "|" . $args[0];', 'method|method', 0],
     'call_user_func_array_invokable_object_byref_preserves_reference' => ['<?php class CallbackInvokableByRef { public function __invoke(&$value) { $value = "invoke"; } } $callback = new CallbackInvokableByRef(); $value = "before"; $args = [&$value]; call_user_func_array($callback, $args); echo $value . "|" . $args[0];', 'invoke|invoke', 0],
     'call_user_func_array_static_method_byref_preserves_reference' => ['<?php class CallbackStaticByRef { public static function update(&$value) { $value = "static"; } } $value = "before"; $args = [&$value]; call_user_func_array([CallbackStaticByRef::class, "update"], $args); echo $value . "|" . $args[0];', 'static|static', 0],
+    'call_user_func_array_aliases_shared_reference_arguments' => ['<?php function callbackAliasedRefs(&$left, &$right) { $left = "shared"; $right .= "-again"; } $value = "before"; $args = [&$value, &$value]; call_user_func_array("callbackAliasedRefs", $args); echo $value . "|" . $args[0] . "|" . $args[1];', 'shared-again|shared-again|shared-again', 0],
+    'call_user_func_array_variadic_byref_preserves_reference' => ['<?php function callbackVariadicRefs(&...$values) { $values[0] = "first"; $values[1] = "second"; } $a = "a"; $b = "b"; $args = [&$a, &$b]; call_user_func_array("callbackVariadicRefs", $args); echo $a . "|" . $b;', 'first|second', 0],
 
 
 
