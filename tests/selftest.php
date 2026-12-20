@@ -70,6 +70,53 @@ if ($overrideCode !== $expectedOverrideAsm->code()) {
     throw new RuntimeException('HostLink override priority mismatch');
 }
 
+// X64::link() is intentionally repeatable: each call must rebuild its
+// external-symbol index from the new inputs, not reuse stale RVAs.
+$linkReuseAsm = new X64();
+$linkReuseAsm->leaRip(X64::RAX, 'mutable_external');
+$linkReuseAsm->link(0x1000, ['mutable_external' => 0x3000]);
+$linkFirstDisp = unpack('V', substr($linkReuseAsm->code(), 3, 4))[1];
+$linkReuseAsm->link(0x1000, ['mutable_external' => 0x5000]);
+$linkSecondDisp = unpack('V', substr($linkReuseAsm->code(), 3, 4))[1];
+if (($linkSecondDisp - $linkFirstDisp) !== 0x2000) {
+    throw new RuntimeException('X64 repeated link reused a stale external RVA');
+}
+// Data labels deliberately override same-name explicit overrides.
+$linkReuseAsm->link(0x1000, ['mutable_external' => 0x3000], ['mutable_external'], [0x100], 0x6000);
+$linkDataDisp = unpack('V', substr($linkReuseAsm->code(), 3, 4))[1];
+if ($linkDataDisp !== (0x6100 - (0x1000 + 7))) {
+    throw new RuntimeException('X64 repeated link lost data-label override precedence');
+}
+$linkMismatchRejected = false;
+try {
+    $linkReuseAsm->link(0x1000, [], ['bad_parallel_vector'], []);
+} catch (InvalidArgumentException $e) {
+    $linkMismatchRejected = true;
+}
+if (!$linkMismatchRejected) {
+    throw new RuntimeException('X64 link accepted mismatched data relocation vectors');
+}
+
+// A completed compile must not retain AST-bearing metadata through the
+// Compiler object. Keep diagnostic summaries available, but drop descriptors,
+// closure queues, and the original main AST.
+$cleanupAst = (new ParserFactory())->createForNewestSupportedVersion()->parse(
+    '<?php class CleanupProbe { function run() { $f = function () { return 7; }; return $f(); } } ' .
+    'function cleanup_try() { try { return 1; } finally { echo ""; } }'
+);
+$cleanupCompiler = new Compiler(new X64(), new DataSection());
+$cleanupCompiler->compileProgram($cleanupAst);
+foreach (['classes', 'rawClasses', 'functions', 'functionParamTypes', 'pendingClosures',
+          'anonClassNodes', 'mainAst', 'finallyByDepth'] as $cleanupProperty) {
+    $cleanupReflection = new \\ReflectionProperty(Compiler::class, $cleanupProperty);
+    $cleanupReflection->setAccessible(true);
+    $cleanupValue = $cleanupReflection->getValue($cleanupCompiler);
+    if (is_array($cleanupValue) && count($cleanupValue) !== 0) {
+        throw new RuntimeException('Compiler retained post-emission metadata: ' . $cleanupProperty);
+    }
+}
+unset($cleanupAst, $cleanupCompiler, $cleanupReflection, $cleanupValue);
+
 
 function compileSource(string $source, ?string $baseDir = null, string $target = 'pe'): string
 {
