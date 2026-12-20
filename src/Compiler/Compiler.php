@@ -1212,7 +1212,7 @@ final class Compiler
         $asm->movRFromMem0(X64::R10, X64::RCX);
         $asm->cmpImm(X64::R10, Value::TYPE_OBJECT);
         $asm->jne('__aot_ov_fail');
-        $asm->movRFromMem32(X64::R10, X64::RCX, 8);
+        $asm->movRFromMem32(X64::R10, X64::RCX, Value::OBJECT_CLASS_ID_OFFSET);
         $asm->movToBp(-40, X64::R10);
         $asm->movImm(X64::RCX, Value::encodeInt(0));
         $asm->subImm(X64::RSP, 32);
