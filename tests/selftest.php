@@ -1322,6 +1322,25 @@ $g->send(8);
 $s .= $value . ":" . $g->current();
 echo $s;
 SRC, '2,8:8', 0],
+    'generator_yield_from_byref_scalar_alias_survives_completion' => [<<<'SRC'
+<?php
+function delegatedCompleteScalarReference(&$value) {
+    yield $value;
+    $value = 9;
+    return 17;
+}
+function parentCompleteScalarReference(&$value) {
+    return yield from delegatedCompleteScalarReference($value);
+}
+$value = 1;
+$alias =& $value;
+$g = parentCompleteScalarReference($value);
+$s = $g->current() . ",";
+$g->next();
+$alias = 11;
+$s .= ($g->valid() ? "T" : "F") . ":" . $value . ":" . $alias;
+echo $s;
+SRC, '1,F:11:11', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
