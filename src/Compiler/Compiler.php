@@ -9424,6 +9424,7 @@ final class Compiler
             } else {
                 // A reference to $array[] creates a fresh append bucket; it
                 // must use nextKey rather than aliasing integer key zero.
+                $asm->movRFromBp(X64::RCX, $sourceBase);
                 $asm->movRFromMem32(X64::RAX, X64::RCX, 48);
                 $asm->movToBp($sourceKey, X64::RAX);
                 $asm->movImm(X64::RDX, Value::NULL_);
@@ -9492,6 +9493,7 @@ final class Compiler
             } else {
                 // A reference to $array[] creates a fresh append bucket; it
                 // must use nextKey rather than aliasing integer key zero.
+                $asm->movRFromBp(X64::RCX, $sourceBase);
                 $asm->movRFromMem32(X64::RAX, X64::RCX, 48);
                 $asm->movToBp($sourceKey, X64::RAX);
                 $asm->movImm(X64::RDX, Value::NULL_);
