@@ -9668,12 +9668,11 @@ final class Compiler
         }
         $target = $node->var->name;
         $source = $node->expr->name;
-        // Both names now share one reference box. Any compile-time value
-        // fact attached to either name can become stale when the other alias
-        // is written, so invalidate every tracked scalar/array fact on both.
-        // Preserve known facts across a direct variable alias, and track
-        // the shared storage so writes through either name update the facts
-        // for every alias rather than leaving stale array elements behind.
+        // Rebinding the target detaches it from its previous alias group;
+        // the source group remains intact and the new pair then shares facts.
+        if ($target !== $source) {
+            $this->scope->unlinkConstRefAlias($target);
+        }
         $this->scope->linkConstRefAliases($target, $source);
         $this->scope->setConstString($target, $this->scope->getConstString($source));
         $this->scope->setConstArray($target, $this->scope->getConstArray($source));
