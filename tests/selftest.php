@@ -1439,6 +1439,33 @@ $alias = 11;
 $s .= ($g->valid() ? "T" : "F") . ":" . $value . ":" . $alias;
 echo $s;
 SRC, '1,deep-scalar-failed:F:11:11', 0],
+    'generator_nested_yield_from_array_reference_cow_after_exception' => [<<<'SRC'
+<?php
+function deepArrayFailure(&$value) {
+    yield $value[0];
+    $value[0] = 7;
+    throw new Exception("deep-array-failed");
+}
+function middleArrayFailure(&$value) {
+    return yield from deepArrayFailure($value);
+}
+function outerArrayFailure(&$value) {
+    return yield from middleArrayFailure($value);
+}
+$value = [1];
+$copy = $value;
+$alias =& $value;
+$g = outerArrayFailure($value);
+$s = $g->current() . ",";
+try {
+    $g->next();
+} catch (Exception $e) {
+    $s .= $e->getMessage() . ":";
+}
+$alias[0] = 11;
+$s .= ($g->valid() ? "T" : "F") . ":" . $value[0] . ":" . $copy[0] . ":" . $alias[0];
+echo $s;
+SRC, '1,deep-array-failed:F:11:1:11', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
