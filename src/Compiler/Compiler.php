@@ -8591,6 +8591,10 @@ final class Compiler
             if (isset($this->classes[$actual])
                 && in_array($expected, $this->classes[$actual]['ancestors'] ?? [], true)) continue;
             if ($this->implementsInterface($actual, $expected)) continue;
+            // An interface-typed value is also accepted by a concrete class
+            // parameter when that class implements the inferred interface.
+            if (isset($this->rawInterfaces[$actual])
+                && $this->implementsInterface($expected, $actual)) continue;
             $message = "Argument " . ($index + 1) . " passed to " . $callable
                 . " must be an instance of " . $expected . ", " . $actual . " given";
             if (getenv('AOT_DEBUG_TRACE')) {
