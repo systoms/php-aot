@@ -1249,8 +1249,8 @@ final class GeneratorRuntime
         $asm->label('rt_gen_throw');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
-        // Locals at rbp-40 must remain outside Win64 outgoing shadow space.
-        $asm->subImm(X64::RSP, 80);
+        // The largest local is rbp-40; the outgoing shadow space is below rbp-48.
+        $asm->subImm(X64::RSP, 48);
         $asm->movToBp(-8, X64::RCX);
         $asm->movToBp(-16, X64::RDX);
         $asm->movRFromMem32(X64::RAX, X64::RCX, self::OFF_STATE);
