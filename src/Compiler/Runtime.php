@@ -470,7 +470,7 @@ final class Runtime
         $asm->jmp('rt_to_bool_false');
 
         $asm->label('rt_to_bool_string');
-        $asm->movRFromMem32(X64::R10, 8, X64::RCX);   // length
+        $asm->movRFromMem32(X64::R10, X64::RCX, 8);   // length
         $asm->testRR(X64::R10, X64::R10);
         $asm->je('rt_to_bool_false');
         $asm->cmpImm(X64::R10, 1);
