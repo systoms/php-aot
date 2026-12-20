@@ -273,7 +273,7 @@ $lexer = new \PhpParser\Lexer([]);
 $parser = new \PhpParser\Parser\Php8($lexer);
 try {
     $ast = $parser->parse($code);
-} catch (\\Throwable $e) {
+} catch (\Throwable $e) {
     echo 'PARSEFAIL:' . $e->getMessage() . ';';
     exit(2);
 }
