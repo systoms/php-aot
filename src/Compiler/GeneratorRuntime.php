@@ -914,7 +914,20 @@ final class GeneratorRuntime
         // RAX = sent value / exception, RDX = 0 send / 1 throw.
         $asm->testRR(X64::RDX, X64::RDX);
         $asm->jne('rt_gen_yf_fwd_throw');
+        // The outer OFF_SENT retains this value; acquire an independent
+        // owner for the inner generator before forwarding it.
+        $asm->movRR(X64::RCX, X64::RAX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_share');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-48, X64::RAX);
         $asm->movRFromBp(X64::R10, -16);
+        $asm->movRFromMem32(X64::RCX, X64::R10, self::OFF_SENT);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::R10, -16);
+        $asm->movRFromBp(X64::RAX, -48);
         $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::RAX);
         $asm->zero(X64::R11);
         $asm->movMem32FromR(X64::R10, self::OFF_ACTION, X64::R11);
@@ -923,7 +936,20 @@ final class GeneratorRuntime
         $asm->jmp('rt_gen_yf_resume_inner');
 
         $asm->label('rt_gen_yf_fwd_throw');
+        // A forwarded exception has the same two-owner relationship as
+        // a forwarded send value: outer and inner each retain one reference.
+        $asm->movRR(X64::RCX, X64::RAX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_share');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-48, X64::RAX);
         $asm->movRFromBp(X64::R10, -16);
+        $asm->movRFromMem32(X64::RCX, X64::R10, self::OFF_SENT);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::R10, -16);
+        $asm->movRFromBp(X64::RAX, -48);
         $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::RAX);
         $asm->movImm(X64::R11, 1);
         $asm->movMem32FromR(X64::R10, self::OFF_ACTION, X64::R11);
