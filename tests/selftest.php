@@ -938,6 +938,22 @@ $r2 = $g->send($b);
 $a["v"] = 9;
 echo $r1["v"] . $r2["v"] . $a["v"];
 SRC, '129', 0],
+    'generator_yield_from_send_array_cow' => [<<<'SRC'
+<?php
+function forwardedArrays() {
+    $value = yield ["ready" => 1];
+    yield $value;
+}
+function outerForwardedArrays() {
+    return yield from forwardedArrays();
+}
+$g = outerForwardedArrays();
+$g->current();
+$sent = ["v" => 1];
+$result = $g->send($sent);
+$sent["v"] = 9;
+echo $sent["v"] . $result["v"] . $g->current()["v"];
+SRC, '911', 0],
     'generator_send_throw' => [<<<'SRC'
 <?php
 function echoer() {
