@@ -13,8 +13,6 @@ use Aot\Compiler\DataSection;
 use Aot\Compiler\Runtime;
 use PhpParser\ParserFactory;
 
-use PhpParser\ParserFactory;
-
 // Exercise X64's label hash across its growth threshold and duplicate-label
 // updates. A duplicate must update the existing offset without losing other
 // entries or breaking subsequent fixup resolution.
