@@ -188,7 +188,8 @@ final class Compiler
      */
     private function validateReturnContracts(array $nodes): void
     {
-        $stack = $nodes;
+        $stack = [];
+        foreach ($nodes as $root) if ($root instanceof Node) $stack[] = $root;
         while (!empty($stack)) {
             $node = array_pop($stack);
             if (!($node instanceof Node)) continue;
@@ -209,7 +210,8 @@ final class Compiler
                     }
                     if ($kind === 'void' && !($node instanceof Expr\ArrowFunction)) {
                         $body = $node->stmts ?? [];
-                        $todo = $body;
+                        $todo = [];
+                        foreach ($body as $root) if ($root instanceof Node) $todo[] = $root;
                         while (!empty($todo)) {
                             $stmt = array_pop($todo);
                             if (!($stmt instanceof Node)) continue;
@@ -391,6 +393,9 @@ final class Compiler
         $tc = $this->traceCb; if ($tc !== null) $tc('P10');
         $this->scope = new Scope('main');
         $this->emitUserMain();
+        // Main statements have been emitted; do not retain the full AST on a
+        // long-lived Compiler instance after compilation.
+        $this->mainAst = [];
         $tc = $this->traceCb; if ($tc !== null) $tc('P11');
 
         // Closure bodies may themselves create closures -> drain the queue.
@@ -402,6 +407,8 @@ final class Compiler
             $ci++;
             $this->emitClosureBody($clo);
         }
+        // Closure AST nodes are no longer needed once the queue is drained.
+        $this->pendingClosures = [];
 
         $this->emitEnumInit();
         $this->emitStaticInit();
@@ -426,7 +433,8 @@ final class Compiler
     /** Reject by-reference variadics until the runtime can preserve element references. */
     private function validateVariadicReferenceParameters(array $nodes): void
     {
-        $stack = $nodes;
+        $stack = [];
+        foreach ($nodes as $root) if ($root instanceof Node) $stack[] = $root;
         while (!empty($stack)) {
             $node = array_pop($stack);
             if (!($node instanceof Node)) continue;
