@@ -528,6 +528,21 @@ final class GeneratorRuntime
         $asm->zero(X64::RAX);
         $asm->movMem32FromR(X64::R13, self::OFF_BUSY, X64::RAX);
         $asm->movMem32FromR(X64::R13, self::OFF_HEAD, X64::RAX);
+
+        // Exceptional termination also invalidates the last yielded pair.
+        $asm->movRFromMem32(X64::RCX, X64::R13, self::OFF_CUR);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movImm(X64::RAX, Value::NULL_);
+        $asm->movMem32FromR(X64::R13, self::OFF_CUR, X64::RAX);
+        $asm->movRFromMem32(X64::RCX, X64::R13, self::OFF_KEY);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movImm(X64::RAX, Value::NULL_);
+        $asm->movMem32FromR(X64::R13, self::OFF_KEY, X64::RAX);
+
         $asm->movRFromMem32(X64::R11, X64::R13, self::OFF_CHEAD);
         $asm->leaRip(X64::RDX, '__aot_handler_head');
         $asm->movMem0FromR(X64::RDX, X64::R11);
@@ -588,6 +603,22 @@ final class GeneratorRuntime
         $asm->zero(X64::R10);
         $asm->movMem32FromR(X64::R13, self::OFF_BUSY, X64::R10);
         $asm->movMem32FromR(X64::R13, self::OFF_RET, X64::RAX);
+
+        // A completed generator no longer exposes current()/key(); drop the
+        // retained yield-slot owners instead of keeping the last pair alive.
+        $asm->movRFromMem32(X64::RCX, X64::R13, self::OFF_CUR);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movImm(X64::RAX, Value::NULL_);
+        $asm->movMem32FromR(X64::R13, self::OFF_CUR, X64::RAX);
+        $asm->movRFromMem32(X64::RCX, X64::R13, self::OFF_KEY);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movImm(X64::RAX, Value::NULL_);
+        $asm->movMem32FromR(X64::R13, self::OFF_KEY, X64::RAX);
+
         $asm->movImm(X64::R10, 2);
         $asm->movMem32FromR(X64::R13, self::OFF_STATE, X64::R10);
         $asm->movImm(X64::R10, 1);
