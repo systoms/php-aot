@@ -461,6 +461,10 @@ final class Compiler
         $this->includedOnce = [];
         $this->gotoLabels = [];
         $this->enumCaseGlobals = [];
+        // The final by-reference call fixups retain source lvalue AST nodes;
+        // no emitted code depends on them after compilation has completed.
+        $this->pendingRefFixups = [];
+        $this->pendingRefTempBase = 0;
         $this->classIds = [];
         $this->scope = new Scope('main');
     }
