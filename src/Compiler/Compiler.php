@@ -10315,7 +10315,9 @@ final class Compiler
             if (isset($this->includedOnce[$real])) return [];
             $this->includedOnce[$real] = true;
         }
+        $tc = $this->traceCb; if ($tc !== null) $tc('INC:parse:' . $resolved);
         $fileAst = $this->parseIncludedFile($resolved);
+        $tc = $this->traceCb; if ($tc !== null) $tc('INC:parsed:' . $resolved);
         $subDir = dirname($resolved);
         foreach ($fileAst as $n) if ($n instanceof Node) $this->annotateIncludes($n, $subDir);
         return $this->expandIncludes($fileAst, $subDir);
@@ -10337,12 +10339,15 @@ final class Compiler
             $this->cachedParser = new \PhpParser\Parser\Php8(new \PhpParser\Lexer());
         }
         $parser = $this->cachedParser;
+        $tc = $this->traceCb; if ($tc !== null) $tc('PARSE:start:' . $path);
         try {
             $ast = $parser->parse($code);
         } catch (\PhpParser\Error $e) {
             throw new \RuntimeException("include parse error in '{$path}': " . $e->getMessage());
         }
+        $tc = $this->traceCb; if ($tc !== null) $tc('PARSE:done:' . $path);
         $ast = $this->resolveNamespaces($ast ?? []);
+        $tc = $this->traceCb; if ($tc !== null) $tc('NAMESPACE:done:' . $path);
         $real = realpath($path);
         if ($real === false) $real = $path;
         $dir = dirname($real);
