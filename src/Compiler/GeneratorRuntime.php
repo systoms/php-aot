@@ -891,9 +891,9 @@ final class GeneratorRuntime
         $asm->movToBp(-40, X64::RAX);      // Error object
         $asm->movRFromBp(X64::R10, -40);
         $asm->movRFromBp(X64::R11, -24);
-        $asm->movMem32FromR(X64::R10, 8, X64::R11);
+        $asm->movMem32FromR(X64::R10, Value::OBJECT_CLASS_ID_OFFSET, X64::R11);
         $asm->movRFromBp(X64::R11, -32);
-        $asm->movMem32FromR(X64::R10, 16, X64::R11);
+        $asm->movMem32FromR(X64::R10, Value::OBJECT_PROPERTIES_OFFSET, X64::R11);
         $asm->movRR(X64::RCX, X64::R10);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_throw');
