@@ -86,7 +86,9 @@ final class X64
     /** (Re)allocate the label hash table with the given capacity (power of two). */
     private function labelInit(int $cap): void
     {
-        // Allocate the complete slot vector in one operation.
+        // Release the old table before allocating its replacement so resize
+        // does not transiently retain both full slot vectors.
+        $this->labelSlots = [];
         $this->labelSlots = array_fill(0, $cap, 0);
         $this->labelMask = $cap - 1;
         $n = count($this->labelNames);
