@@ -1061,6 +1061,25 @@ $g->next();
 $s .= $alias[0] . ":" . $copy[0] . ":" . $g->current();
 echo $s;
 SRC, '2:3,9:4:9:8', 0],
+    'generator_byref_array_preserves_alias_after_exception' => [<<<'SRC'
+<?php
+function delayedArrayException(&$value) {
+    yield $value[0];
+    $value[0] = 9;
+    throw new Exception("generator-failed");
+}
+$value = [1];
+$g = delayedArrayException($value);
+$value[0] = 2;
+$s = $g->current() . ":";
+try {
+    $g->next();
+} catch (Exception $e) {
+    $s .= $e->getMessage() . ":";
+}
+$s .= $value[0] . ":" . ($g->valid() ? "T" : "F");
+echo $s;
+SRC, '2:generator-failed:9:F', 0],
     'generator_default_throws_on_first_resume' => [<<<'SRC'
 <?php
 function generatorDefaultFailure() {
