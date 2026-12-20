@@ -125,3 +125,39 @@ from multiple OS threads is unsupported and must not be presented as safe.
 A stage is not complete merely because its public class names exist. Completion
 requires executable end-to-end tests, failure-path tests, and target-specific
 validation.
+
+## Generator allocation audit (current implementation)
+
+The generator wrapper allocates the generator object with `rt_object_new`, then
+allocates its private 256 KiB stack with `rt_alloc`. Fixed and variadic
+stack-resident arguments are copied by `rt_gen_capture_fixed` and
+`rt_gen_capture_variadic`, also through `rt_alloc`. The resume exception
+barrier is allocated lazily with `rt_alloc_bump` and its pointer is cached in
+`OFF_BARRIER` for reuse.
+
+The lifecycle currently has no generator-specific deallocator. Normal return
+and uncaught exception mark the generator finished, but do not free its private
+stack or copied stack arguments, nor clear those pointers. This is intentional
+for correctness until ownership is specified: the generator object may remain
+reachable after completion, and cleanup must not invalidate any value still
+observable through its public methods. The barrier is arena-owned and must not
+be individually freed.
+
+Allocator behavior also differs by target. On PE, small bump allocations share
+a process-global 256 KiB chunk cursor, while allocations at or above 16 KiB
+receive standalone heap blocks. On ELF, the current `rt_alloc_bump` delegates
+to `rt_os_alloc` rather than using the PE chunk cursor. Both paths currently
+lack a matching per-object free protocol. The global PE bump cursor is also
+incompatible with concurrent allocation without synchronization or per-thread
+arenas.
+
+Before reclaiming generator resources, the implementation must establish:
+
+1. A generator finalization path that is idempotent across normal return,
+   exception escape, and any future explicit close operation.
+2. A distinction between generator-owned stack/captured-argument allocations
+   and arena-owned barrier nodes.
+3. Target-specific allocation metadata and matching free operations, including
+   the ELF allocator's actual allocation granularity.
+4. Tests proving that finalization does not invalidate a still-reachable
+   generator, delegated generator, yielded value, or exception path.
