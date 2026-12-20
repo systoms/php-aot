@@ -4290,7 +4290,7 @@ final class Compiler
                     $nextIndex = 0;
                     $values = [];
                     foreach ($expr->var->items as $item) {
-                        if (!($item instanceof Node\ArrayItem) || $item->unpack) return null;
+                        if (!(($item instanceof Node\ArrayItem) && !$item->unpack && !$item->byRef)) return null;
                         if ($item->key === null) {
                             $key = $nextIndex++;
                         } else {
@@ -4358,7 +4358,7 @@ final class Compiler
             foreach ($expr->items as $item) {
                 // Unpacking can merge keys and values using runtime array semantics;
                 // do not publish a partial constant-array model for it.
-                if (!($item instanceof Node\ArrayItem) || $item->unpack) { $values = null; break; }
+                if (!(($item instanceof Node\ArrayItem) && !$item->unpack && !$item->byRef)) { $values = null; break; }
                 if ($item->key === null) {
                     $key = $nextIndex++;
                 } else {
