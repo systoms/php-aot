@@ -9068,18 +9068,13 @@ final class Compiler
     /** Throw a runtime exception carrying a plain string message. */
     private function emitThrowMessage(string $message): void
     {
-        $asm = $this->asm;
-        $label = $this->data->addCString($message, 'errmsg_' . ($this->anonCounter++));
-        $asm->leaRip(X64::RCX, $label);
-        $asm->movImm(X64::RDX, strlen($message));
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_new_string');
-        $asm->addImm(X64::RSP, 32);
-        $asm->movRR(X64::RCX, X64::RAX);
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_throw');
-        $asm->addImm(X64::RSP, 32);
-        $asm->movImm(X64::RAX, Value::NULL_);
+        // Exceptions caught by PHP `catch (Throwable)` must be objects with
+        // runtime class metadata. Throwing a bare string here made the catch
+        // dispatcher treat string storage as an object and dereference an
+        // invalid class id (notably for readonly-property and visibility
+        // errors). Reuse the Error-object construction used by other runtime
+        // errors so every catch path receives a valid Throwable instance.
+        $this->emitThrowBuiltinError($message);
     }
 
     /**
