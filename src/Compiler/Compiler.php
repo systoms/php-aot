@@ -3997,13 +3997,17 @@ final class Compiler
                         // Detach a shared row and write it back into the
                         // detached outer foreach array before binding nested
                         // references. This preserves COW with outer copies.
-                        $rowSlot = $this->allocTemps(1)[0];
+                        $rowTemps = $this->allocTemps(2);
+                        $rowSlot = $rowTemps[0];
+                        $outerKeySlot = $rowTemps[1];
                         $asm->movToBp($slots[0], X64::RAX);
                         $asm->movRFromBp(X64::RCX, $ptrSlot);
                         $asm->movRFromBp(X64::RDX, $idxSlot);
                         $asm->subImm(X64::RSP, 32);
                         $asm->call('rt_array_key_at');
                         $asm->addImm(X64::RSP, 32);
+                        $asm->movToBp($outerKeySlot, X64::RAX);
+                        $asm->movRFromBp(X64::RAX, $outerKeySlot);
                         $asm->movToBp($slots[1], X64::RAX);
                         $asm->movRFromBp(X64::RCX, $slots[0]);
                         $asm->subImm(X64::RSP, 32);
@@ -4035,6 +4039,18 @@ final class Compiler
                         $asm->movToBp($slots[0], X64::RAX);
                     }
                     $this->compileListFromSlot($node->valueVar, 0);
+                    if ($this->listContainsByRefItem($node->valueVar)) {
+                        // Binding a missing bucket can COW the row again.
+                        // Persist that final row pointer into the outer array.
+                        $asm->movRFromBp(X64::RCX, $ptrSlot);
+                        $asm->movRFromBp(X64::RDX, $outerKeySlot);
+                        $asm->movRFromBp(X64::R8, $slots[0]);
+                        $asm->subImm(X64::RSP, 32);
+                        $asm->call('rt_array_set');
+                        $asm->addImm(X64::RSP, 32);
+                        $asm->movToBp($ptrSlot, X64::RAX);
+                        $this->freeTemps(1);
+                    }
                 } else {
                     $this->unsupported($node->valueVar);
                 }
