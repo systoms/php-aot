@@ -1298,7 +1298,7 @@ final class Compiler
         $asm->movRFromMem0(X64::R10, X64::RCX);
         $asm->cmpImm(X64::R10, Value::TYPE_OBJECT);
         $asm->jne('__aot_pg_done');
-        $asm->movRFromMem32(X64::R10, X64::RCX, 8); // tagged class id
+        $asm->movRFromMem32(X64::R10, X64::RCX, Value::OBJECT_CLASS_ID_OFFSET); // tagged class id
         $asm->movToBp(-32, X64::R10);
         foreach ($byId as $id => $className) {
             $next = '__aot_pg_next_' . $id;
@@ -1358,7 +1358,7 @@ final class Compiler
         $asm->movRFromMem0(X64::R10, X64::RCX);
         $asm->cmpImm(X64::R10, Value::TYPE_OBJECT);
         $asm->jne('__aot_ps_done');
-        $asm->movRFromMem32(X64::R10, X64::RCX, 8); // tagged class id
+        $asm->movRFromMem32(X64::R10, X64::RCX, Value::OBJECT_CLASS_ID_OFFSET); // tagged class id
         foreach ($byId as $id => $className) {
             $next = '__aot_ps_next_' . $id;
             $asm->cmpImm(X64::R10, Value::encodeInt($id));
@@ -2650,7 +2650,7 @@ final class Compiler
 
         $asm->movRFromBp(X64::R10, $obj);
         $asm->movImm(X64::R11, $classId);
-        $asm->movMem32FromR(X64::R10, 8, X64::R11);
+        $asm->movMem32FromR(X64::R10, Value::OBJECT_CLASS_ID_OFFSET, X64::R11);
 
         // Raw zero fields.
         $zeroProps = [
@@ -3250,7 +3250,7 @@ final class Compiler
         $asm->movImm(X64::R10, Value::TYPE_REF);
         $asm->movMem0FromR(X64::RAX, X64::R10);
         $asm->movImm(X64::R10, Value::NULL_);
-        $asm->movMem32FromR(X64::RAX, 8, X64::R10);
+        $asm->movMem32FromR(X64::RAX, Value::REF_VALUE_OFFSET, X64::R10);
         $this->emitStoreRaxRawToVar($name);
     }
 
@@ -8237,7 +8237,7 @@ final class Compiler
 
         // Property count of the runtime class: __aot_class_props[id].
         $asm->movRFromBp(X64::R10, $thisSlot);
-        $asm->movRFromMem32(X64::R11, X64::R10, 8);   // tagged class id
+        $asm->movRFromMem32(X64::R11, X64::R10, Value::OBJECT_CLASS_ID_OFFSET); // tagged class id
         $asm->sarImm(X64::R11, 1);                    // raw id
         $asm->leaRip(X64::R10, '__aot_class_props');
         $asm->movRScaled0(X64::RCX, X64::R10, X64::R11, 8);
@@ -8252,11 +8252,11 @@ final class Compiler
         $asm->movRFromBp(X64::R10, $thisSlot);
         $asm->movRFromMem32(X64::R11, X64::R10, 8);
         $asm->movRFromBp(X64::R10, $objSlot);
-        $asm->movMem32FromR(X64::R10, 8, X64::R11);
+        $asm->movMem32FromR(X64::R10, Value::OBJECT_CLASS_ID_OFFSET, X64::R11);
 
         // Initialize defaults for the actual late-static-bound class.
         $asm->movRFromBp(X64::R10, $thisSlot);
-        $asm->movRFromMem32(X64::R11, X64::R10, 8); // runtime class id
+        $asm->movRFromMem32(X64::R11, X64::R10, Value::OBJECT_CLASS_ID_OFFSET); // runtime class id
         $defaultDone = $this->scope->label('lsbdefaults');
         foreach ($this->classes as $defaultClassName => $defaultInfo) {
             $defaultNext = $this->scope->label('lsbnext');
@@ -8423,7 +8423,7 @@ final class Compiler
         // Copy LSB class id into the new object.
         $asm->movRFromBp(X64::R11, $clsSlot);
         $asm->movRFromBp(X64::R10, $objSlot);
-        $asm->movMem32FromR(X64::R10, 8, X64::R11);
+        $asm->movMem32FromR(X64::R10, Value::OBJECT_CLASS_ID_OFFSET, X64::R11);
 
         // Initialize defaults for the actual late-static-bound class.
         $asm->movRFromBp(X64::R11, $clsSlot); // late-static-bound class id
