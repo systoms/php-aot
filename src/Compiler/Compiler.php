@@ -6831,6 +6831,10 @@ final class Compiler
             // class, not when it is an ancestor of the declared parameter type.
             if (isset($this->classes[$expected])
                 && in_array($actual, $this->classes[$expected]['ancestors'] ?? [], true)) continue;
+            // The inferred type may be an interface implemented by the
+            // required class (e.g. Node for Node\Name). That is also too
+            // broad to prove a definite argument mismatch.
+            if ($this->implementsInterface($expected, $actual)) continue;
             if ($this->implementsInterface($actual, $expected)) continue;
             throw new \RuntimeException(
                 "Argument " . ($index + 1) . " passed to " . $name
