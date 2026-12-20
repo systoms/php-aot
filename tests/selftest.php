@@ -961,6 +961,26 @@ $g->next();
 $s .= $g->current();
 echo $s;
 SRC, '1,3', 0],
+    'generator_fixed_stack_array_snapshot' => [<<<'SRC'
+<?php
+function delayedFixedStack($a, $b, $c, $d, $items) {
+    yield $items[0];
+}
+$items = [5];
+$g = delayedFixedStack(1, 2, 3, 4, $items);
+$items[0] = 9;
+echo $g->current();
+SRC, '5', 0],
+    'generator_variadic_stack_array_snapshot' => [<<<'SRC'
+<?php
+function delayedVariadicStack($head, ...$rest) {
+    yield $rest[3][0];
+}
+$items = [7];
+$g = delayedVariadicStack(0, 1, 2, 3, $items);
+$items[0] = 8;
+echo $g->current();
+SRC, '7', 0],
     'generator_finished_repeat_resume' => [<<<'SRC'
 <?php
 function onceOnly() {
