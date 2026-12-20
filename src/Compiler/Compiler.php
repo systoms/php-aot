@@ -7621,9 +7621,31 @@ final class Compiler
                 $s->markBoxed($target->name);
                 $asm->jmp($refKeyDone);
                 $asm->label($missingRefKey);
+                // A missing destructured bucket must become a real reference
+                // entry in the array, not merely a detached local NULL box.
+                // rt_array_bind_ref performs the normal COW-aware insertion
+                // while preserving the box identity shared with the variable.
                 $asm->movImm(X64::RCX, Value::NULL_);
                 $asm->subImm(X64::RSP, 32);
                 $asm->call('rt_box_arg');
+                $asm->addImm(X64::RSP, 32);
+                $asm->movRR(X64::R8, X64::RAX);
+                $asm->movRFromBp(X64::RCX, $arrSlot);
+                $asm->movRFromBp(X64::RDX, $keySlot);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_array_bind_ref');
+                $asm->addImm(X64::RSP, 32);
+                $asm->movToBp($arrSlot, X64::RAX);
+                // Reload the inserted bucket box for the destructured variable.
+                $asm->movRFromBp(X64::RCX, $arrSlot);
+                $asm->movRFromBp(X64::RDX, $keySlot);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_array_find_key');
+                $asm->addImm(X64::RSP, 32);
+                $asm->movRR(X64::RDX, X64::RAX);
+                $asm->movRFromBp(X64::RCX, $arrSlot);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_array_ref_at');
                 $asm->addImm(X64::RSP, 32);
                 $this->emitStoreRaxRawToVar($target->name);
                 $asm->label($refKeyDone);
