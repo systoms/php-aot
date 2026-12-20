@@ -4296,6 +4296,7 @@ final class Compiler
                             $key = $this->constIntOf($item->key);
                             if ($key === null) $key = $this->constStringOf($item->key);
                             if ($key === null) return null;
+                            $key = $this->normalizeArrayKey($key);
                             if (is_int($key) && $key >= $nextIndex) $nextIndex = $key + 1;
                         }
                         if ($key === $idx) return $this->constStringOf($item->value);
@@ -4332,6 +4333,15 @@ final class Compiler
         return $this->constStringOf($node->name);
     }
 
+    /** Normalize an explicit PHP array key using PHP's native key-casting rules. */
+    private function normalizeArrayKey($key)
+    {
+        $normalized = [];
+        $normalized[$key] = true;
+        foreach ($normalized as $actualKey => $_) return $actualKey;
+        return $key;
+    }
+
     /** Update constant-string tracking after assigning $expr to $name. */
     private function recordVarStringAssign(string $name, Node $expr): void
     {
@@ -4348,6 +4358,7 @@ final class Compiler
                     $key = $this->constIntOf($item->key);
                     if ($key === null) $key = $this->constStringOf($item->key);
                     if ($key === null) { $values = null; break; }
+                    $key = $this->normalizeArrayKey($key);
                     if (is_int($key) && $key >= $nextIndex) $nextIndex = $key + 1;
                 }
                 $values[$key] = $this->constStringOf($item->value);
