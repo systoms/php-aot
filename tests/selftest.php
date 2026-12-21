@@ -1104,6 +1104,25 @@ $result = $g->send($sent);
 $sent["v"] = 9;
 echo $sent["v"] . $result["v"] . $g->current()["v"];
 SRC, '911', 0],
+    'generator_nested_yield_from_send_array_cow' => [<<<'SRC'
+<?php
+function deepForwardedArrays() {
+    $value = yield ["ready" => 1];
+    yield $value;
+}
+function middleForwardedArrays() {
+    return yield from deepForwardedArrays();
+}
+function outerNestedForwardedArrays() {
+    return yield from middleForwardedArrays();
+}
+$g = outerNestedForwardedArrays();
+$g->current();
+$sent = ["v" => 1];
+$result = $g->send($sent);
+$sent["v"] = 9;
+echo $sent["v"] . $result["v"] . $g->current()["v"];
+SRC, '911', 0],
     'generator_send_throw' => [<<<'SRC'
 <?php
 function echoer() {
