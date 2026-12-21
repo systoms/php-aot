@@ -914,7 +914,8 @@ final class GeneratorRuntime
         $asm->movToBp(-16, X64::RDX);      // inner
         $asm->movToBp(-24, X64::R8);       // Error classId
 
-        // Disallow delegating to a generator that is already running or done.
+        // Reject active or exceptionally terminated generators. A normally completed
+        // generator is handled by the loop's done path and contributes getReturn().
         $asm->cmpRR(X64::RCX, X64::RDX);
         $asm->je('rt_gen_yf_err_running');
         $asm->movRFromMem32(X64::RAX, X64::RDX, self::OFF_BUSY);
