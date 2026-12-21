@@ -351,6 +351,14 @@ captured-argument buffer, or arena-owned barrier. Those allocations remain
 process-lifetime until a target-aware allocator/free protocol and an
 idempotent generator finalizer are implemented.
 
+### Nested delegated return ownership coverage
+
+The delegated-return ownership regression suite also exercises two levels of
+forwarding. Mutating the top-level returned array or string must leave both
+the leaf generator's return slot and the intermediate generator's return slot
+unchanged. This verifies that each `yield from` boundary establishes its own
+managed-value ownership rather than relying only on the outermost accessor.
+
 ### Generator return/accessor ownership (implemented)
 
 The generator body returns its final value in RAX, which is stored in the
