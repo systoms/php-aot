@@ -196,6 +196,7 @@ $tests = [
     // A closure returning a captured array must release its frame owner
     // without breaking the closure's persistent capture or caller-side COW.
     'closure_array_return_cow' => ["<?php \$base=['x'=>1]; \$f=function()use(\$base){return \$base;}; \$a=\$f(); \$a['x']=2; \$b=\$f(); echo \$a['x']; echo \$b['x']; echo \$base['x'];", "211", 0],
+    'byref_parameter_array_ownership_is_single_counted' => ['<?php function mutateByRefArray(&$value) { $value[] = 2; } $source = [1]; $snapshot = $source; mutateByRefArray($source); $source[] = 3; echo implode(",", $source) . "|" . implode(",", $snapshot);', '1,2,3|1', 0],
     'staticmethod' => ["<?php class M{static function twice(\$x){return \$x*2;}} echo M::twice(21);", "42", 0],
     'nestedclosure' => ["<?php \$o=5; \$mk=function(\$a)use(\$o){\$in=function(\$b)use(\$a,\$o){return \$a+\$b+\$o;}; return \$in(2);}; echo \$mk(3);", "10", 0],
 
