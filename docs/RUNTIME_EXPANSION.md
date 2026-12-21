@@ -529,3 +529,10 @@ middle generator's retained return value must remain unchanged. The fixture
 also checks that the outer generator can retain and return its independently
 mutated value. This is focused copy-on-write and return-slot regression
 coverage, not a claim of generator finalization or complete GC support.
+
+
+The same fixture also reads the outer generator's array return through
+`getReturn()`, mutates the caller's copy, and verifies that a subsequent
+`getReturn()` still reports the original outer return value. This checks the
+outer return-slot accessor independently from the middle generator's retained
+return slot.
