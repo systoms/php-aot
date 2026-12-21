@@ -4366,6 +4366,27 @@ try {
 SRC
 , 'caught:Generator passed to yield from was aborted without proper return and is unable to continue', 0],
 
+    // An exception escaping the delegated generator must be catchable by the outer
+    // generator, which must remain resumable after the yield-from expression unwinds.
+    'generator_yield_from_inner_exception_caught_outer_can_continue' => [<<<'SRC'
+<?php
+function throwingDelegatedInner() {
+    yield 'inner-pause';
+    throw new Exception('delegated-failure');
+}
+function catchingDelegatedOuter($inner) {
+    try {
+        yield from $inner;
+    } catch (Exception $e) {
+        yield 'caught:' . $e->getMessage();
+    }
+    yield 'after';
+}
+$inner = throwingDelegatedInner();
+foreach (catchingDelegatedOuter($inner) as $value) echo $value . '|';
+SRC
+, 'inner-pause|caught:delegated-failure|after|', 0],
+
     // A failed inner generator must be rejected by yield from, not treated as returned.
     'generator_yield_from_failed_inner_is_aborted' => [<<<'SRC'
 <?php
