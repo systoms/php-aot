@@ -4469,6 +4469,31 @@ echo $generator->key() . ':' . $generator->current() . '|';
 SRC
 , '0:outer-before|ready|caught|41:continued|1:outer-after|', 0],
 
+    // send() forwarded through yield-from must preserve the inner key stream
+    // and leave the outer generator's next automatic key untouched.
+    'generator_yield_from_send_preserves_delegated_keys' => [<<<'SRC'
+<?php
+function keyedSendInner() {
+    $sent = yield 7 => 'ready';
+    yield 9 => 'waiting';
+    yield 11 => 'received:' . $sent;
+}
+function keyedSendOuter($inner) {
+    yield 'outer-before';
+    yield from $inner;
+    yield 'outer-after';
+}
+$generator = keyedSendOuter(keyedSendInner());
+echo $generator->key() . ':' . $generator->current() . '|';
+echo $generator->next() . '|';
+echo $generator->send('payload') . '|';
+$generator->next();
+echo $generator->key() . ':' . $generator->current() . '|';
+$generator->next();
+echo $generator->key() . ':' . $generator->current() . '|';
+SRC
+, '0:outer-before|ready|waiting|11:received:payload|1:outer-after|', 0],
+
     // send() must traverse every level of a nested yield-from chain.
     'generator_three_level_yield_from_forwards_send' => [<<<'SRC'
 <?php
