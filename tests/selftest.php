@@ -623,6 +623,21 @@ class W {
 }
 echo $s, "|", (new W("hi"))->name;
 SRC, "ada lovelace|BOB|8|MR!|15|[hi]", 0],
+    'dynamic_receiver_property_hook_setter' => [<<<'SRC'
+<?php
+class DynamicHookTarget {
+    public string $name {
+        get { return strtoupper($this->name); }
+        set { $this->name = trim($value); }
+    }
+}
+function updateDynamicName($target) {
+    $target->name = "  Grace Hopper  ";
+}
+$target = new DynamicHookTarget();
+updateDynamicName($target);
+echo $target->name;
+SRC, 'GRACE HOPPER', 0],
     'magic_string' => [<<<'SRC'
 <?php
 class Money {
