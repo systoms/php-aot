@@ -440,6 +440,8 @@ SRC, 'H|blocked', 0],
     'nested_array_write_invalidates_reference_alias_chain' => ['<?php $a = [["old"]]; $b =& $a; $c =& $b; $c[0][0] = "new"; echo $a[0][0] . "|" . $b[0][0] . "|" . $c[0][0];', 'new|new|new', 0],
     'by_reference_call_invalidates_transitive_alias_facts' => ['<?php function updateAliasChain(&$value) { $value[0] = "new"; } $a = ["old"]; $b =& $a; $c =& $b; updateAliasChain($c); echo $a[0] . "|" . $b[0] . "|" . $c[0];', 'new|new|new', 0],
     'foreach_by_reference_through_alias_updates_original_array' => ['<?php $items = ["old"]; $alias =& $items; foreach ($alias as &$value) { $value = "new"; } unset($value); echo $items[0] . "|" . $alias[0];', 'new|new', 0],
+    'foreach_by_reference_observes_appended_bucket_once' => ['<?php $items = [1, 2]; $seen = []; foreach ($items as &$value) { $seen[] = $value; if ($value === 1) $items[] = 3; } unset($value); echo implode(",", $seen) . "|" . implode(",", $items);', '1,2,3|1,2,3', 0],
+    'foreach_by_reference_observes_multiple_appends_after_cursor_mutation' => ['<?php $items = ["a", "b"]; $seen = []; foreach ($items as &$value) { $seen[] = $value; if ($value === "a") { $items[] = "c"; $items[] = "d"; } } unset($value); echo implode(",", $seen) . "|" . implode(",", $items);', 'a,b,c,d|a,b,c,d', 0],
     'foreach_reference_bucket_survives_array_copy' => [
         '<?php $items = [1, 2]; $refs = []; foreach ($items as &$value) { $refs[] =& $value; } $copy = $items; $copy[0] = 7; echo implode(",", $items) . "|" . implode(",", $copy) . "|" . implode(",", $refs);',
         '7,2|7,2|7,2', 0
