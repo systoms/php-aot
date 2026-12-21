@@ -3633,6 +3633,18 @@ SRC, '11011111', 0],
     // Mutating an array property from __clone() must detach the cloned property's COW owner.
     'object_clone_hook_array_property_write_detaches_original' =>
         ['<?php class CloneHookArrayOwner { public $items = [1, 2]; public function __clone() { $this->items[] = 3; } } $original = new CloneHookArrayOwner(); $copy = clone $original; echo count($original->items) . "|" . count($copy->items) . "|" . $copy->items[2];', '2|3|3', 0],
+    // Object handles retain identity across ordinary by-value parameter binding.
+    'object_identity_survives_by_value_parameter_binding' =>
+        ['<?php class ParamObjectOwner { public $value = 1; } function mutate_param_object($item) { $item->value = 7; } $object = new ParamObjectOwner(); mutate_param_object($object); echo $object->value;', '7', 0],
+    // Returning an object and storing the result must preserve the same object identity.
+    'object_identity_survives_function_return_and_assignment' =>
+        ['<?php class ReturnObjectOwner { public $value = 2; } function return_object_owner($item) { return $item; } $object = new ReturnObjectOwner(); $returned = return_object_owner($object); $returned->value = 8; echo $object->value . "|" . ($object === $returned ? "T" : "F");', '8|T', 0],
+    // By-value closure capture retains an object handle, not a deep object copy.
+    'object_identity_survives_closure_capture' =>
+        ['<?php class ClosureObjectOwner { public $value = 3; } $object = new ClosureObjectOwner(); $change = function () use ($object) { $object->value = 9; }; $change(); echo $object->value;', '9', 0],
+    // Array COW duplicates buckets but preserves object identity in each bucket.
+    'object_identity_survives_array_cow' =>
+        ['<?php class ArrayObjectOwner { public $value = 4; } $object = new ArrayObjectOwner(); $left = [$object]; $right = $left; $right[] = new ArrayObjectOwner(); $left[0]->value = 6; echo $right[0]->value . "|" . count($left) . "|" . count($right);', '6|1|2', 0],
     'object_clone_keeps_nested_object_identity' =>
         ['<?php class CloneNestedLeaf { public $value = 1; } class CloneNestedHolder { public $leaf; } $holder = new CloneNestedHolder(); $holder->leaf = new CloneNestedLeaf(); $copy = clone $holder; $copy->leaf->value = 9; echo $holder->leaf->value . "|" . $copy->leaf->value . "|" . ($holder->leaf === $copy->leaf ? "T" : "F");', '9|9|T', 0],
     'object_clone_array_property_remains_copy_on_write' =>
