@@ -522,6 +522,13 @@ final class Runtime
         $asm->movRFromBp(X64::RAX, -16);
         $asm->movMem0FromR(X64::RAX, X64::R10);  // [obj] = type
 
+        // The object header reserves an owning-reference count. Object
+        // retain/release is not wired yet, but every allocation starts from
+        // a deterministic single-owner state for the upcoming lifecycle layer.
+        $asm->movImm(X64::R10, 1);
+        $asm->movRFromBp(X64::RAX, -16);
+        $asm->movMem32FromR(X64::RAX, Value::OBJECT_REFS_OFFSET, X64::R10);
+
         // init props to NULL after the class id.
         $asm->zero(X64::R11);                   // i
         $asm->label('rt_obj_init_loop');
