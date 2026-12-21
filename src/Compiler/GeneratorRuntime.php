@@ -532,6 +532,15 @@ final class GeneratorRuntime
         $asm->movMem32FromR(X64::R13, self::OFF_BUSY, X64::RAX);
         $asm->movMem32FromR(X64::R13, self::OFF_HEAD, X64::RAX);
 
+        // Parameter binding can throw before rt_gen_start reaches the normal
+        // post-binding release. Drop wrapper/captured-argument holds here too;
+        // rt_gen_release_args clears its slots, so this is safe after normal
+        // release and remains idempotent on every exceptional exit.
+        $asm->movRR(X64::RCX, X64::R13);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_gen_release_args');
+        $asm->addImm(X64::RSP, 32);
+
         // Exceptional termination also invalidates the last yielded pair.
         $asm->movRFromMem32(X64::RCX, X64::R13, self::OFF_CUR);
         $asm->subImm(X64::RSP, 32);
