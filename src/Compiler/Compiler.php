@@ -17,8 +17,8 @@ use PhpParser\Node\Scalar;
  * Object model (static dispatch, no dynamic variables):
  *   - A class descriptor (collected at compile time) maps property names to
  *     fixed indices and method names to code labels. Inheritance is flattened.
- *   - Object memory: [type=3][classId][prop0][prop1]...  classId at +8,
- *     property i at +16+i*8. Runtime object helpers and generated property
+ *   - Object memory: [type=3][refs][classId][prop0][prop1]...  refs at +8,
+ *     classId at +16, property i at +24+i*8. Runtime object helpers and generated property
  *     accesses share this layout.
  *   - Methods receive $this in RCX, user args in RDX,R8,R9 (+ stack beyond).
  *   - Closures are heap objects [type=4][codeptr][cap0]...; calling loads the
@@ -9733,7 +9733,7 @@ final class Compiler
             $next = $s->label('enum_from_next');
             $asm->leaRip(X64::R10, $gl);
             $asm->movRFromMem0(X64::R10, X64::R10);
-            $asm->movRFromMem32(X64::RDX, X64::R10, 24);
+            $asm->movRFromMem32(X64::RDX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + 8);
             $asm->movRFromBp(X64::RCX, $vSlot);
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_identical');
