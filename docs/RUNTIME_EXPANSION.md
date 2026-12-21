@@ -389,3 +389,19 @@ the outer generator without changing the inner generator's persistent return
 slot. Selftests cover array-element mutation and string concatenation on the
 forwarded return value while verifying that the inner generator's return value
 remains unchanged.
+
+### Generator delegated-key semantics (covered)
+
+A yield-from boundary forwards the delegated generator's current key/value
+pair without consuming the outer generator's automatic-key sequence. The
+inner generator continues to own its own automatic-key counter: a non-negative
+integer key advances that counter when it is at least the current next key,
+while a string or lower integer key does not move it backwards. After
+delegation completes, the outer generator resumes with its own next automatic
+key, independent of any keys emitted by the delegate.
+
+Regression coverage includes explicit high and low integer keys mixed with
+automatic keys, string keys, three-level delegation, an empty delegate, and a
+throw caught inside the delegated generator. These are selftest additions;
+they do not change the runtime implementation or claim generator finalization
+support.
