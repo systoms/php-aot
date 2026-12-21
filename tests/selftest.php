@@ -4400,6 +4400,7 @@ function throwChainOuter($inner) { yield from throwChainMiddle($inner); }
 $generator = throwChainOuter(throwChainInner());
 echo $generator->current() . '|';
 echo $generator->throw(new Exception('payload')) . '|';
+$generator->next();
 echo $generator->current();
 SRC
 , 'ready|caught:payload|after', 0],
