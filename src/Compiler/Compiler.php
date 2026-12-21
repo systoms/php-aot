@@ -6721,7 +6721,13 @@ final class Compiler
                 ? $expr->name->toString()
                 : $this->constStringOf($expr->name);
             $cls = $this->inferClass($expr->var);
-            if ($cls === null || !isset($this->classes[$cls])) {
+            $knownClass = $cls !== null && isset($this->classes[$cls]);
+            $declaredProperty = $knownClass && $pname !== null
+                && isset($this->classes[$cls]['propIndex'][$pname]);
+            // Route unknown names and undeclared properties through the
+            // runtime isset/get dispatcher even when the receiver class is
+            // statically known. This preserves empty() magic semantics.
+            if (!$declaredProperty) {
                 $tmp = $this->allocTemps(2);
                 $this->compileExpr($expr->var);
                 $asm->movToBp($tmp[0], X64::RAX);
