@@ -4558,6 +4558,25 @@ foreach (sparseKeyOuter() as $key => $value) {
 SRC
 , '4:outer-explicit|100:inner-explicit|101:inner-auto|5:outer-auto|', 0],
 
+    // Negative and string keys do not advance the outer generator's
+    // next automatic integer key, and delegated keys remain isolated.
+    'generator_yield_from_negative_and_string_keys_preserve_outer_auto_key' => [<<<'SRC'
+<?php
+function mixedKeyInner() {
+    yield 90 => 'inner-explicit';
+}
+function mixedKeyOuter() {
+    yield -3 => 'outer-negative';
+    yield 'named' => 'outer-string';
+    yield from mixedKeyInner();
+    yield 'outer-auto';
+}
+foreach (mixedKeyOuter() as $key => $value) {
+    echo $key . ':' . $value . '|';
+}
+SRC
+, '-3:outer-negative|named:outer-string|90:inner-explicit|0:outer-auto|', 0],
+
     // send() must traverse every level of a nested yield-from chain.
     'generator_three_level_yield_from_forwards_send' => [<<<'SRC'
 <?php
