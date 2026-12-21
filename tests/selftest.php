@@ -672,6 +672,24 @@ try {
     echo 'blocked';
 }
 SRC, 'blocked', 0],
+    'dynamic_receiver_setter_only_nested_write_requires_reference_getter' => [<<<'SRC'
+<?php
+class DynamicSetterOnlyArrayTarget {
+    public array $items = [["a"]] {
+        set(array $value) { $this->items = $value; }
+    }
+}
+function mutateDynamicSetterOnlyArray($target, $property) {
+    $target->$property[0][] = "b";
+}
+$target = new DynamicSetterOnlyArrayTarget();
+try {
+    mutateDynamicSetterOnlyArray($target, 'items');
+    echo 'mutated';
+} catch (Throwable $error) {
+    echo 'blocked';
+}
+SRC, 'blocked', 0],
     'dynamic_receiver_property_hook_getter' => [<<<'SRC'
 <?php
 class DynamicHookGetterTarget {
