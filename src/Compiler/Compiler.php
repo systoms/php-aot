@@ -1468,6 +1468,53 @@ final class Compiler
                 $asm->label('__aot_ps_try_' . $id . '_' . ($pi + 1));
                 $pi++;
             }
+            // If the name did not match a declared slot, preserve PHP's
+            // magic-property behavior for receivers whose class was only
+            // known at runtime. UNDEF is the compiler's unset sentinel:
+            // route it to __unset; ordinary writes route to __set.
+            $magicUnset = $this->hasMethod($className, '__unset')
+                ? ($this->methodSlots['__unset'] ?? null) : null;
+            $magicSet = $this->hasMethod($className, '__set')
+                ? ($this->methodSlots['__set'] ?? null) : null;
+            if ($magicUnset !== null || $magicSet !== null) {
+                $asm->label('__aot_ps_magic_' . $id);
+                $asm->movRFromBp(X64::R10, -24);
+                $asm->cmpImm(X64::R10, Value::UNDEF_);
+                if ($magicUnset !== null) {
+                    $asm->jne('__aot_ps_magic_set_' . $id);
+                    $asm->movRFromBp(X64::R10, -8);
+                    $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
+                    $asm->movImm(X64::R10, $magicUnset);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_dispatch');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->movRR(X64::R11, X64::RAX);
+                    $asm->movRFromBp(X64::RCX, -8);
+                    $asm->movRFromBp(X64::RDX, -16);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->callReg(X64::R11);
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->jmp('__aot_ps_done');
+                } else {
+                    $asm->jmp('__aot_ps_magic_set_' . $id);
+                }
+                $asm->label('__aot_ps_magic_set_' . $id);
+                if ($magicSet !== null) {
+                    $asm->movRFromBp(X64::R10, -8);
+                    $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
+                    $asm->movImm(X64::R10, $magicSet);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_dispatch');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->movRR(X64::R11, X64::RAX);
+                    $asm->movRFromBp(X64::RCX, -8);
+                    $asm->movRFromBp(X64::RDX, -16);
+                    $asm->movRFromBp(X64::R8, -24);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->callReg(X64::R11);
+                    $asm->addImm(X64::RSP, 32);
+                }
+            }
             $asm->jmp('__aot_ps_done');
         }
         $asm->label('__aot_ps_done');
