@@ -47,6 +47,17 @@ final class Value
     const HEAP_HEADER_SIZE             = 8;
 
     // Exception-handler node ABI shared by Runtime and GeneratorRuntime.
+    const HANDLER_PREV_OFFSET          = 0;
+    const HANDLER_TARGET_OFFSET        = 8;
+    const HANDLER_SAVED_RSP_OFFSET     = 16;
+    const HANDLER_SAVED_RBP_OFFSET     = 24;
+    const HANDLER_SAVED_R12_OFFSET     = 32;
+    const HANDLER_SAVED_R13_OFFSET     = 40;
+    const HANDLER_SAVED_R14_OFFSET     = 48;
+    const HANDLER_SAVED_R15_OFFSET     = 56;
+    const HANDLER_SAVED_RBX_OFFSET     = 64;
+    const HANDLER_SAVED_RSI_OFFSET     = 72;
+    const HANDLER_SAVED_RDI_OFFSET     = 80;
     const HANDLER_CLOSE_OFFSET         = 88;
     const HANDLER_NODE_SIZE            = 96;
 
