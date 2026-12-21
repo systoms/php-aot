@@ -2470,6 +2470,26 @@ $g = throwMiddleTop(throwMiddleLayer(throwMiddleLeaf()));
 $g->current();
 echo $g->throw(new Exception("forwarded")) . "|" . $g->current();
 SRC, 'middle:forwarded|middle:forwarded', 0],
+    'generator_key_string_result_isolated' => [<<<'SRC'
+<?php
+function keyStringGenerator() { yield "original-key" => "value"; }
+$g = keyStringGenerator();
+$g->current();
+$key = $g->key();
+$key .= "-changed";
+echo $g->key();
+SRC, 'original-key', 0],
+    'generator_nested_yield_from_key_string_result_isolated' => [<<<'SRC'
+<?php
+function keyStringLeaf() { yield "nested-key" => "value"; }
+function keyStringMiddle($inner) { yield from $inner; }
+function keyStringOuter($inner) { yield from $inner; }
+$g = keyStringOuter(keyStringMiddle(keyStringLeaf()));
+$g->current();
+$key = $g->key();
+$key .= "-changed";
+echo $g->key();
+SRC, 'nested-key', 0],
     'generator_yield_from_generator' => [<<<'SRC'
 <?php
 function inner() {
