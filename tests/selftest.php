@@ -4553,12 +4553,12 @@ function completedInnerForRejectedDelegation() {
     yield 'only';
     return 'inner-return';
 }
+function completedOuterForRejectedDelegation($inner) {
+    yield from $inner;
+}
 $inner = completedInnerForRejectedDelegation();
 foreach ($inner as $value) {}
 try {
-    function completedOuterForRejectedDelegation($inner) {
-        yield from $inner;
-    }
     foreach (completedOuterForRejectedDelegation($inner) as $value) {}
 } catch (Error $e) {
     echo 'rejected|';
