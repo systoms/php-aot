@@ -2179,7 +2179,10 @@ function _aot_merge_recursive_two($a, $b) {
         } else {
             $old = $out[$k];
             if (is_array($old) && is_array($v)) {
-                $out[$k] = _aot_merge_recursive_two($old, $v);
+                // The existing bucket may be a reference box. Recursive merge
+                // creates a new array value and must detach the result bucket
+                // instead of assigning through the caller's reference.
+                $out = __aot_array_replace_raw($out, $k, _aot_merge_recursive_two($old, $v));
             } else {
                 $comb = [];
                 if (is_array($old)) {
