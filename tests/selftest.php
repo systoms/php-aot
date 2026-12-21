@@ -4653,6 +4653,7 @@ echo $generator->throw(new Exception('second'));
 SRC
 , 'ready|first|second', 0],
 
+    // Distinct forwarded exceptions must reach successive catches after each catch body completes.
     'generator_yield_from_repeated_throw_distinct_objects_reaches_next_catch' => [<<<'SRC'
 <?php
 function distinctRepeatedThrowInner() {
