@@ -933,7 +933,7 @@ final class Compiler
                 $asm->movRFromBp(X64::R11, -16);
                 $asm->movMem32FromR(X64::R10, Value::OBJECT_PROPERTIES_OFFSET, X64::R11);
 
-                // value property at offset 24 for backed enums.
+                // Backed enum value follows the name property slot.
                 $caseVal = $info['cases'][$caseName] ?? null;
                 if ($caseVal !== null) {
                     if ($caseVal['type'] === 'int') {
@@ -951,7 +951,7 @@ final class Compiler
                     }
                     $asm->movRFromBp(X64::R10, -8);
                     $asm->movRFromBp(X64::R11, -16);
-                    $asm->movMem32FromR(X64::R10, 24, X64::R11);
+                    $asm->movMem32FromR(X64::R10, Value::OBJECT_PROPERTIES_OFFSET + 8, X64::R11);
                 }
 
                 // Store the singleton pointer into its writable global slot.
