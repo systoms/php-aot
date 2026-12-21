@@ -1172,6 +1172,13 @@ final class GeneratorRuntime
         $asm->cmpImm(X64::RAX, 1);
         $asm->jne('rt_gen_next_null');
         $asm->label('rt_gen_next_suspended');
+        // next() discards the previous send()/throw() result. Release the
+        // generator-owned sent slot before clearing it for a normal resume.
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromMem32(X64::RCX, X64::R10, self::OFF_SENT);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::RCX, -8);
         $asm->movImm(X64::RAX, Value::NULL_);
         $asm->movMem32FromR(X64::RCX, self::OFF_SENT, X64::RAX);
