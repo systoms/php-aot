@@ -4486,14 +4486,15 @@ function keyedSendOuter($inner) {
 }
 $generator = keyedSendOuter(keyedSendInner());
 echo $generator->key() . ':' . $generator->current() . '|';
-echo $generator->next() . '|';
+$generator->next();
+echo $generator->key() . ':' . $generator->current() . '|';
 echo $generator->send('payload') . '|';
 $generator->next();
 echo $generator->key() . ':' . $generator->current() . '|';
 $generator->next();
 echo $generator->key() . ':' . $generator->current() . '|';
 SRC
-, '0:outer-before|ready|waiting|11:received:payload|1:outer-after|', 0],
+, '0:outer-before|7:ready|waiting|11:received:payload|1:outer-after|', 0],
 
     // send() must traverse every level of a nested yield-from chain.
     'generator_three_level_yield_from_forwards_send' => [<<<'SRC'
