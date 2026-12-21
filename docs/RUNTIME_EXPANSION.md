@@ -279,11 +279,14 @@ Before reclaiming generator resources, the implementation must establish:
 
 ### Readonly property unset boundary
 
-Known-class dynamic property unsets now preserve the readonly invariant: an
+Known-class property unsets now preserve the readonly invariant: an
 initialized readonly property raises an error instead of being cleared, while
-an uninitialized readonly slot remains unset. A selftest covers the initialized
-case. Static-property and unknown-receiver dispatch remain separate paths and
-are not implied by this check.
+an uninitialized readonly property may be unset only from the property's
+declaring scope. Both literal and dynamic-name paths enforce that scope check;
+selftests cover rejection from outside the declaring scope and permitted
+unsetting followed by initialization from within it. Static-property and
+unknown-receiver dispatch remain separate paths and are not implied by this
+check.
 
 
 Hooked object properties are also non-unsettable under PHP 8.4 semantics.
