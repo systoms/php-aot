@@ -3564,6 +3564,8 @@ SRC, '11011111', 0],
         ['<?php $a = [1, 2]; $v =& $a[1]; $b = array_pad($a, 4, 0); $v = 9; echo $b[1] . "|" . $v;', '9|9', 0],
     'reference_array_pad_preserves_alias_when_padding_left' =>
         ['<?php $a = [1, 2]; $v =& $a[0]; $b = array_pad($a, -4, 0); $v = 9; echo $b[2] . "|" . $v;', '9|9', 0],
+    'array_pad_plain_values_remain_copy_on_write' =>
+        ['<?php $a = [1, 2]; $b = array_pad($a, 4, 0); $a[0] = 9; echo $b[0] . "|" . $a[0] . "|" . $b[2];', '1|9|0', 0],
     'reference_array_combine_preserves_value_alias' =>
         ['<?php $v = 2; $values = [&$v]; $a = array_combine(["x"], $values); $v = 9; echo $a["x"] . "|" . $v;', '9|9', 0],
     'reference_array_unique_preserves_kept_alias' =>
