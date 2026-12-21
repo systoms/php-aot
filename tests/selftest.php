@@ -4129,6 +4129,38 @@ SRC
 , 'done|NULL|N', 0],
 
 
+    // throw() on a failed generator propagates the newly supplied exception to its caller.
+    'generator_throw_after_uncaught_exception_propagates_new_exception' => [<<<'SRC'
+<?php
+function terminalFailureThenThrow() {
+    yield 'pause';
+    throw new Exception('body');
+}
+$generator = terminalFailureThenThrow();
+$generator->current();
+try { $generator->next(); } catch (Exception $e) { echo $e->getMessage() . '|'; }
+try { $generator->throw(new Exception('later')); } catch (Exception $e) { echo $e->getMessage() . '|'; }
+echo ($generator->valid() ? 'Y' : 'N');
+SRC
+, 'body|later|N', 0],
+
+    // A generator with no reachable yield completes on first observation and stays closed.
+    'generator_without_reachable_yield_stays_completed' => [<<<'SRC'
+<?php
+function noReachableYield() {
+    if (false) { yield 1; }
+    return 'finished';
+}
+$generator = noReachableYield();
+echo ($generator->valid() ? 'Y' : 'N') . '|';
+echo ($generator->valid() ? 'Y' : 'N') . '|';
+var_export($generator->current());
+echo '|';
+echo $generator->getReturn();
+SRC
+, 'N|N|NULL|finished', 0],
+
+
 
 
 ];
