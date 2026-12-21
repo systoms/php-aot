@@ -6785,7 +6785,12 @@ final class Compiler
                             $asm->label($next);
                             $pi++;
                         }
-                        $asm->movImm(X64::RAX, Value::FALSE_);
+                        $asm->movRFromBp(X64::RCX, $tmp[0]);
+                        $asm->movRFromBp(X64::RDX, $tmp[1]);
+                        $asm->subImm(X64::RSP, 32);
+                        $asm->call('__aot_prop_isset_dyn');
+                        $asm->addImm(X64::RSP, 32);
+                        $this->compileToBool();
                         $asm->label($done);
                     } else {
                         $asm->movRFromBp(X64::RCX, $tmp[0]);
