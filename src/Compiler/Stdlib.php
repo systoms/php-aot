@@ -2632,7 +2632,10 @@ function array_splice(&$array, $offset, $length = null, $replacement = []) {
     if ($end > $n) $end = $n;
     $rep = [];
     if (is_array($replacement)) {
-        foreach ($replacement as $rv) $rep[] = $rv;
+        $replacementCount = count($replacement);
+        for ($ri = 0; $ri < $replacementCount; $ri = $ri + 1) {
+            $rep[] = __aot_array_raw_at($replacement, $ri);
+        }
     } else {
         $rep[] = $replacement;
     }
