@@ -7095,28 +7095,10 @@ final class Compiler
         foreach ($fixups as $f) {
             if ($f['kind'] === 'keep') continue;
             $valSlot = $this->allocTemps(1)[0];
-            if ($f['kind'] === 'dim') {
-                // A missing dimension passed by reference must become a
-                // reference bucket, not a plain value bucket. Keeping the
-                // box itself in the array preserves aliases after the call
-                // and makes subsequent writes through either name visible.
-                $asm->movRFromBp(X64::RCX, $f['base']);
-                $asm->movRFromBp(X64::RDX, $f['key']);
-                $asm->movRFromBp(X64::R8, $f['box']);
-                $asm->subImm(X64::RSP, 32);
-                $asm->call('rt_array_bind_ref');
-                $asm->addImm(X64::RSP, 32);
-                $asm->movToBp($f['base'], X64::RAX);
-                // rt_array_bind_ref may detach a shared container. Persist
-                // that returned pointer through the original parent lvalue;
-                // updating only the temporary slot loses the new bucket.
-                $this->emitLValueRawStore($f['container'], $f['base']);
-            } else {
-                $asm->movRFromBp(X64::R10, $f['box']);
-                $asm->movRFromMem32(X64::R11, X64::R10, Value::REF_VALUE_OFFSET);
-                $asm->movToBp($valSlot, X64::R11);
-                $this->emitLValueRawStore($f['lv'], $valSlot);
-            }
+            $asm->movRFromBp(X64::R10, $f['box']);
+            $asm->movRFromMem32(X64::R11, X64::R10, Value::REF_VALUE_OFFSET);
+            $asm->movToBp($valSlot, X64::R11);
+            $this->emitLValueRawStore($f['lv'], $valSlot);
         }
         $asm->movRFromBp(X64::RAX, $retSlot);
         if ($this->tempTop > $tempBase) $this->tempTop = $tempBase;
