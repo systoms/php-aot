@@ -4537,6 +4537,25 @@ echo $generator->current();
 SRC
 , 'before|before', 0],
 
+    // Delegated integer keys must not overwrite the outer generator's
+    // next-auto-key state, even when the outer has an explicit sparse key.
+    'generator_yield_from_keeps_outer_sparse_auto_key' => [<<<'SRC'
+<?php
+function sparseKeyInner() {
+    yield 100 => 'inner-explicit';
+    yield 'inner-auto';
+}
+function sparseKeyOuter() {
+    yield 4 => 'outer-explicit';
+    yield from sparseKeyInner();
+    yield 'outer-auto';
+}
+foreach (sparseKeyOuter() as $key => $value) {
+    echo $key . ':' . $value . '|';
+}
+SRC
+, '4:outer-explicit|100:inner-explicit|101:inner-auto|5:outer-auto|', 0],
+
     // send() must traverse every level of a nested yield-from chain.
     'generator_three_level_yield_from_forwards_send' => [<<<'SRC'
 <?php
