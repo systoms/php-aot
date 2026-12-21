@@ -2332,6 +2332,28 @@ $g = gc();
 $s .= $g->current() . "," . $g->throw(new Exception("T")) . "," . ($g->valid() ? "T" : "F");
 echo $s;
 SRC, '[N][C:T]0=10,k=20,1=30,0=after,1=explicit,|10,20,T|1,9,T', 0],
+    'generator_yield_from_return_array_isolated' => [<<<'SRC'
+<?php
+function delegatedReturnArray() { if (false) yield 0; return [7]; }
+function forwardingReturnArray($inner) { return yield from $inner; }
+$inner = delegatedReturnArray();
+$outer = forwardingReturnArray($inner);
+$outer->valid();
+$result = $outer->getReturn();
+$result[0] = 9;
+echo $inner->getReturn()[0];
+SRC, '7', 0],
+    'generator_yield_from_return_string_isolated' => [<<<'SRC'
+<?php
+function delegatedReturnString() { if (false) yield 0; return "original"; }
+function forwardingReturnString($inner) { return yield from $inner; }
+$inner = delegatedReturnString();
+$outer = forwardingReturnString($inner);
+$outer->valid();
+$result = $outer->getReturn();
+$result .= "-changed";
+echo $inner->getReturn();
+SRC, 'original', 0],
     'generator_yield_from_generator' => [<<<'SRC'
 <?php
 function inner() {
