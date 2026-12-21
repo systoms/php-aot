@@ -557,6 +557,12 @@ final class GeneratorRuntime
         $asm->movImm(X64::RAX, Value::NULL_);
         $asm->movMem32FromR(X64::R13, self::OFF_SENT, X64::RAX);
 
+        // Drop captured argument owners on exceptional termination as well.
+        $asm->movRR(X64::RCX, X64::R13);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_gen_release_args');
+        $asm->addImm(X64::RSP, 32);
+
         $asm->movRFromMem32(X64::R11, X64::R13, self::OFF_CHEAD);
         $asm->leaRip(X64::RDX, '__aot_handler_head');
         $asm->movMem0FromR(X64::RDX, X64::R11);
@@ -612,6 +618,16 @@ final class GeneratorRuntime
         $asm->movImm(X64::R10, 1);
         $asm->movMem32FromR(X64::R13, self::OFF_BUSY, X64::R10);
         $asm->callReg(X64::R11);
+
+        // The body has now bound its parameter slots and completed. Drop the
+        // generator's temporary argument snapshots on both normal and
+        // exceptional exits; preserve the body's return value across cleanup.
+        $asm->movToBp(-8, X64::RAX);
+        $asm->movRR(X64::RCX, X64::R13);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_gen_release_args');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::RAX, -8);
 
         // Body returned: OFF_RET must own the value after the body frame
         // exits. Fresh arrays/strings can have refs=0, while a returned local
