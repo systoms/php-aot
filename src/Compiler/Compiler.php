@@ -9226,7 +9226,7 @@ final class Compiler
                 $pi = 0;
                 foreach (($info['propIndex'] ?? []) as $name => $slot) {
                     $next = $this->scope->label('dyn_prop_read_next');
-                    $literal = $this->data->addCString($name, '__aot_dpr_' . $this->scope->uniqueId() . '_' . $pi);
+                    $literal = $this->data->addCString($name, '__aot_dpr_' . ($this->anonCounter++) . '_' . $pi);
                     $asm->movRFromBp(X64::RCX, $tmp[1]);
                     $asm->leaRip(X64::RDX, $literal);
                     $asm->subImm(X64::RSP, 32);
