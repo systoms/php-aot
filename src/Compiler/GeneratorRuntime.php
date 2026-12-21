@@ -30,7 +30,7 @@ final class GeneratorRuntime
     // Generator fields are ordinary object properties. Derive every slot from
     // the shared object-property base so object-header changes cannot desync
     // the generator runtime's private field offsets from Compiler.php.
-    const OFF_STATE  = Value::OBJECT_PROPERTIES_OFFSET + 0 * 8;  // raw: created / 1 suspended / 2 finished
+    const OFF_STATE  = Value::OBJECT_PROPERTIES_OFFSET + 0 * 8;  // raw: 0 created / 1 suspended / 2 returned / 3 failed
     const OFF_RSP    = Value::OBJECT_PROPERTIES_OFFSET + 1 * 8;  // raw saved generator RSP
     const OFF_CRSP   = Value::OBJECT_PROPERTIES_OFFSET + 2 * 8;  // raw saved caller RSP
     const OFF_STACK  = Value::OBJECT_PROPERTIES_OFFSET + 3 * 8;  // raw heap stack base
@@ -524,7 +524,9 @@ final class GeneratorRuntime
 
         // Barrier target: exception escaped the generator. R13 = gen.
         $asm->label('rt_gen_exc_exit');
-        $asm->movImm(X64::RAX, 2);
+        // Keep exceptional termination distinct from normal return: getReturn()
+        // is valid only for a generator that actually returned.
+        $asm->movImm(X64::RAX, 3);
         $asm->movMem32FromR(X64::R13, self::OFF_STATE, X64::RAX);
         $asm->movImm(X64::RAX, 1);
         $asm->movMem32FromR(X64::R13, self::OFF_ADV, X64::RAX);
@@ -895,6 +897,8 @@ final class GeneratorRuntime
         $asm->movRFromMem32(X64::RAX, X64::RDX, self::OFF_STATE);
         $asm->cmpImm(X64::RAX, 2);
         $asm->je('rt_gen_yf_err_aborted');
+        $asm->cmpImm(X64::RAX, 3);
+        $asm->je('rt_gen_yf_err_aborted');
         $asm->jmp('rt_gen_yf_loop');
 
         $asm->label('rt_gen_yf_err_running');
@@ -932,6 +936,8 @@ final class GeneratorRuntime
         $asm->movRFromMem32(X64::RAX, X64::R10, self::OFF_STATE);
         $asm->cmpImm(X64::RAX, 2);
         $asm->je('rt_gen_yf_done');
+        $asm->cmpImm(X64::RAX, 3);
+        $asm->je('rt_gen_yf_err_aborted');
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->je('rt_gen_yf_start_inner');
 
@@ -1180,6 +1186,8 @@ final class GeneratorRuntime
         $asm->movRFromMem32(X64::RAX, X64::RCX, self::OFF_STATE);
         $asm->cmpImm(X64::RAX, 2);
         $asm->je('rt_gen_next_null');
+        $asm->cmpImm(X64::RAX, 3);
+        $asm->je('rt_gen_next_null');
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->jne('rt_gen_next_suspended');
         // Fresh generator: start once, then advance past the first yield.
@@ -1231,6 +1239,8 @@ final class GeneratorRuntime
         $asm->movToBp(-16, X64::RDX);
         $asm->movRFromMem32(X64::RAX, X64::RCX, self::OFF_STATE);
         $asm->cmpImm(X64::RAX, 2);
+        $asm->je('rt_gen_send_null');
+        $asm->cmpImm(X64::RAX, 3);
         $asm->je('rt_gen_send_null');
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->jne('rt_gen_send_suspended');
@@ -1311,6 +1321,8 @@ final class GeneratorRuntime
         $asm->movToBp(-16, X64::RDX);
         $asm->movRFromMem32(X64::RAX, X64::RCX, self::OFF_STATE);
         $asm->cmpImm(X64::RAX, 2);
+        $asm->je('rt_gen_throw_propagate');
+        $asm->cmpImm(X64::RAX, 3);
         $asm->je('rt_gen_throw_propagate');
 
         // OFF_SENT is an owning slot. Retain the incoming exception before
