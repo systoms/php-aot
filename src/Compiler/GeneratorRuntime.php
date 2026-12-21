@@ -611,7 +611,13 @@ final class GeneratorRuntime
         $asm->movMem32FromR(X64::R13, self::OFF_BUSY, X64::R10);
         $asm->callReg(X64::R11);
 
-        // Body returned: save return value, mark finished.
+        // Body returned: retain the value for the generator's OFF_RET slot.
+        // Unlike a normal caller frame, the generator object outlives this
+        // body frame and must keep its own owner of the return value.
+        $asm->movRR(X64::RCX, X64::RAX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_share');
+        $asm->addImm(X64::RSP, 32);
         $asm->zero(X64::R10);
         $asm->movMem32FromR(X64::R13, self::OFF_BUSY, X64::R10);
         $asm->movMem32FromR(X64::R13, self::OFF_RET, X64::RAX);
