@@ -1020,10 +1020,9 @@ final class GeneratorRuntime
         $asm->jmp('rt_gen_yf_resume_inner');
 
         $asm->label('rt_gen_yf_start_inner');
-        $asm->movImm(X64::R11, Value::NULL_);
-        $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::R11);
-        $asm->zero(X64::R11);
-        $asm->movMem32FromR(X64::R10, self::OFF_ACTION, X64::R11);
+        // A created inner generator may already be primed by send()/throw().
+        // Preserve OFF_SENT/OFF_PRIMED so its first reachable yield consumes
+        // the queued operation instead of silently replacing it with null.
 
         $asm->label('rt_gen_yf_resume_inner');
         $asm->movRFromBp(X64::RCX, -16);
