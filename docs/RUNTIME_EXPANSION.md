@@ -286,6 +286,12 @@ case. Static-property and unknown-receiver dispatch remain separate paths and
 are not implied by this check.
 
 
+Hooked object properties are also non-unsettable under PHP 8.4 semantics.
+Both literal and known-class dynamic-name paths now throw
+`Cannot unset hooked property Class::$property` for a visible hooked property;
+inaccessible properties still follow the visibility/`__unset()` dispatch path.
+Selftests cover literal and dynamic-name rejection.
+
 ### Generator argument ownership audit
 
 Generator wrapper arguments now receive explicit temporary ownership holds.
