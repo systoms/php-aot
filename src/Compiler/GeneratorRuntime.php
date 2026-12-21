@@ -1105,6 +1105,12 @@ final class GeneratorRuntime
         $asm->cmpImm(X64::RAX, 1);
         $asm->jne('rt_gen_cur_null');
         $asm->movRFromMem32(X64::RAX, X64::RCX, self::OFF_CUR);
+        // The generator retains its own current-value slot. Return a separate
+        // owned value so callers may safely mutate an array/string result.
+        $asm->movRR(X64::RCX, X64::RAX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_share');
+        $asm->addImm(X64::RSP, 32);
         $asm->jmp('rt_gen_cur_done');
         $asm->label('rt_gen_cur_null');
         $asm->movImm(X64::RAX, Value::NULL_);
@@ -1137,6 +1143,11 @@ final class GeneratorRuntime
         $asm->cmpImm(X64::RAX, 1);
         $asm->jne('rt_gen_key_null');
         $asm->movRFromMem32(X64::RAX, X64::RCX, self::OFF_KEY);
+        // The key slot remains owned by the generator after this return.
+        $asm->movRR(X64::RCX, X64::RAX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_share');
+        $asm->addImm(X64::RSP, 32);
         $asm->jmp('rt_gen_key_done');
         $asm->label('rt_gen_key_null');
         $asm->movImm(X64::RAX, Value::NULL_);
@@ -1263,6 +1274,11 @@ final class GeneratorRuntime
         $asm->cmpImm(X64::RAX, 1);
         $asm->jne('rt_gen_send_null');
         $asm->movRFromMem32(X64::RAX, X64::RCX, self::OFF_CUR);
+        // send() returns the current value while the generator keeps its slot.
+        $asm->movRR(X64::RCX, X64::RAX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_share');
+        $asm->addImm(X64::RSP, 32);
         $asm->jmp('rt_gen_send_done');
         $asm->label('rt_gen_send_null');
         $asm->movImm(X64::RAX, Value::NULL_);
@@ -1329,6 +1345,11 @@ final class GeneratorRuntime
         $asm->cmpImm(X64::RAX, 1);
         $asm->jne('rt_gen_throw_null');
         $asm->movRFromMem32(X64::RAX, X64::RCX, self::OFF_CUR);
+        // throw() also returns a value still retained in OFF_CUR.
+        $asm->movRR(X64::RCX, X64::RAX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_share');
+        $asm->addImm(X64::RSP, 32);
         $asm->jmp('rt_gen_throw_done');
         $asm->label('rt_gen_throw_propagate');
         $asm->movRFromBp(X64::RCX, -16);
@@ -1356,6 +1377,11 @@ final class GeneratorRuntime
         $asm->cmpImm(X64::RAX, 2);
         $asm->jne('rt_gen_grt_err');
         $asm->movRFromMem32(X64::RAX, X64::RCX, self::OFF_RET);
+        // getReturn() must not transfer the generator's retained return slot.
+        $asm->movRR(X64::RCX, X64::RAX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_share');
+        $asm->addImm(X64::RSP, 32);
         $asm->jmp('rt_gen_grt_done');
         $asm->label('rt_gen_grt_err');
         $asm->leaRip(X64::RCX, 's_gen_getreturn_err');
