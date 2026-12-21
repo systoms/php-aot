@@ -3871,7 +3871,7 @@ final class Compiler
                                     $asm->jne($readonlyError);
                                     $asm->jmp($done);
                                     $asm->label($readonlyError);
-                                    $this->emitThrowMessage("Cannot unset readonly property {$cls}::\\${$name}");
+                                    $this->emitThrowMessage("Cannot unset readonly property {$cls}::\${$name}");
                                 } else {
                                     $asm->movRFromBp(X64::R10, $tmp[0]);
                                     $asm->movRFromMem32(X64::RCX, X64::R10, $off);
