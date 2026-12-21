@@ -466,7 +466,7 @@ final class GeneratorRuntime
         $asm->leaRip(X64::R11, 'rt_gen_exc_exit');
         $asm->movMem32FromR(X64::R10, Value::HANDLER_TARGET_OFFSET, X64::R11);   // target
         $asm->movRR(X64::R11, X64::RBP);
-        $asm->subImm(X64::R11, 96);
+        $asm->subImm(X64::R11, Value::HANDLER_NODE_SIZE);
         $asm->movMem32FromR(X64::R10, Value::HANDLER_SAVED_RSP_OFFSET, X64::R11);  // saved rsp
         $asm->movMem32FromR(X64::R10, Value::HANDLER_SAVED_RBP_OFFSET, X64::RBP);  // saved rbp
         $asm->zero(X64::R11);
