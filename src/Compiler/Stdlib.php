@@ -2292,7 +2292,7 @@ function array_change_key_case($array, $case = 0) {
         } else {
             $nk = $k;
         }
-        $out[$nk] = __aot_array_raw_at($array, $i);
+        $out = __aot_array_replace_raw($out, $nk, __aot_array_raw_at($array, $i));
     }
     return $out;
 }
