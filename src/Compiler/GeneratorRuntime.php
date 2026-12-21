@@ -807,6 +807,16 @@ final class GeneratorRuntime
         $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::R10, -8);
         $asm->movMem32FromR(X64::R10, self::OFF_CUR, X64::RAX);
+
+        // Parameters have been bound before the body can reach yield. Release
+        // the constructor-time snapshots now, rather than retaining a second
+        // set of owners for the entire suspended lifetime. The helper clears
+        // its slots, so repeated yields and terminal cleanup are idempotent.
+        $asm->movRFromBp(X64::RCX, -8);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_gen_release_args');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::R10, -8);
         $asm->movImm(X64::R11, 1);
         $asm->movMem32FromR(X64::R10, self::OFF_STATE, X64::R11);
         $asm->movRR(X64::RCX, X64::R10);   // following code reads gen from RCX
