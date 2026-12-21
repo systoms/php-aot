@@ -46,6 +46,10 @@ final class Value
     const REF_VALUE_OFFSET             = 8;
     const HEAP_HEADER_SIZE             = 8;
 
+    // Exception-handler node ABI shared by Runtime and GeneratorRuntime.
+    const HANDLER_CLOSE_OFFSET         = 88;
+    const HANDLER_NODE_SIZE            = 96;
+
     /**
      * Special immediate marking an omitted call argument. Argument registers
      * and stack slots for missing parameters are filled with this sentinel so
