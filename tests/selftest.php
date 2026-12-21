@@ -4630,6 +4630,93 @@ echo ($generator->throw($exception) === $exception ? 'same' : 'different');
 SRC
 , 'ready|same', 0],
 
+    // A second throw at a later delegated suspension must reach the next catch handler.
+    'generator_yield_from_repeated_throw_distinct_objects_reaches_next_catch' => [<<<'SRC'
+<?php
+function distinctRepeatedThrowInner() {
+    try {
+        yield 'ready';
+    } catch (Exception $exception) {
+        yield $exception->getMessage();
+    }
+    try {
+        yield 'middle';
+    } catch (Exception $exception) {
+        yield $exception->getMessage();
+    }
+}
+function distinctRepeatedThrowOuter($inner) { yield from $inner; }
+$generator = distinctRepeatedThrowOuter(distinctRepeatedThrowInner());
+echo $generator->current() . '|';
+echo $generator->throw(new Exception('first')) . '|';
+echo $generator->throw(new Exception('second'));
+SRC
+, 'ready|first|second', 0],
+
+    // A three-level delegation chain must propagate an uncaught inner exception to the outer catch.
+    'generator_three_level_yield_from_uncaught_inner_exception_outer_recovers' => [<<<'SRC'
+<?php
+function nestedThrowInner() {
+    yield 'inner-ready';
+    throw new Exception('nested-failure');
+}
+function nestedThrowMiddle($inner) { yield from $inner; }
+function nestedThrowOuter($inner) {
+    try {
+        yield from nestedThrowMiddle($inner);
+    } catch (Exception $exception) {
+        yield 'caught:' . $exception->getMessage();
+    }
+    yield 'outer-after';
+    return 'outer-return';
+}
+$generator = nestedThrowOuter(nestedThrowInner());
+echo $generator->current() . '|';
+echo $generator->next() . '|';
+echo $generator->current() . '|';
+$generator->next();
+echo $generator->getReturn();
+SRC
+, 'inner-ready||caught:nested-failure|outer-return', 0],
+
+    // Completion of an empty delegate must return control to the outer body and preserve its return value.
+    'generator_three_level_yield_from_empty_delegate_outer_resumes' => [<<<'SRC'
+<?php
+function emptyNestedDelegate() { if (false) yield 'unreachable'; return 'empty-result'; }
+function emptyNestedMiddle($inner) { return yield from $inner; }
+function emptyNestedOuter($inner) {
+    yield 'before';
+    $result = yield from emptyNestedMiddle($inner);
+    yield $result;
+    return 'outer-result';
+}
+$generator = emptyNestedOuter(emptyNestedDelegate());
+echo $generator->current() . '|';
+echo $generator->next() . '|';
+echo $generator->current() . '|';
+$generator->next();
+echo $generator->getReturn();
+SRC
+, 'before|empty-result|empty-result|outer-result', 0],
+
+    // After a delegate returns, a later outer yield remains resumable and can finish normally.
+    'generator_yield_from_completed_delegate_outer_continues' => [<<<'SRC'
+<?php
+function completedDelegateInner() { yield 'inner'; return 'inner-return'; }
+function completedDelegateOuter($inner) {
+    $result = yield from $inner;
+    yield 'after:' . $result;
+    return 'outer-return';
+}
+$generator = completedDelegateOuter(completedDelegateInner());
+echo $generator->current() . '|';
+echo $generator->next() . '|';
+echo $generator->current() . '|';
+$generator->next();
+echo $generator->getReturn();
+SRC
+, 'inner|after:inner-return|after:inner-return|outer-return', 0],
+
     // Repeated forwarded throws of one exception object must preserve identity.
     'generator_yield_from_repeated_throw_same_object_preserves_identity' => [<<<'SRC'
 <?php
