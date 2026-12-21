@@ -3578,6 +3578,8 @@ SRC, '11011111', 0],
         ['<?php $v = 2; $a = ["x" => &$v, "y" => 3]; $b = array_intersect_assoc($a, ["x" => 2]); $v = 9; echo $b["x"] . "|" . $v;', '9|9', 0],
     'reference_array_change_key_case_preserves_alias' =>
         ['<?php $v = 2; $a = ["X" => &$v]; $b = array_change_key_case($a); $v = 9; echo $b["x"] . "|" . $v;', '9|9', 0],
+    'reference_array_change_key_case_collision_does_not_write_through_alias' =>
+        ['<?php $v = 1; $a = ["Foo" => &$v, "FOO" => 2]; $b = array_change_key_case($a); echo $b["foo"] . "|"; $v = 9; echo $b["foo"] . "|" . $v;', '2|2|9', 0],
 
     'stdlib_reachability_keeps_transitive_dependencies' =>
         ['<?php echo str_replace("A", "B", strtoupper("a"));', 'B', 0],
