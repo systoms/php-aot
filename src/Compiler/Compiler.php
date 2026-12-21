@@ -2543,6 +2543,8 @@ final class Compiler
             'propIndex'    => $index,
             'propDefaults' => $propDefaults,
             'propTypes'    => $propTypes,
+            'propVisibility' => $propVisibility,
+            'propOwners'   => $propOwners,
             'readonlyProps' => $readonlyProps,
             'hooks'        => $hooks,
             'staticProps'  => $staticProps,
@@ -9144,6 +9146,11 @@ final class Compiler
         }
         $info = $this->classes[$cls];
         if (isset($info['propIndex'][$propName])) {
+            $accessError = $this->propertyAccessError($info, $propName, $cls);
+            if ($accessError !== null) {
+                $this->emitThrowMessage($accessError);
+                return;
+            }
             $hookGet = $info['hooks'][$propName]['get'] ?? null;
             if ($hookGet !== null && $this->hookBackingProp !== $propName) {
                 $tmp = $this->allocTemps(1);
