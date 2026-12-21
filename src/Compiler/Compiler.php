@@ -7044,7 +7044,20 @@ final class Compiler
         $asm->call('rt_dim_get');
         $asm->addImm(X64::RSP, 32);
         $this->emitMakeBoxFromRax($boxSlot);
-        $fixups[] = ['kind' => 'dim', 'base' => $baseSlot, 'key' => $keySlot, 'box' => $boxSlot, 'container' => $lv->var];
+        // Materialize the reference bucket before evaluating later arguments.
+        // If the same missing lvalue is passed again in this call, the later
+        // bind must discover and reuse this exact box rather than creating a
+        // second temporary box that only gets written back after the call.
+        $asm->movRFromBp(X64::RCX, $baseSlot);
+        $asm->movRFromBp(X64::RDX, $keySlot);
+        $asm->movRFromBp(X64::R8, $boxSlot);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_array_bind_ref');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp($baseSlot, X64::RAX);
+        // Persist any COW-detached parent chain before the next argument runs.
+        $this->emitLValueRawStore($lv->var, $baseSlot);
+        $fixups[] = ['kind' => 'keep'];
         $asm->jmp($done);
         $asm->label($found);
         $asm->movRR(X64::RDX, X64::RAX); // tagged physical bucket position
