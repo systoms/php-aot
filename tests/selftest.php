@@ -3600,6 +3600,8 @@ SRC, '11011111', 0],
         ['<?php class ArrayBucketObjectOwner { public $value = 1; } $object = new ArrayBucketObjectOwner(); $items = [$object]; $copy = $items; $alias = $items[0]; $items[0] = new ArrayBucketObjectOwner(); unset($copy); $alias->value = 9; echo $alias->value . "|" . $items[0]->value;', '9|1', 0],
     'object_nested_array_replacement_preserves_external_alias' =>
         ['<?php class NestedArrayObjectOwner { public $value = 1; } $object = new NestedArrayObjectOwner(); $items = ["node" => [$object]]; $alias = $items["node"][0]; $items["node"] = [new NestedArrayObjectOwner()]; $alias->value = 9; echo $alias->value . "|" . $items["node"][0]->value;', '9|1', 0],
+    'dynamic_object_property_replacement_preserves_external_alias' =>
+        ['<?php class DynamicObjectPropertyOwner { public $node; } class DynamicObjectPropertyLeaf { public $value = 1; } function replaceDynamicObjectNode($holder, $value) { $holder->node = $value; } $holder = new DynamicObjectPropertyOwner(); $old = new DynamicObjectPropertyLeaf(); $holder->node = $old; $alias = $holder->node; replaceDynamicObjectNode($holder, new DynamicObjectPropertyLeaf()); $alias->value = 9; echo $alias->value . "|" . $holder->node->value;', '9|1', 0],
     'array_merge_string_key_replacement_preserves_reference_alias' =>
         ['<?php $v = 1; $a = ["x" => 0]; $b = ["x" => &$v]; $merged = array_merge($a, $b); $v = 9; echo $merged["x"] . "|" . $v;', '9|9', 0],
     'array_merge_string_key_reference_is_preserved' =>
