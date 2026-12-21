@@ -654,6 +654,24 @@ function readDynamicVirtualProperty($target, $property) {
 $target = new DynamicVirtualGetterTarget();
 echo readDynamicVirtualProperty($target, 'display');
 SRC, 'ADA LOVELACE', 0],
+    'dynamic_receiver_virtual_property_nested_write_requires_reference_getter' => [<<<'SRC'
+<?php
+class DynamicVirtualArrayTarget {
+    public array $items {
+        get { return [["a"]]; }
+    }
+}
+function mutateDynamicVirtualArray($target, $property) {
+    $target->$property[0][] = "b";
+}
+$target = new DynamicVirtualArrayTarget();
+try {
+    mutateDynamicVirtualArray($target, 'items');
+    echo 'mutated';
+} catch (Throwable $error) {
+    echo 'blocked';
+}
+SRC, 'blocked', 0],
     'dynamic_receiver_property_hook_getter' => [<<<'SRC'
 <?php
 class DynamicHookGetterTarget {
