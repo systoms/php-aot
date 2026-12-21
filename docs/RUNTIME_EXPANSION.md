@@ -536,3 +536,15 @@ The same fixture also reads the outer generator's array return through
 `getReturn()` still reports the original outer return value. This checks the
 outer return-slot accessor independently from the middle generator's retained
 return slot.
+
+
+### Object return identity through yield-from coverage
+
+A nested delegation regression fixture now checks an object returned by the
+inner generator as the value of the outer `yield from` expression. The outer
+generator then returns that same object, and strict identity checks compare
+both `getReturn()` results with the original instance before a mutation through
+the outer return is observed through the original reference. This covers
+object identity across the delegated return slot, the yield-from expression,
+and the outer return slot; it is not a claim about generator finalization or
+complete garbage-collection lifecycle support.
