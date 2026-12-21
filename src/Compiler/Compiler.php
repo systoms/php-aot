@@ -1380,6 +1380,30 @@ final class Compiler
                 $asm->addImm(X64::RSP, 32);
                 $asm->testRR(X64::RAX, X64::RAX);
                 $asm->je('__aot_ps_try_' . $id . '_' . ($pi + 1));
+                $hookSet = $this->classes[$className]['hooks'][$pname]['set'] ?? null;
+                if ($hookSet !== null && isset($this->methodSlots[strtolower($hookSet)])) {
+                    $skipHook = '__aot_ps_nohook_' . $id . '_' . $pi;
+                    // Ordinary assignments must enter the declared setter.
+                    // Raw COW writeback (R9=0) transfers an already-detached
+                    // backing value and deliberately bypasses the hook.
+                    $asm->movRFromBp(X64::R10, -32);
+                    $asm->testRR(X64::R10, X64::R10);
+                    $asm->je($skipHook);
+                    $asm->movRFromBp(X64::R10, -8);
+                    $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
+                    $asm->movImm(X64::R10, $this->methodSlots[strtolower($hookSet)]);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_dispatch');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->movRR(X64::R11, X64::RAX);
+                    $asm->movRFromBp(X64::RCX, -8);
+                    $asm->movRFromBp(X64::RDX, -24);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->callReg(X64::R11);
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->jmp('__aot_ps_done');
+                    $asm->label($skipHook);
+                }
                 $sameValue = '__aot_ps_same_' . $id . '_' . $pi;
                 $releaseOld = '__aot_ps_release_' . $id . '_' . $pi;
                 $asm->movRFromBp(X64::R10, -8);       // object
