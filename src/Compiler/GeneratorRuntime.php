@@ -493,7 +493,7 @@ final class GeneratorRuntime
         $asm->movToBp(-32, X64::R10);         // genHead
         $asm->movRR(X64::R11, X64::R10);
         $asm->label('rt_gen_res_walk');
-        $asm->movRFromMem0(X64::RAX, X64::R11);
+        $asm->movRFromMem32(X64::RAX, X64::R11, Value::HANDLER_PREV_OFFSET);
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->je('rt_gen_res_walk_done');
         $asm->movRR(X64::R11, X64::RAX);
@@ -798,7 +798,7 @@ final class GeneratorRuntime
         $asm->je('rt_gen_y_detached');
         $asm->movRR(X64::R8, X64::R10);
         $asm->label('rt_gen_y_walk');
-        $asm->movRFromMem0(X64::R9, X64::R8);
+        $asm->movRFromMem32(X64::R9, X64::R8, Value::HANDLER_PREV_OFFSET);
         $asm->cmpRR(X64::R9, X64::R11);
         $asm->je('rt_gen_y_cut');
         $asm->testRR(X64::R9, X64::R9);
