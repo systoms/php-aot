@@ -249,6 +249,26 @@ distinguish generator-owned allocations from arena-owned barrier nodes and be
 idempotent across normal completion, exception escape, delegation, and close.
 
 
-### Generator throw() ownership status
+### Generator sent-slot ownership status
 
-The current `rt_gen_throw` path retains the incoming exception in `OFF_SENT` and publishes it through `rt_throw` as a borrowed pointer. It does not yet implement a general object reference-count transition: object values are not managed by `rt_share`/`rt_release`. Replacing a prior sent value and reclaiming generator-owned resources therefore remain lifecycle work, not a completed ownership guarantee.
+`OFF_SENT` is an owning generator slot for managed strings and arrays. The
+current implementation retains an incoming `send()` value or `throw()`
+exception before replacing the previous slot, and releases the previous owner
+exactly once. `yield from` establishes a separate managed-value owner in the
+inner generator when forwarding a send/throw value. The slot is released and
+cleared on normal completion, uncaught exception escape, and when
+`next()` discards a pending send/throw value before resuming.
+
+This is deliberately narrower than object lifetime management:
+`rt_share`/`rt_release` still recognize arrays and strings only. Exception
+objects and other objects do not receive a reference-count transition, and
+object destruction/finalization is not implemented. The known-failure fixture
+`tests/known_failures/generator_nested_yield_from_destroy_finally.php`
+therefore remains unsupported: dropping the last user-visible generator
+reference does not currently close the generator or unwind delegated
+generators' pending `finally` blocks.
+
+The sent-slot changes do not reclaim the generator object, private stack,
+captured-argument buffer, or arena-owned barrier. Those allocations remain
+process-lifetime until a target-aware allocator/free protocol and an
+idempotent generator finalizer are implemented.
