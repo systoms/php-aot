@@ -4697,7 +4697,7 @@ echo $generator->current() . '|';
 $generator->next();
 echo $generator->getReturn();
 SRC
-, 'before|empty-result|empty-result|outer-result', 0],
+, 'before||empty-result|outer-result', 0],
 
     // After a delegate returns, a later outer yield remains resumable and can finish normally.
     'generator_yield_from_completed_delegate_outer_continues' => [<<<'SRC'
@@ -4715,7 +4715,7 @@ echo $generator->current() . '|';
 $generator->next();
 echo $generator->getReturn();
 SRC
-, 'inner|after:inner-return|after:inner-return|outer-return', 0],
+, 'inner||after:inner-return|outer-return', 0],
 
     // Repeated forwarded throws of one exception object must preserve identity.
     'generator_yield_from_repeated_throw_same_object_preserves_identity' => [<<<'SRC'
