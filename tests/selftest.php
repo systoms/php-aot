@@ -4654,7 +4654,7 @@ SRC
 , 'ready|first|second', 0],
 
     // Surface any exception that escapes a repeated delegated throw for diagnosis.
-    'generator_yield_from_repeated_throw_escape_diagnostic' => [<<<'SRC'
+    'generator_yield_from_repeated_throw_forwarded_after_catch_completes' => [<<<'SRC'
 <?php
 function repeatedThrowDiagnosticInner() {
     try {
