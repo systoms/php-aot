@@ -4519,6 +4519,24 @@ echo $generator->key() . ':' . $generator->current() . '|';
 SRC
 , '5:ready|waiting|10:received:payload|0:tail|', 0],
 
+    // The forwarded send value must retain an independent owner at every
+    // yield-from boundary so caller-side array mutation cannot leak inward.
+    'generator_yield_from_send_array_isolated_from_caller_mutation' => [<<<'SRC'
+<?php
+function arraySendInner() {
+    $received = yield 'ready';
+    yield $received['value'];
+}
+function arraySendOuter($inner) { yield from $inner; }
+$generator = arraySendOuter(arraySendInner());
+$generator->current();
+$payload = ['value' => 'before'];
+echo $generator->send($payload) . '|';
+$payload['value'] = 'after';
+echo $generator->current();
+SRC
+, 'before|before', 0],
+
     // send() must traverse every level of a nested yield-from chain.
     'generator_three_level_yield_from_forwards_send' => [<<<'SRC'
 <?php
