@@ -4366,6 +4366,44 @@ try {
 SRC
 , 'caught:Generator passed to yield from was aborted without proper return and is unable to continue', 0],
 
+    // send() must traverse every level of a nested yield-from chain.
+    'generator_three_level_yield_from_forwards_send' => [<<<'SRC'
+<?php
+function sendChainInner() {
+    $sent = yield 'ready';
+    yield 'got:' . $sent;
+    return 'inner-return';
+}
+function sendChainMiddle($inner) { return yield from $inner; }
+function sendChainOuter($inner) { return yield from sendChainMiddle($inner); }
+$generator = sendChainOuter(sendChainInner());
+echo $generator->current() . '|';
+echo $generator->send('payload') . '|';
+$generator->next();
+echo $generator->getReturn();
+SRC
+, 'ready|got:payload|inner-return', 0],
+
+    // throw() must also traverse a nested yield-from chain and be caught by the inner generator.
+    'generator_three_level_yield_from_forwards_throw' => [<<<'SRC'
+<?php
+function throwChainInner() {
+    try {
+        yield 'ready';
+    } catch (Exception $e) {
+        yield 'caught:' . $e->getMessage();
+    }
+    yield 'after';
+}
+function throwChainMiddle($inner) { yield from $inner; }
+function throwChainOuter($inner) { yield from throwChainMiddle($inner); }
+$generator = throwChainOuter(throwChainInner());
+echo $generator->current() . '|';
+echo $generator->throw(new Exception('payload')) . '|';
+echo $generator->current();
+SRC
+, 'ready|caught:payload|after', 0],
+
     // An exception escaping the delegated generator must be catchable by the outer
     // generator, which must remain resumable after the yield-from expression unwinds.
     'generator_yield_from_inner_exception_caught_outer_can_continue' => [<<<'SRC'
