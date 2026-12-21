@@ -442,7 +442,9 @@ fixture claims support for generator finalization or complete GC semantics.
 ### Same-object send through yield-from coverage
 
 A delegated-generator regression fixture repeatedly forwards the same object instance
-through a `yield from` chain using `send()`. It checks that both returned yield
-values preserve identity while the inner generator's sent-slot owner is replaced.
-This is focused ownership coverage; it does not establish generator finalization
-or complete garbage-collection lifecycle support.
+through a `yield from` chain using `send()`. The first send advances the inner
+generator to another suspension point; the second sends the same object again and
+checks that the delegated yield returns that exact instance. This exercises
+same-object replacement of the inner sent-slot owner. It is focused ownership
+coverage; it does not establish generator finalization or complete
+garbage-collection lifecycle support.
