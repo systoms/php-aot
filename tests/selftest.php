@@ -4854,6 +4854,26 @@ SRC
 
     // A completed generator cannot be delegated a second time, but its
     // original return value remains available through getReturn().
+    // Replacing OFF_SENT with the same object must retain the incoming owner before releasing the old slot.
+    'generator_throw_replaces_sent_owner_with_same_exception_object' => [<<<'SRC'
+<?php
+function replaceSentWithSameException() {
+    try {
+        $received = yield 'ready';
+        yield $received;
+    } catch (Exception $exception) {
+        yield $exception;
+    }
+}
+$generator = replaceSentWithSameException();
+$generator->current();
+$exception = new Exception('same-owner');
+$generator->send($exception);
+$returned = $generator->throw($exception);
+echo ($returned === $exception ? 'same' : 'different') . '|' . $returned->getMessage();
+SRC
+, 'same|same-owner', 0],
+
     'generator_yield_from_completed_inner_is_rejected_but_return_survives' => [<<<'SRC'
 <?php
 function completedInnerForRejectedDelegation() {
