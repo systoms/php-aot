@@ -467,3 +467,16 @@ catches each throw and yields the exception object, and the test checks strict
 identity on both outer `throw()` return values. This targets replacement of
 the inner pending sent-slot owner across repeated delegated throws; it does
 not imply generator finalization or complete object lifecycle support.
+
+### Nested yield-from completion and exception matrix
+
+Additional selftests cover the boundaries around a nested delegation chain:
+a second throw at a later suspension must reach the delegate's next catch
+handler (using distinct exception objects to separate handler routing from
+same-object ownership); an uncaught exception from a leaf delegate must reach
+the outer catch and allow the outer generator to resume; an empty leaf delegate
+must return control to the outer body without losing its return value; and a
+completed delegate must leave the outer generator able to yield and return
+normally. These cases are regression coverage for nested control-flow
+transitions, not claims of generator finalization, close, or complete GC
+support.
