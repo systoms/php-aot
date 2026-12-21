@@ -4019,6 +4019,48 @@ SRC, '11011111', 0],
     'call_user_func_array_does_not_propagate_facts_after_unset_reference_alias' => ['<?php class UnsetReferenceAliasCallable { public static function update(&$value) { $value = "original"; } public static function replace(&$value) { $value = "detached"; } } $original = ["update"]; $alias =& $original; unset($alias); $alias = ["replace"]; $alias[0] = "replace"; $value = "before"; $args = [&$value]; call_user_func_array([UnsetReferenceAliasCallable::class, $original[0]], $args); echo $value;', 'original', 0],
 
 
+    // An uncaught generator exception closes iteration and clears the last yielded pair.
+    'generator_uncaught_exception_closes_and_clears_current_pair' => [<<<'SRC'
+<?php
+function uncaughtGeneratorFailure() {
+    yield 'first-key' => 'first-value';
+    throw new Exception('failed');
+}
+$generator = uncaughtGeneratorFailure();
+$generator->current();
+try {
+    $generator->next();
+} catch (Exception $e) {
+    echo $e->getMessage() . '|';
+}
+echo ($generator->valid() ? 'Y' : 'N') . '|';
+var_export($generator->current());
+echo '|';
+var_export($generator->key());
+SRC
+, 'failed|N|NULL|NULL', 0],
+
+    // throw() escaping the generator must leave it closed just like next().
+    'generator_uncaught_throw_closes_and_clears_current_pair' => [<<<'SRC'
+<?php
+function uncaughtGeneratorThrow() {
+    yield 'pause-key' => 'pause-value';
+}
+$generator = uncaughtGeneratorThrow();
+$generator->current();
+try {
+    $generator->throw(new Exception('injected'));
+} catch (Exception $e) {
+    echo $e->getMessage() . '|';
+}
+echo ($generator->valid() ? 'Y' : 'N') . '|';
+var_export($generator->current());
+echo '|';
+var_export($generator->key());
+SRC
+, 'injected|N|NULL|NULL', 0],
+
+
 
 
 ];
