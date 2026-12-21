@@ -3580,6 +3580,12 @@ SRC, '11011111', 0],
         ['<?php $v = 2; $a = ["X" => &$v]; $b = array_change_key_case($a); $v = 9; echo $b["x"] . "|" . $v;', '9|9', 0],
     'reference_array_change_key_case_collision_does_not_write_through_alias' =>
         ['<?php $v = 1; $a = ["Foo" => &$v, "FOO" => 2]; $b = array_change_key_case($a); echo $b["foo"] . "|"; $v = 9; echo $b["foo"] . "|" . $v;', '2|2|9', 0],
+    'reference_array_change_key_case_collision_keeps_last_alias' =>
+        ['<?php $v = 1; $a = ["Foo" => 2, "FOO" => &$v]; $b = array_change_key_case($a); $v = 9; echo $b["foo"] . "|" . $v;', '9|9', 0],
+    'reference_array_change_key_case_collision_discards_earlier_alias' =>
+        ['<?php $v = 1; $w = 2; $a = ["Foo" => &$v, "FOO" => &$w]; $b = array_change_key_case($a); $v = 9; $w = 8; echo $b["foo"] . "|" . $v . "|" . $w;', '8|9|8', 0],
+    'reference_array_change_key_case_collision_result_cow_isolated' =>
+        ['<?php $v = 1; $a = ["Foo" => &$v, "FOO" => 2]; $b = array_change_key_case($a); $c = $b; $c["foo"] = 7; echo $b["foo"] . "|" . $c["foo"] . "|" . $v;', '2|7|1', 0],
 
     'stdlib_reachability_keeps_transitive_dependencies' =>
         ['<?php echo str_replace("A", "B", strtoupper("a"));', 'B', 0],
