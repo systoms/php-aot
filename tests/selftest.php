@@ -4082,6 +4082,53 @@ SRC
 , 'early|N|NULL|NULL', 0],
 
 
+    // Once an exception escapes, later next()/valid() calls must not restart the body.
+    'generator_uncaught_exception_terminal_next_is_noop' => [<<<'SRC'
+<?php
+function terminalFailureNext() {
+    yield 'pause';
+    throw new Exception('once');
+    yield 'unreachable';
+}
+$generator = terminalFailureNext();
+$generator->current();
+try { $generator->next(); } catch (Exception $e) { echo $e->getMessage() . '|'; }
+$generator->next();
+echo ($generator->valid() ? 'Y' : 'N') . '|';
+var_export($generator->current());
+SRC
+, 'once|N|NULL', 0],
+
+    // Repeated valid() after exceptional termination must remain false.
+    'generator_uncaught_exception_repeated_valid_stays_false' => [<<<'SRC'
+<?php
+function terminalFailureValid() {
+    yield 1;
+    throw new Exception('closed');
+}
+$generator = terminalFailureValid();
+$generator->current();
+try { $generator->next(); } catch (Exception $e) { echo $e->getMessage() . '|'; }
+echo ($generator->valid() ? 'Y' : 'N') . ($generator->valid() ? 'Y' : 'N');
+SRC
+, 'closed|NN', 0],
+
+    // A sent value after completion must be ignored and must not revive the generator.
+    'generator_send_after_uncaught_exception_does_not_restart' => [<<<'SRC'
+<?php
+function terminalFailureSend() {
+    yield 'pause';
+    throw new Exception('done');
+}
+$generator = terminalFailureSend();
+$generator->current();
+try { $generator->next(); } catch (Exception $e) { echo $e->getMessage() . '|'; }
+var_export($generator->send('ignored'));
+echo '|' . ($generator->valid() ? 'Y' : 'N');
+SRC
+, 'done|NULL|N', 0],
+
+
 
 
 ];
