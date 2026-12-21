@@ -182,10 +182,13 @@ final class Runtime
     // ---------------------------------------------------------------------
     // Exception handler stack.
     //
-    // A handler node is a heap block [prev][target][savedRsp][savedRbp]
-    // [r12][r13][r14][r15][rbx][rsi][rdi]. The head pointer lives in the
-    // writable global __aot_handler_head. rt_throw unwinds RSP/RBP and the
-    // callee-saved registers to the innermost handler and jumps to target.
+    // A handler node is a 96-byte heap block:
+    // [prev][ordinary target][savedRsp][savedRbp][r12][r13][r14][r15]
+    // [rbx][rsi][rdi][close continuation].
+    // The head pointer lives in __aot_handler_head. rt_throw deliberately
+    // selects only the ordinary target at offset 8; the close continuation at
+    // offset 88 is reserved for a separate generator-close unwinder and is
+    // currently stored as zero by all active call sites.
     // ---------------------------------------------------------------------
     private static function emitTryPush(X64 $asm): void
     {
