@@ -9211,19 +9211,58 @@ final class Compiler
             return;
         }
         if ($propName === null) {
-            // Dynamic property name ($obj->$expr): compile the name to a
-            // tagged string and use the same runtime by-name dispatcher.
+            // When the receiver class is known, resolve dynamic names against
+            // its declared properties at this call site so visibility is
+            // checked using the current lexical class scope.
             $tmp = $this->allocTemps(2);
             $this->compileExpr($node->var);
             $asm->movToBp($tmp[0], X64::RAX);
             $this->compileExpr($node->name);
             $this->convertRaxToString($this->inferClass($node->name));
             $asm->movToBp($tmp[1], X64::RAX);
-            $asm->movRFromBp(X64::RCX, $tmp[0]);
-            $asm->movRFromBp(X64::RDX, $tmp[1]);
-            $asm->subImm(X64::RSP, 32);
-            $asm->call('__aot_prop_get_dyn');
-            $asm->addImm(X64::RSP, 32);
+            if ($cls !== null && isset($this->classes[$cls])) {
+                $info = $this->classes[$cls];
+                $done = $this->scope->label('dyn_prop_read_done');
+                $pi = 0;
+                foreach (($info['propIndex'] ?? []) as $name => $slot) {
+                    $next = $this->scope->label('dyn_prop_read_next');
+                    $literal = $this->data->addCString($name, '__aot_dpr_' . $this->scope->uniqueId() . '_' . $pi);
+                    $asm->movRFromBp(X64::RCX, $tmp[1]);
+                    $asm->leaRip(X64::RDX, $literal);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_str_eq_cstr');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->testRR(X64::RAX, X64::RAX);
+                    $asm->je($next);
+                    if ($this->propertyAccessError($info, $name, $cls) !== null) {
+                        if ($this->hasMethod($cls, '__get')) {
+                            $this->emitCallOnObjSlots('__get', $tmp[0], [$tmp[1]]);
+                        } else {
+                            $this->emitThrowMessage($this->propertyAccessError($info, $name, $cls));
+                        }
+                    } else {
+                        $asm->movRFromBp(X64::R10, $tmp[0]);
+                        $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
+                    }
+                    $asm->jmp($done);
+                    $asm->label($next);
+                    $pi++;
+                }
+                // A name not matching a declared property retains the normal
+                // runtime __get / missing-property behavior.
+                $asm->movRFromBp(X64::RCX, $tmp[0]);
+                $asm->movRFromBp(X64::RDX, $tmp[1]);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('__aot_prop_get_dyn');
+                $asm->addImm(X64::RSP, 32);
+                $asm->label($done);
+            } else {
+                $asm->movRFromBp(X64::RCX, $tmp[0]);
+                $asm->movRFromBp(X64::RDX, $tmp[1]);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('__aot_prop_get_dyn');
+                $asm->addImm(X64::RSP, 32);
+            }
             $this->freeTemps(2);
             return;
         }
