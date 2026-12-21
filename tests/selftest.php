@@ -4567,6 +4567,51 @@ echo $inner->getReturn();
 SRC
 , 'rejected|inner-return', 0],
 
+    // A rejected second delegation must not disturb an array return value
+    // retained by the completed inner generator.
+    'generator_yield_from_completed_inner_array_return_survives_rejection' => [<<<'SRC'
+<?php
+function completedArrayForRejectedDelegation() {
+    yield 'once';
+    return ['value' => 31];
+}
+function outerForRejectedArrayDelegation($inner) {
+    yield from $inner;
+}
+$inner = completedArrayForRejectedDelegation();
+foreach ($inner as $ignored) {}
+try {
+    foreach (outerForRejectedArrayDelegation($inner) as $ignored) {}
+} catch (Error $e) {
+    echo 'rejected|';
+}
+$result = $inner->getReturn();
+$result['value'] = 99;
+echo $inner->getReturn()['value'];
+SRC
+, 'rejected|31', 0],
+
+    // A generator completed without reaching a yield is still closed and
+    // must not be accepted as a fresh empty delegation.
+    'generator_yield_from_no_yield_completed_inner_is_rejected' => [<<<'SRC'
+<?php
+function noYieldCompletedForDelegation() {
+    if (false) { yield 1; }
+    return 'done';
+}
+function outerForNoYieldCompletedDelegation($inner) {
+    yield from $inner;
+}
+$inner = noYieldCompletedForDelegation();
+$inner->valid();
+try {
+    foreach (outerForNoYieldCompletedDelegation($inner) as $ignored) {}
+} catch (Error $e) {
+    echo 'rejected|' . $inner->getReturn();
+}
+SRC
+, 'rejected|done', 0],
+
     'generator_without_reachable_yield_stays_completed' => [<<<'SRC'
 <?php
 function noReachableYield() {
