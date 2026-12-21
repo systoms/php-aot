@@ -2119,6 +2119,8 @@ final class Compiler
         $props = [];
         $propDefaults = [];
         $propTypes = [];
+        $propVisibility = [];
+        $propOwners = [];
         $readonlyProps = [];
         $hooks = [];
         $staticProps = [];
@@ -2179,6 +2181,8 @@ final class Compiler
                         continue;
                     }
                     if (!in_array($pname, $props, true)) $props[] = $pname;
+                    $propVisibility[$pname] = $member->isPrivate() ? 'private' : ($member->isProtected() ? 'protected' : 'public');
+                    $propOwners[$pname] = $name;
                     if ($ptype !== null) $propTypes[$pname] = $ptype;
                     if ($item->default !== null) {
                         $propDefaults[$pname] = $item->default;
@@ -2199,6 +2203,10 @@ final class Compiler
                     if ($param->flags !== 0 && $param->var instanceof Expr\Variable && is_string($param->var->name)) {
                         $pname = $param->var->name;
                         if (!in_array($pname, $props, true)) $props[] = $pname;
+                        $propVisibility[$pname] = ($param->flags & \PhpParser\Modifiers::PRIVATE) !== 0
+                            ? 'private'
+                            : ((($param->flags & \PhpParser\Modifiers::PROTECTED) !== 0) ? 'protected' : 'public');
+                        $propOwners[$pname] = $name;
                         $ptype = $this->typeToClass($param->type, $name);
                         if ($ptype !== null) $propTypes[$pname] = $ptype;
                         if ($isReadonlyClass || ($param->flags & \PhpParser\Modifiers::READONLY) !== 0) {
@@ -2250,6 +2258,8 @@ final class Compiler
             'props'        => $props,
             'propDefaults' => $propDefaults,
             'propTypes'    => $propTypes,
+            'propVisibility' => $propVisibility,
+            'propOwners'   => $propOwners,
             'readonlyProps' => $readonlyProps,
             'hooks'        => $hooks,
             'staticProps'  => $staticProps,
@@ -2416,7 +2426,8 @@ final class Compiler
         }
         if (in_array($name, $seen, true) || !isset($this->rawClasses[$name])) {
             return ['props' => [], 'propIndex' => [], 'propDefaults' => [],
-                    'propTypes' => [], 'readonlyProps' => [], 'hooks' => [],
+                    'propTypes' => [], 'propVisibility' => [], 'propOwners' => [],
+                    'readonlyProps' => [], 'hooks' => [],
                     'staticProps' => [], 'staticPropTypes' => [],
                     'methods' => [], 'consts' => [],
                     'abstract' => false, 'interfaces' => [], 'enum' => false];
@@ -2427,6 +2438,8 @@ final class Compiler
         $props = [];
         $propDefaults = [];
         $propTypes = [];
+        $propVisibility = [];
+        $propOwners = [];
         $readonlyProps = [];
         $hooks = [];
         $staticProps = [];
@@ -2444,6 +2457,8 @@ final class Compiler
             $props = $parent['props'];
             $propDefaults = $parent['propDefaults'];
             $propTypes = $parent['propTypes'] ?? [];
+            $propVisibility = $parent['propVisibility'] ?? [];
+            $propOwners = $parent['propOwners'] ?? [];
             $readonlyProps = $parent['readonlyProps'] ?? [];
             $hooks = $parent['hooks'] ?? [];
             $staticProps = $parent['staticProps'] ?? [];
@@ -2482,6 +2497,12 @@ final class Compiler
         }
         foreach ($raw['propTypes'] as $p => $t) {
             $propTypes[$p] = $t;
+        }
+        foreach ($raw['propVisibility'] ?? [] as $p => $visibility) {
+            $propVisibility[$p] = $visibility;
+        }
+        foreach ($raw['propOwners'] ?? [] as $p => $owner) {
+            $propOwners[$p] = $owner;
         }
         foreach ($raw['staticProps'] ?? [] as $p => $meta) {
             $staticProps[$p] = $meta;
@@ -3335,6 +3356,11 @@ final class Compiler
         }
         $info = $this->classes[$cls];
         if (isset($info['propIndex'][$propName])) {
+            $accessError = $this->propertyAccessError($info, $propName, $cls);
+            if ($accessError !== null) {
+                $this->emitThrowMessage($accessError);
+                return;
+            }
             $off = Value::OBJECT_PROPERTIES_OFFSET + $info['propIndex'][$propName] * 8;
             $hookSet = $info['hooks'][$propName]['set'] ?? null;
             if ($hookSet !== null && $this->hookBackingProp !== $propName) {
@@ -9042,6 +9068,34 @@ final class Compiler
         $asm->movMem0FromR(X64::R10, X64::RAX);
     }
 
+    /** Return an access error for a statically known instance property. */
+    private function propertyAccessError(array $info, string $propertyName, ?string $receiverClass): ?string
+    {
+        $visibility = $info['propVisibility'][$propertyName] ?? 'public';
+        if ($visibility === 'public') return null;
+        $owner = $info['propOwners'][$propertyName] ?? null;
+        $caller = $this->currentClass;
+        if ($caller === null || $owner === null) {
+            return "Cannot access {$visibility} property " . ($owner ?? 'unknown') . "::$" . $propertyName;
+        }
+        if ($visibility === 'private') {
+            return $caller === $owner
+                ? null
+                : "Cannot access private property {$owner}::$" . $propertyName;
+        }
+        $callerAncestors = $this->classes[$caller]['ancestors'] ?? [$caller];
+        if (!in_array($owner, $callerAncestors, true)) {
+            return "Cannot access protected property {$owner}::$" . $propertyName;
+        }
+        if ($receiverClass !== null) {
+            $receiverAncestors = $this->classes[$receiverClass]['ancestors'] ?? [$receiverClass];
+            if (!in_array($caller, $receiverAncestors, true)) {
+                return "Cannot access protected property {$owner}::$" . $propertyName;
+            }
+        }
+        return null;
+    }
+
     private function compilePropertyFetch(Expr\PropertyFetch $node): void
     {
         $asm = $this->asm;
@@ -9157,6 +9211,14 @@ final class Compiler
             : $this->constStringOf($target->name);
         $cls = $this->inferClass($target->var);
         if ($propName !== null && $cls !== null && isset($this->classes[$cls])) {
+            $info = $this->classes[$cls];
+            if (isset($info['propIndex'][$propName])) {
+                $accessError = $this->propertyAccessError($info, $propName, $cls);
+                if ($accessError !== null) {
+                    $this->emitThrowMessage($accessError);
+                    return;
+                }
+            }
             $this->validateKnownPropertyClassAssignment($cls, $propName, $valueExpr);
         }
         // Runtime by-name dispatch handles unknown receiver classes, dynamic
