@@ -3769,7 +3769,7 @@ final class Compiler
                         $this->freeTemps(2);
                     } else {
                         $tmp = $this->allocTemps(2);
-                        if ($var->var instanceof Expr\\ArrayDimFetch) {
+                        if ($var->var instanceof Expr\ArrayDimFetch) {
                             // Detach each ancestor before removing a nested bucket.
                             $detachedContainer = $this->emitDetachContainerValue($var->var);
                             $asm->movRFromBp(X64::RAX, $detachedContainer);
