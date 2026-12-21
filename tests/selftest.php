@@ -4407,6 +4407,40 @@ foreach (threeLevelKeyOuter(threeLevelKeyInner()) as $key => $value) {
 SRC
 , '0:outer|named:first|12:second|13:third|1:tail|', 0],
 
+    // A delegated generator that yields nothing must not consume an outer auto key.
+    'generator_yield_from_empty_inner_does_not_advance_outer_auto_key' => [<<<'SRC'
+<?php
+function emptyDelegatedInner() {
+    if (false) { yield 'unreachable'; }
+    return 'empty-return';
+}
+function emptyDelegatedOuter() {
+    yield 'before';
+    $result = yield from emptyDelegatedInner();
+    yield $result;
+    yield 'after';
+}
+foreach (emptyDelegatedOuter() as $key => $value) {
+    echo $key . ':' . $value . '|';
+}
+SRC
+, '0:before|1:empty-return|2:after|', 0],
+
+    // Negative explicit integer keys do not move the inner generator's next
+    // automatic key; delegated key forwarding must preserve that behavior.
+    'generator_yield_from_negative_key_keeps_inner_auto_key' => [<<<'SRC'
+<?php
+function negativeKeyDelegatedInner() {
+    yield -3 => 'negative';
+    yield 'automatic';
+}
+function negativeKeyDelegatedOuter() { yield from negativeKeyDelegatedInner(); }
+foreach (negativeKeyDelegatedOuter() as $key => $value) {
+    echo $key . ':' . $value . '|';
+}
+SRC
+, '-3:negative|0:automatic|', 0],
+
     // send() must traverse every level of a nested yield-from chain.
     'generator_three_level_yield_from_forwards_send' => [<<<'SRC'
 <?php
