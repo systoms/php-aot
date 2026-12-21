@@ -3611,6 +3611,15 @@ final class Compiler
                         $this->emitLValueRawStore($var->var, $tmp[0]);
                         $this->freeTemps(2);
                     }
+                } elseif ($var instanceof Expr\StaticPropertyFetch) {
+                    // Static properties use the UNDEF sentinel for the
+                    // uninitialized state. The normal assignment path releases
+                    // the previous owner before replacing the static cell.
+                    $unsetSlot = $this->allocTemps(1)[0];
+                    $asm->movImm(X64::RAX, Value::UNDEF_);
+                    $asm->movToBp($unsetSlot, X64::RAX);
+                    $this->compileStaticPropertyAssign($var, null, $unsetSlot);
+                    $this->freeTemps(1);
                 } elseif ($var instanceof Expr\PropertyFetch) {
                     $cls = $this->inferClass($var->var);
                     $pname = $var->name instanceof Node\Identifier
