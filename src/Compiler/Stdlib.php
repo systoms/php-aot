@@ -2200,8 +2200,7 @@ function _aot_merge_recursive_two($a, $b) {
                 // assignment would write the merged array through that box and
                 // mutate the external alias; replace the bucket instead so the
                 // original box remains reachable from the nested result.
-                unset($out[$k]);
-                $out[$k] = $comb;
+                $out = __aot_array_replace_raw($out, $k, $comb);
             }
         }
     }
