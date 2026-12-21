@@ -4787,6 +4787,31 @@ echo $generator->current();
 SRC
 , 'ready|caught:payload|after', 0],
 
+    // An intermediate delegate can catch a leaf exception and continue yielding through the outer delegate.
+    'generator_three_level_yield_from_middle_catches_leaf_exception_and_resumes' => [<<<'SRC'
+<?php
+function middleCatchLeafInner() {
+    yield 'leaf-ready';
+    throw new Exception('leaf-failure');
+}
+function middleCatchLeafMiddle($inner) {
+    try {
+        yield from $inner;
+    } catch (Exception $exception) {
+        yield 'middle-caught:' . $exception->getMessage();
+    }
+    yield 'middle-after';
+}
+function middleCatchLeafOuter($inner) {
+    yield from middleCatchLeafMiddle($inner);
+    yield 'outer-after';
+}
+foreach (middleCatchLeafOuter(middleCatchLeafInner()) as $value) {
+    echo $value . '|';
+}
+SRC
+, 'leaf-ready|middle-caught:leaf-failure|middle-after|outer-after|', 0],
+
     // An exception escaping the delegated generator must be catchable by the outer
     // generator, which must remain resumable after the yield-from expression unwinds.
     'generator_yield_from_inner_exception_caught_outer_can_continue' => [<<<'SRC'
