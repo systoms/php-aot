@@ -517,3 +517,15 @@ covers value propagation across the intermediate catch boundary, in addition
 to the existing cases where the middle generator resumes yielding or rethrows.
 It is regression coverage only and does not imply generator finalization,
 close, or complete object-lifecycle support.
+
+
+### Intermediate delegated array-return ownership after catch coverage
+
+A three-level fixture now covers the ownership boundary when a middle
+generator catches an exception from its leaf delegate, yields from the catch
+handler, and then returns an array. The outer generator receives the array as
+the result of its `yield from` expression and mutates its local copy; the
+middle generator's retained return value must remain unchanged. The fixture
+also checks that the outer generator can retain and return its independently
+mutated value. This is focused copy-on-write and return-slot regression
+coverage, not a claim of generator finalization or complete GC support.
