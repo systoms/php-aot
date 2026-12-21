@@ -4525,6 +4525,7 @@ SRC
 <?php
 function arraySendInner() {
     $received = yield 'ready';
+    yield 'stored';
     yield $received['value'];
 }
 function arraySendOuter($inner) { yield from $inner; }
@@ -4533,6 +4534,7 @@ $generator->current();
 $payload = ['value' => 'before'];
 echo $generator->send($payload) . '|';
 $payload['value'] = 'after';
+$generator->next();
 echo $generator->current();
 SRC
 , 'before|before', 0],
