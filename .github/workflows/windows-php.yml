@@ -14,9 +14,8 @@ permissions:
 
 jobs:
   selftest:
-    name: Self-test (PHP ${{ matrix.php }})
+    name: Self-test (PHP 8.4)
     runs-on: windows-latest
-    steps:
     steps:
       # This repository advertises SHA-256 Git objects, while the Windows
       # runner's Git client initializes SHA-1 repositories. Downloading the
