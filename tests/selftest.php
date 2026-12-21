@@ -4612,6 +4612,24 @@ echo ($generator->send($object) === $object ? 'same' : 'bad');
 SRC
 , 'ready|middle|same', 0],
 
+    // A forwarded throw caught by the delegate must preserve the exact exception object.
+    'generator_yield_from_forwarded_throw_preserves_exception_identity' => [<<<'SRC'
+<?php
+function identityThrowInner() {
+    try {
+        yield 'ready';
+    } catch (Exception $exception) {
+        yield $exception;
+    }
+}
+function identityThrowOuter($inner) { yield from $inner; }
+$exception = new Exception('same-instance');
+$generator = identityThrowOuter(identityThrowInner());
+echo $generator->current() . '|';
+echo ($generator->throw($exception) === $exception ? 'same' : 'different');
+SRC
+, 'ready|same', 0],
+
     // throw() must also traverse a nested yield-from chain and be caught by the inner generator.
     'generator_three_level_yield_from_forwards_throw' => [<<<'SRC'
 <?php
