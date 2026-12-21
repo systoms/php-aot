@@ -486,3 +486,14 @@ suspending at the next yield. A later throw() is injected at the currently
 suspended yield expression, not at a future yield after the catch block. This
 keeps the test aligned with Generator throw semantics while still checking
 forwarded exception identity and replacement of the inner sent-slot owner.
+
+### Intermediate delegated exception recovery coverage
+
+A three-level delegation regression fixture now covers the case where the
+middle generator, rather than the outermost generator, catches an exception
+escaping from its leaf delegate. The middle generator yields from its catch
+handler, continues with a later yield, and then returns control to the outer
+generator, which also continues yielding. This checks exception-barrier
+restoration across both delegation boundaries after an intermediate catch.
+It is regression coverage only and does not imply generator finalization,
+close, or complete object-lifecycle support.
