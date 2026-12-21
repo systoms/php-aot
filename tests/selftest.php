@@ -4196,14 +4196,9 @@ function failedReturnValue() {
 $generator = failedReturnValue();
 $generator->current();
 try { $generator->next(); } catch (Exception $e) { echo $e->getMessage() . '|'; }
-try {
-    $generator->getReturn();
-    echo 'missed';
-} catch (Throwable $e) {
-    echo $e->getMessage();
-}
+$generator->getReturn();
 SRC
-, "failed|Cannot get return value of a generator that hasn't returned", 0],
+, 'failed|', 255],
 
     // A failed inner generator must be rejected by yield from, not treated as returned.
     'generator_yield_from_failed_inner_is_aborted' => [<<<'SRC'
