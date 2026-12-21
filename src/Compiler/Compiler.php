@@ -1445,7 +1445,7 @@ final class Compiler
                 $asm->subImm(X64::RSP, 32);
                 $asm->callReg(X64::R11);
                 $asm->addImm(X64::RSP, 32);
-                $asm->movRR(X64::R10, X64::RAX);\n                $asm->movImm(X64::RAX, Value::FALSE_);\n                $asm->testRR(X64::R10, X64::R10);\n                $asm->je('__aot_pi_store');\n                $asm->movImm(X64::RAX, Value::TRUE_);\n                $asm->label('__aot_pi_store');\n                $asm->movToBp(-24, X64::RAX);
+                $asm->movRR(X64::R10, X64::RAX);\n                $asm->movImm(X64::RAX, Value::FALSE_);\n                $asm->testRR(X64::R10, X64::R10);\n                $asm->je('__aot_pi_store_' . $id);\n                $asm->movImm(X64::RAX, Value::TRUE_);\n                $asm->label('__aot_pi_store_' . $id);\n                $asm->movToBp(-24, X64::RAX);
             }
             $asm->jmp('__aot_pi_done');
         }
@@ -6649,6 +6649,22 @@ final class Compiler
                     continue;
                 }
                 $cls = $this->inferClass($var->var);
+                if ($cls === null || !isset($this->classes[$cls])) {
+                    $tmp = $this->allocTemps(2);
+                    $this->compileExpr($var->var);
+                    $asm->movToBp($tmp[0], X64::RAX);
+                    $this->emitLiteralStringSlot($tmp[1], $pname);
+                    $asm->movRFromBp(X64::RCX, $tmp[0]);
+                    $asm->movRFromBp(X64::RDX, $tmp[1]);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('__aot_prop_isset_dyn');
+                    $asm->addImm(X64::RSP, 32);
+                    $this->freeTemps(2);
+                    $this->compileToBool();
+                    $asm->cmpImm(X64::RAX, Value::TRUE_);
+                    $asm->jne($falseLabel);
+                    continue;
+                }
                 if ($cls !== null && isset($this->classes[$cls])
                     && !isset($this->classes[$cls]['propIndex'][$pname])) {
                     if ($this->hasMethod($cls, '__isset')) {
