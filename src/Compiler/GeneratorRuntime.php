@@ -1276,6 +1276,9 @@ final class GeneratorRuntime
         $asm->movRFromBp(X64::R10, -8);
         $asm->movRFromBp(X64::RAX, -32);
         $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::RAX);
+        // rt_release clobbers RCX; restore the generator before touching
+        // its action/primed fields below.
+        $asm->movRR(X64::RCX, X64::R10);
         $asm->movRFromBp(X64::RAX, -24);
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->jne('rt_gen_throw_suspended');
