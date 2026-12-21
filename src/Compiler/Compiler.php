@@ -6713,9 +6713,9 @@ final class Compiler
         $asm = $this->asm;
         $expr = $node->expr;
 
-        // For a receiver whose class is known only at runtime, empty() must
-        // consult __isset() before invoking __get(). Save the receiver so any
-        // side effects in its expression occur exactly once.
+        // For dynamic receivers, dynamic names, and undeclared properties,
+        // empty() must consult __isset() before invoking __get(). Save the
+        // receiver so side effects in its expression occur exactly once.
         if ($expr instanceof Expr\PropertyFetch) {
             $pname = $expr->name instanceof Node\Identifier
                 ? $expr->name->toString()
