@@ -1655,7 +1655,7 @@ function array_merge(...$arrays) {
             if (is_int($k)) $out[] = $v;
             else {
                 // Replace the bucket, rather than assigning through an existing reference box.
-                $out = __aot_array_set_raw($out, $k, $v);
+                $out = __aot_array_replace_raw($out, $k, $v);
             }
         }
     }
@@ -1787,7 +1787,7 @@ function array_combine($keys, $values) {
     $n = count($ks);
     if ($n !== count($vs)) return $out;
     for ($i = 0; $i < $n; $i = $i + 1) {
-        $out = __aot_array_set_raw($out, $ks[$i], __aot_array_raw_at($vs, $i));
+        $out = __aot_array_replace_raw($out, $ks[$i], __aot_array_raw_at($vs, $i));
     }
     return $out;
 }
@@ -2142,7 +2142,7 @@ function array_replace($array, ...$replacements) {
         $keys = array_keys($array);
         $n = count($keys);
         for ($i = 0; $i < $n; $i = $i + 1) {
-            $out = __aot_array_set_raw($out, $keys[$i], __aot_array_raw_at($array, $i));
+            $out = __aot_array_replace_raw($out, $keys[$i], __aot_array_raw_at($array, $i));
         }
     }
     foreach ($replacements as $rep) {
@@ -2150,7 +2150,7 @@ function array_replace($array, ...$replacements) {
         $keys = array_keys($rep);
         $n = count($keys);
         for ($i = 0; $i < $n; $i = $i + 1) {
-            $out = __aot_array_set_raw($out, $keys[$i], __aot_array_raw_at($rep, $i));
+            $out = __aot_array_replace_raw($out, $keys[$i], __aot_array_raw_at($rep, $i));
         }
     }
     return $out;
