@@ -401,9 +401,9 @@ delegation completes, the outer generator resumes with its own next automatic
 key, independent of any keys emitted by the delegate.
 
 Regression coverage includes explicit high and low integer keys mixed with
-automatic keys, string keys, three-level delegation, an empty delegate, a
-throw caught inside the delegated generator, send() forwarded through a
-keyed delegate at two and three levels, and array payload isolation across a
-delegation boundary. These are selftest additions;
+automatic keys, sparse outer keys, string keys, three-level delegation, an
+empty delegate, a throw caught inside the delegated generator, send() forwarded
+through a keyed delegate at two and three levels, and array payload isolation
+across a delegation boundary. These are selftest additions;
 they do not change the runtime implementation or claim generator finalization
 support.
