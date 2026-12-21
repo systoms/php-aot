@@ -82,14 +82,18 @@ close target is therefore safe and must not be treated as an executable
 address. Close dispatch must remain distinct from ordinary `rt_throw`;
 reusing the exception target would not implement close/finally semantics.
 
-The current object allocation layout is `[type tag][class id][properties...]`.
-It has no object reference-count field. `rt_share` and `rt_release` recognize
-arrays and strings only, and the bump allocator does not reclaim object blocks.
-Consequently, adding object refcounts is an ABI/layout migration, not a safe
-local change to the two helpers: object property offsets, clone/copy paths,
-generator ownership, exception ownership, and every object allocation site
-must be audited before introducing a finalizer. No destructor or re-entrant
-destruction guarantee is currently provided.
+The object allocation layout has been migrated to
+`[type tag][reserved refs:u64][class id][properties...]`. The refs word is
+initialized to one by `rt_object_new`, and the class/property offsets and
+allocation size are centralized in `Value`. Object retain/release is not yet
+enabled: `rt_share` and `rt_release` still recognize arrays and strings only,
+and the bump allocator does not reclaim object blocks. The new field is ABI
+groundwork, not a claim that object ownership is balanced. Clone paths allocate
+a fresh one-count header and copy only class/property payload, while all
+property accesses use the migrated offsets. Generator ownership, exception
+ownership, object property release, finalization, and allocator reclamation
+remain to be implemented and tested. No destructor or re-entrant destruction
+guarantee is currently provided.
 
 ### Required close/lifecycle regression matrix
 
