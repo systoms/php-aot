@@ -708,7 +708,9 @@ final class Runtime
     /**
      * rt_share(RCX=tagged value) -> RAX=same value.
      * Records one more owner of an array, string, or object value (refs++).
-     * Other values pass through unchanged. Leaf helper: clobbers only RAX/R10/RCX.
+     * Counters saturate at their maximum and then become immortal, avoiding
+     * wraparound into a false unique-owner state. Other values pass through.
+     * Leaf helper: clobbers RAX/R10/R11/RCX.
      * String refs live at [obj+17+len] (after the NUL terminator); array refs
      * at [obj+40].
      */
@@ -739,12 +741,20 @@ final class Runtime
         $asm->addRR(X64::R10, X64::RCX);
         $asm->addImm(X64::R10, 17);                   // &refs
         $asm->movRFromMem0(X64::RAX, X64::R10);
+        // Saturate at UINT64_MAX. A saturated count is treated as immortal:
+        // later releases must not make it appear uniquely owned.
+        $asm->cmpImm(X64::RAX, -1);
+        $asm->je('rt_share_string_saturated');
         $asm->addImm(X64::RAX, 1);
         $asm->movMem0FromR(X64::R10, X64::RAX);
+        $asm->label('rt_share_string_saturated');
         $asm->movRR(X64::RAX, X64::RCX);              // restore return value
         $asm->jmp('rt_share_done');
         $asm->label('rt_share_array');
         $asm->movRFromMem32(X64::R10, X64::RCX, 40);
+        $asm->movImm(X64::R11, 0xFFFFFFFF);
+        $asm->cmpRR(X64::R10, X64::R11);
+        $asm->je('rt_share_done');                    // saturated => immortal
         $asm->addImm(X64::R10, 1);
         $asm->movMem32FromR(X64::RCX, 40, X64::R10);
         $asm->jmp('rt_share_done');
@@ -752,6 +762,9 @@ final class Runtime
         // Objects are identity values, not COW payloads. Track each owning
         // slot so the final release can become the destructor entry point.
         $asm->movRFromMem32(X64::R10, X64::RCX, Value::OBJECT_REFS_OFFSET);
+        $asm->movImm(X64::R11, 0xFFFFFFFF);
+        $asm->cmpRR(X64::R10, X64::R11);
+        $asm->je('rt_share_done');                    // saturated => immortal
         $asm->addImm(X64::R10, 1);
         $asm->movMem32FromR(X64::RCX, Value::OBJECT_REFS_OFFSET, X64::R10);
         $asm->label('rt_share_done');
@@ -760,9 +773,9 @@ final class Runtime
 
     /**
      * rt_release(RCX=tagged value): drop one owner of an array/string/object.
-     * Decrements refs when > 0 (never frees). Arrays and strings use the count
-     * for copy-on-write; object counts prepare for final-release destruction.
-     * Clobbers RAX/R10.
+     * Decrements refs when > 0 (never frees). Saturated counters are immortal
+     * and remain saturated, preserving safe sharing after counter exhaustion.
+     * Clobbers RAX/R10/R11.
      */
     private static function emitRelease(X64 $asm): void
     {
@@ -790,6 +803,8 @@ final class Runtime
         $asm->movRFromMem0(X64::RAX, X64::R10);
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->je('rt_release_done');
+        $asm->cmpImm(X64::RAX, -1);
+        $asm->je('rt_release_done');                  // saturated => immortal
         $asm->subImm(X64::RAX, 1);
         $asm->movMem0FromR(X64::R10, X64::RAX);
         $asm->jmp('rt_release_done');
@@ -797,6 +812,9 @@ final class Runtime
         $asm->movRFromMem32(X64::R10, X64::RCX, 40);
         $asm->testRR(X64::R10, X64::R10);
         $asm->je('rt_release_done');
+        $asm->movImm(X64::R11, 0xFFFFFFFF);
+        $asm->cmpRR(X64::R10, X64::R11);
+        $asm->je('rt_release_done');                  // saturated => immortal
         $asm->subImm(X64::R10, 1);
         $asm->movMem32FromR(X64::RCX, 40, X64::R10);
         $asm->jmp('rt_release_done');
@@ -804,6 +822,9 @@ final class Runtime
         $asm->movRFromMem32(X64::R10, X64::RCX, Value::OBJECT_REFS_OFFSET);
         $asm->testRR(X64::R10, X64::R10);
         $asm->je('rt_release_done');
+        $asm->movImm(X64::R11, 0xFFFFFFFF);
+        $asm->cmpRR(X64::R10, X64::R11);
+        $asm->je('rt_release_done');                  // saturated => immortal
         $asm->subImm(X64::R10, 1);
         $asm->movMem32FromR(X64::RCX, Value::OBJECT_REFS_OFFSET, X64::R10);
         // Reclamation/destruction is intentionally a separate phase: the
