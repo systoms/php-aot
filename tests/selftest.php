@@ -3580,6 +3580,12 @@ SRC, '11011111', 0],
         ['<?php $a = ["keep" => 1, "drop" => 0]; $v =& $a["keep"]; $b = array_filter($a); $v = 9; echo $b["keep"] . "|" . $v;', '9|9', 0],
     'reference_array_chunk_preserves_alias' =>
         ['<?php $a = [1, 2]; $v =& $a[1]; $b = array_chunk($a, 1); $v = 9; echo $b[1][0] . "|" . $v;', '9|9', 0],
+    'array_shift_returned_nested_value_is_copy_on_write' =>
+        ['<?php $a = ["x" => [1], "y" => [2]]; $v = array_shift($a); $v[] = 9; echo count($a["y"]) . "|" . count($v);', '1|2', 0],
+    'array_unshift_array_argument_is_copy_on_write' =>
+        ['<?php $v = [1]; $a = [2]; array_unshift($a, $v); $v[] = 9; echo implode(",", $a[0]) . "|" . implode(",", $v);', '1|1,9', 0],
+    'array_chunk_preserve_keys_plain_nested_values_are_copy_on_write' =>
+        ['<?php $a = ["x" => [1], 4 => [2]]; $chunks = array_chunk($a, 1, true); $a["x"][] = 9; echo count($chunks[0]["x"]) . "|" . count($a["x"]);', '1|2', 0],
     'reference_array_pad_preserves_alias_when_padding_right' =>
         ['<?php $a = [1, 2]; $v =& $a[1]; $b = array_pad($a, 4, 0); $v = 9; echo $b[1] . "|" . $v;', '9|9', 0],
     'reference_array_pad_preserves_alias_when_padding_left' =>
