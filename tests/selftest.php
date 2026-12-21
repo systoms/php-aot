@@ -4368,6 +4368,25 @@ echo ($generator->valid() ? 'Y' : 'N');
 SRC
 , 'body|later|N', 0],
 
+    // throw() after exceptional termination propagates the exact supplied exception object.
+    'generator_throw_after_uncaught_exception_preserves_new_exception_identity' => [<<<'SRC'
+<?php
+function terminalFailureThenThrowIdentity() {
+    yield 'pause';
+    throw new Exception('body');
+}
+$generator = terminalFailureThenThrowIdentity();
+$generator->current();
+try { $generator->next(); } catch (Exception $e) { echo $e->getMessage() . '|'; }
+$later = new Exception('later');
+try {
+    $generator->throw($later);
+} catch (Exception $e) {
+    echo ($e === $later ? 'same' : 'different') . '|' . $e->getMessage();
+}
+SRC
+, 'body|same|later', 0],
+
     // Exceptional termination is not a successful return; getReturn() must reject it.
     'generator_getreturn_after_uncaught_exception_throws' => [<<<'SRC'
 <?php
