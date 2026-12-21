@@ -136,6 +136,7 @@ final class Runtime
         self::emitBoxArg($asm);
         self::emitBoxEnsure($asm);
         self::emitShare($asm);
+        self::emitEnsureOwned($asm);
         self::emitRelease($asm);
         self::emitArrayCow($asm);
         self::emitArraySetRaw($asm);
@@ -772,6 +773,62 @@ final class Runtime
         $asm->label('rt_share_object_saturated');
         $asm->movRR(X64::RAX, X64::RCX);
         $asm->label('rt_share_done');
+        $asm->ret();
+    }
+
+    /**
+     * rt_ensure_owned(RCX=value): establish one owner only when the value
+     * currently has no counted owner. Used when a runtime slot takes a return
+     * value whose expression may be a fresh, refs=0 allocation.
+     */
+    private static function emitEnsureOwned(X64 $asm): void
+    {
+        $asm->label('rt_ensure_owned');
+        $asm->movRR(X64::RAX, X64::RCX);
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->andImm(X64::R10, 1);
+        $asm->jne('rt_ensure_owned_done');
+        $asm->movImm(X64::R10, 16);
+        $asm->cmpRR(X64::RCX, X64::R10);
+        $asm->jb('rt_ensure_owned_done');
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->andImm(X64::R10, 0xF);
+        $asm->jne('rt_ensure_owned_done');
+        $asm->movRFromMem0(X64::R10, X64::RCX);
+        $asm->cmpImm(X64::R10, Value::TYPE_ARRAY);
+        $asm->je('rt_ensure_owned_array');
+        $asm->cmpImm(X64::R10, Value::TYPE_OBJECT);
+        $asm->je('rt_ensure_owned_object');
+        $asm->cmpImm(X64::R10, Value::TYPE_STRING);
+        $asm->jne('rt_ensure_owned_done');
+
+        // String refs live immediately after the NUL-terminated payload.
+        $asm->movRFromMem32(X64::R10, X64::RCX, 8);
+        $asm->addRR(X64::R10, X64::RCX);
+        $asm->addImm(X64::R10, 17);
+        $asm->movRFromMem0(X64::RAX, X64::R10);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->jne('rt_ensure_owned_done');
+        $asm->movImm(X64::RAX, 1);
+        $asm->movMem0FromR(X64::R10, X64::RAX);
+        $asm->jmp('rt_ensure_owned_done');
+
+        $asm->label('rt_ensure_owned_array');
+        $asm->movRFromMem32(X64::R10, X64::RCX, 40);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne('rt_ensure_owned_done');
+        $asm->movImm(X64::R10, 1);
+        $asm->movMem32FromR(X64::RCX, 40, X64::R10);
+        $asm->jmp('rt_ensure_owned_done');
+
+        $asm->label('rt_ensure_owned_object');
+        $asm->movRFromMem32(X64::R10, X64::RCX, Value::OBJECT_REFS_OFFSET);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne('rt_ensure_owned_done');
+        $asm->movImm(X64::R10, 1);
+        $asm->movMem32FromR(X64::RCX, Value::OBJECT_REFS_OFFSET, X64::R10);
+
+        $asm->label('rt_ensure_owned_done');
         $asm->ret();
     }
 
