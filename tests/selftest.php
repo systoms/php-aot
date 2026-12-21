@@ -4186,6 +4186,47 @@ echo ($generator->valid() ? 'Y' : 'N');
 SRC
 , 'body|later|N', 0],
 
+    // Exceptional termination is not a successful return; getReturn() must reject it.
+    'generator_getreturn_after_uncaught_exception_throws' => [<<<'SRC'
+<?php
+function failedReturnValue() {
+    yield 'pause';
+    throw new Exception('failed');
+}
+$generator = failedReturnValue();
+$generator->current();
+try { $generator->next(); } catch (Exception $e) { echo $e->getMessage() . '|'; }
+try {
+    $generator->getReturn();
+    echo 'missed';
+} catch (Throwable $e) {
+    echo $e->getMessage();
+}
+SRC
+, "failed|Cannot get return value of a generator that hasn't returned", 0],
+
+    // A failed inner generator must be rejected by yield from, not treated as returned.
+    'generator_yield_from_failed_inner_is_aborted' => [<<<'SRC'
+<?php
+function failedInnerGenerator() {
+    yield 1;
+    throw new Exception('inner-failed');
+}
+$inner = failedInnerGenerator();
+$inner->current();
+try { $inner->next(); } catch (Exception $e) {}
+function outerAfterFailedInner($inner) {
+    try {
+        yield from $inner;
+    } catch (Error $e) {
+        echo 'caught:' . $e->getMessage() . '|';
+    }
+    yield 9;
+}
+foreach (outerAfterFailedInner($inner) as $value) echo $value;
+SRC
+, 'caught:Generator passed to yield from was aborted without proper return and is unable to continue|9', 0],
+
     // A generator with no reachable yield completes on first observation and stays closed.
     'generator_without_reachable_yield_stays_completed' => [<<<'SRC'
 <?php
