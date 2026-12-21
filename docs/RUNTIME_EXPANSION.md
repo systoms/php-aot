@@ -558,3 +558,12 @@ terminal state consistency: `valid()` remains false, and both `current()` and
 also confirms those accessors do not restart the generator body. This is
 narrow state/slot regression coverage and does not claim finalization or
 complete garbage-collection lifecycle support.
+
+### Exception identity after terminal generator failure
+
+A terminal-state regression fixture now calls `throw()` after an uncaught
+exception has already closed a suspended generator. It verifies that the newly
+supplied exception is propagated to the caller as the exact same object, not
+merely as an exception with an equivalent message. This supplements the
+existing terminal send/throw behavior checks with an object-identity assertion;
+it does not imply generator finalization or complete object-lifecycle support.
