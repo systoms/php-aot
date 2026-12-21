@@ -3829,9 +3829,17 @@ final class Compiler
                         ? ($this->classes[$className]['staticProps'][$propertyName] ?? null)
                         : null;
                     if ($staticMeta !== null) {
-                        // PHP does not allow removing a declared static property.
-                        // Keep the static cell intact and raise the native Error.
-                        $this->emitThrowMessage("Attempt to unset static property {$className}::\${$propertyName}");
+                        $accessError = $this->propertyAccessError([
+                            'propVisibility' => [$propertyName => $staticMeta['visibility'] ?? 'public'],
+                            'propOwners' => [$propertyName => $staticMeta['owner'] ?? $className],
+                        ], $propertyName, null);
+                        if ($accessError !== null) {
+                            $this->emitThrowMessage($accessError);
+                        } else {
+                            // PHP does not allow removing a declared static property.
+                            // Keep the static cell intact and raise the native Error.
+                            $this->emitThrowMessage("Attempt to unset static property {$className}::\${$propertyName}");
+                        }
                     } else {
                         // Unknown/unresolved static-property paths retain the
                         // existing assignment fallback.
