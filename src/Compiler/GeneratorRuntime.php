@@ -1280,16 +1280,14 @@ final class GeneratorRuntime
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->jne('rt_gen_throw_suspended');
         // Fresh: primed throw is delivered at the first yield.
-        $asm->movRFromBp(X64::R10, -16);
-        $asm->movMem32FromR(X64::RCX, self::OFF_SENT, X64::R10);
+        // OFF_SENT already owns the retained exception installed above.
         $asm->zero(X64::R10);
         $asm->movMem32FromR(X64::RCX, self::OFF_ACTION, X64::R10);
         $asm->movImm(X64::R10, 2);
         $asm->movMem32FromR(X64::RCX, self::OFF_PRIMED, X64::R10);
         $asm->jmp('rt_gen_throw_resume');
         $asm->label('rt_gen_throw_suspended');
-        $asm->movRFromBp(X64::R10, -16);
-        $asm->movMem32FromR(X64::RCX, self::OFF_SENT, X64::R10);
+        // Keep the retained OFF_SENT value; only update the resume action.
         $asm->movImm(X64::R10, 1);
         $asm->movMem32FromR(X64::RCX, self::OFF_ACTION, X64::R10);
         $asm->movMem32FromR(X64::RCX, self::OFF_ADV, X64::R10);
