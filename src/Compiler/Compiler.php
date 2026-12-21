@@ -3819,14 +3819,28 @@ final class Compiler
                         $this->freeTemps(2);
                     }
                 } elseif ($var instanceof Expr\StaticPropertyFetch) {
-                    // Static properties use the UNDEF sentinel for the
-                    // uninitialized state. The normal assignment path releases
-                    // the previous owner before replacing the static cell.
-                    $unsetSlot = $this->allocTemps(1)[0];
-                    $asm->movImm(X64::RAX, Value::UNDEF_);
-                    $asm->movToBp($unsetSlot, X64::RAX);
-                    $this->compileStaticPropertyAssign($var, null, $unsetSlot);
-                    $this->freeTemps(1);
+                    $className = $var->class instanceof Node\Name
+                        ? $this->resolveClassName($var->class)
+                        : null;
+                    $propertyName = $var->name instanceof Node\Identifier
+                        ? $var->name->toString()
+                        : null;
+                    $staticMeta = $className !== null && $propertyName !== null
+                        ? ($this->classes[$className]['staticProps'][$propertyName] ?? null)
+                        : null;
+                    if ($staticMeta !== null) {
+                        // PHP does not allow removing a declared static property.
+                        // Keep the static cell intact and raise the native Error.
+                        $this->emitThrowMessage("Attempt to unset static property {$className}::\${$propertyName}");
+                    } else {
+                        // Unknown/unresolved static-property paths retain the
+                        // existing assignment fallback.
+                        $unsetSlot = $this->allocTemps(1)[0];
+                        $asm->movImm(X64::RAX, Value::UNDEF_);
+                        $asm->movToBp($unsetSlot, X64::RAX);
+                        $this->compileStaticPropertyAssign($var, null, $unsetSlot);
+                        $this->freeTemps(1);
+                    }
                 } elseif ($var instanceof Expr\PropertyFetch) {
                     $cls = $this->inferClass($var->var);
                     $pname = $var->name instanceof Node\Identifier
