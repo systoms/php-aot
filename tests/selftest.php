@@ -4874,6 +4874,26 @@ echo ($returned === $exception ? 'same' : 'different') . '|' . $returned->getMes
 SRC
 , 'same|same-owner', 0],
 
+    // Re-sending the same object must acquire the replacement owner before dropping the old one.
+    'generator_send_replaces_sent_owner_with_same_object' => [<<<'SRC'
+<?php
+class RepeatedSendObject { public $value; function __construct($value) { $this->value = $value; } }
+function receiveRepeatedSameObject() {
+    $first = yield 'ready';
+    $second = yield $first;
+    yield $second;
+}
+$generator = receiveRepeatedSameObject();
+$generator->current();
+$object = new RepeatedSendObject('stable');
+$first = $generator->send($object);
+$second = $generator->send($object);
+echo ($first === $object ? 'same' : 'different') . '|'
+    . ($second === $object ? 'same' : 'different') . '|'
+    . $generator->current()->value;
+SRC
+, 'same|same|stable', 0],
+
     'generator_yield_from_completed_inner_is_rejected_but_return_survives' => [<<<'SRC'
 <?php
 function completedInnerForRejectedDelegation() {
