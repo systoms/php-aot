@@ -420,3 +420,13 @@ the intervening yield, and that the later exception reaches the caller while
 the outer generator becomes invalid. This is regression coverage for handler
 barrier composition; it does not by itself establish complete handler or
 generator lifecycle support.
+
+### Same-object sent-slot replacement coverage
+
+A focused regression fixture replaces a generator's pending sent value with the
+very same exception object through `throw()`. This exercises the aliasing
+boundary where the incoming value must be retained before the previous
+`OFF_SENT` owner is released; the yielded exception must preserve object
+identity. This is a targeted ownership regression test, not evidence of
+generator finalization or complete object lifecycle support.
+
