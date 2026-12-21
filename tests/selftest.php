@@ -2380,6 +2380,50 @@ $value = $top->getReturn();
 $value .= "-changed";
 echo $leaf->getReturn() . "|" . $middle->getReturn();
 SRC, 'base|base', 0],
+    'generator_yield_from_send_array_isolated' => [<<<'SRC'
+<?php
+function sendArrayLeaf() {
+    $value = yield "ready";
+    yield $value;
+}
+function sendArrayOuter($inner) { yield from $inner; }
+$input = ["v" => 1];
+$g = sendArrayOuter(sendArrayLeaf());
+$g->current();
+$result = $g->send($input);
+$result["v"] = 9;
+echo $input["v"] . "|" . $g->current()["v"];
+SRC, '1|1', 0],
+    'generator_nested_yield_from_send_array_isolated' => [<<<'SRC'
+<?php
+function nestedSendArrayLeaf() {
+    $value = yield "ready";
+    yield $value;
+}
+function nestedSendArrayMiddle($inner) { yield from $inner; }
+function nestedSendArrayOuter($inner) { yield from $inner; }
+$input = ["v" => 2];
+$g = nestedSendArrayOuter(nestedSendArrayMiddle(nestedSendArrayLeaf()));
+$g->current();
+$result = $g->send($input);
+$result["v"] = 8;
+echo $input["v"] . "|" . $g->current()["v"];
+SRC, '2|2', 0],
+    'generator_three_level_yield_from_throw_is_caught_by_leaf' => [<<<'SRC'
+<?php
+function throwLeaf() {
+    try {
+        yield "ready";
+    } catch (Exception $e) {
+        yield "caught:" . $e->getMessage();
+    }
+}
+function throwMiddle($inner) { yield from $inner; }
+function throwOuter($inner) { yield from $inner; }
+$g = throwOuter(throwMiddle(throwLeaf()));
+$g->current();
+echo $g->throw(new Exception("nested")) . "|" . $g->current();
+SRC, 'caught:nested|caught:nested', 0],
     'generator_yield_from_generator' => [<<<'SRC'
 <?php
 function inner() {
