@@ -2424,6 +2424,52 @@ $g = throwOuter(throwMiddle(throwLeaf()));
 $g->current();
 echo $g->throw(new Exception("nested")) . "|" . $g->current();
 SRC, 'caught:nested|caught:nested', 0],
+    'generator_yield_from_send_string_isolated' => [<<<'SRC'
+<?php
+function sendStringLeaf() {
+    $value = yield "ready";
+    yield $value;
+}
+function sendStringOuter($inner) { yield from $inner; }
+$input = "original";
+$g = sendStringOuter(sendStringLeaf());
+$g->current();
+$result = $g->send($input);
+$result .= "-changed";
+echo $input . "|" . $g->current();
+SRC, 'original|original', 0],
+    'generator_nested_yield_from_send_string_isolated' => [<<<'SRC'
+<?php
+function nestedSendStringLeaf() {
+    $value = yield "ready";
+    yield $value;
+}
+function nestedSendStringMiddle($inner) { yield from $inner; }
+function nestedSendStringOuter($inner) { yield from $inner; }
+$input = "base";
+$g = nestedSendStringOuter(nestedSendStringMiddle(nestedSendStringLeaf()));
+$g->current();
+$result = $g->send($input);
+$result .= "-changed";
+echo $input . "|" . $g->current();
+SRC, 'base|base', 0],
+    'generator_three_level_yield_from_throw_caught_by_middle' => [<<<'SRC'
+<?php
+function throwMiddleLeaf() {
+    yield "ready";
+}
+function throwMiddleLayer($inner) {
+    try {
+        yield from $inner;
+    } catch (Exception $e) {
+        yield "middle:" . $e->getMessage();
+    }
+}
+function throwMiddleTop($inner) { yield from $inner; }
+$g = throwMiddleTop(throwMiddleLayer(throwMiddleLeaf()));
+$g->current();
+echo $g->throw(new Exception("forwarded")) . "|" . $g->current();
+SRC, 'middle:forwarded|middle:forwarded', 0],
     'generator_yield_from_generator' => [<<<'SRC'
 <?php
 function inner() {
