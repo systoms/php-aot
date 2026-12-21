@@ -2225,7 +2225,7 @@ function _aot_replace_recursive_two($base, $rep) {
         $k = $keys[$i];
         $v = $rep[$k];
         if (is_array($v) && array_key_exists($k, $base) && is_array($base[$k])) {
-            $base[$k] = _aot_replace_recursive_two($base[$k], $v);
+            $base = __aot_array_replace_raw($base, $k, _aot_replace_recursive_two($base[$k], $v));
         } else {
             $base[$k] = __aot_array_raw_at($rep, $i);
         }
