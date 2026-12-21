@@ -914,17 +914,16 @@ final class GeneratorRuntime
         $asm->movToBp(-16, X64::RDX);      // inner
         $asm->movToBp(-24, X64::R8);       // Error classId
 
-        // Reject active or exceptionally terminated generators. A normally completed
-        // generator is handled by the loop's done path and contributes getReturn().
+        // A generator that is already completed or exceptionally terminated
+        // cannot be delegated again. Only a fresh or suspended generator is valid.
         $asm->cmpRR(X64::RCX, X64::RDX);
         $asm->je('rt_gen_yf_err_running');
         $asm->movRFromMem32(X64::RAX, X64::RDX, self::OFF_BUSY);
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->jne('rt_gen_yf_err_running');
         $asm->movRFromMem32(X64::RAX, X64::RDX, self::OFF_STATE);
-        // A normally completed inner generator is a valid empty delegation:
-        // the loop's done path returns its preserved getReturn() value.
-        // Only exceptional termination is aborted and cannot be delegated.
+        $asm->cmpImm(X64::RAX, 2);
+        $asm->je('rt_gen_yf_err_aborted');
         $asm->cmpImm(X64::RAX, 3);
         $asm->je('rt_gen_yf_err_aborted');
         $asm->jmp('rt_gen_yf_loop');
