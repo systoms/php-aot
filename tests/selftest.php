@@ -4884,7 +4884,7 @@ function outerArrayReturnMiddle($middle) {
     $result = yield from $middle;
     $result['value'] = 99;
     yield 'outer-mutated:' . $result['value'];
-    return $result['value'];
+    return $result;
 }
 function leafArrayReturnFailure() {
     yield 'leaf-ready';
