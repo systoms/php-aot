@@ -2128,9 +2128,9 @@ function array_pad($array, $size, $value) {
     $padCount = $target - $n;
     if ($size < 0) {
         for ($i = 0; $i < $padCount; $i = $i + 1) $out[] = $value;
-        foreach ($vals as $v) $out[] = $v;
+        for ($i = 0; $i < $n; $i = $i + 1) $out[] = __aot_array_raw_at($vals, $i);
     } else {
-        foreach ($vals as $v) $out[] = $v;
+        for ($i = 0; $i < $n; $i = $i + 1) $out[] = __aot_array_raw_at($vals, $i);
         for ($i = 0; $i < $padCount; $i = $i + 1) $out[] = $value;
     }
     return $out;
