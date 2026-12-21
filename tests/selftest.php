@@ -3586,6 +3586,12 @@ SRC, '11011111', 0],
         ['<?php $v = [1]; $a = [2]; array_unshift($a, $v); $v[] = 9; echo implode(",", $a[0]) . "|" . implode(",", $v);', '1|1,9', 0],
     'array_chunk_preserve_keys_plain_nested_values_are_copy_on_write' =>
         ['<?php $a = ["x" => [1], 4 => [2]]; $chunks = array_chunk($a, 1, true); $a["x"][] = 9; echo count($chunks[0]["x"]) . "|" . count($a["x"]);', '1|2', 0],
+    'array_chunk_preserve_keys_keeps_string_key_reference_alias' =>
+        ['<?php $a = ["x" => 1, "y" => 2]; $v =& $a["x"]; $chunks = array_chunk($a, 1, true); $v = 9; echo $chunks[0]["x"] . "|" . $v;', '9|9', 0],
+    'array_merge_string_key_replacement_preserves_reference_alias' =>
+        ['<?php $v = 1; $a = ["x" => 0]; $b = ["x" => &$v]; $merged = array_merge($a, $b); $v = 9; echo $merged["x"] . "|" . $v;', '9|9', 0],
+    'array_merge_string_key_reference_is_preserved' =>
+        ['<?php $v = 1; $a = ["x" => &$v]; $merged = array_merge($a); $v = 9; echo $merged["x"] . "|" . $v;', '9|9', 0],
     'reference_array_pad_preserves_alias_when_padding_right' =>
         ['<?php $a = [1, 2]; $v =& $a[1]; $b = array_pad($a, 4, 0); $v = 9; echo $b[1] . "|" . $v;', '9|9', 0],
     'reference_array_pad_preserves_alias_when_padding_left' =>
