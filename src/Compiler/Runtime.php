@@ -707,8 +707,8 @@ final class Runtime
 
     /**
      * rt_share(RCX=tagged value) -> RAX=same value.
-     * Records one more owner of an array or string value (refs++). Other
-     * values pass through unchanged. Leaf helper: clobbers only RAX/R10/RCX.
+     * Records one more owner of an array, string, or object value (refs++).
+     * Other values pass through unchanged. Leaf helper: clobbers only RAX/R10/RCX.
      * String refs live at [obj+17+len] (after the NUL terminator); array refs
      * at [obj+40].
      */
@@ -759,9 +759,10 @@ final class Runtime
     }
 
     /**
-     * rt_release(RCX=tagged value): drop one owner of an array/string value.
-     * Decrements refs when > 0 (never frees; used to keep refcounts accurate
-     * so shared values can be mutated in place again). Clobbers RAX/R10.
+     * rt_release(RCX=tagged value): drop one owner of an array/string/object.
+     * Decrements refs when > 0 (never frees). Arrays and strings use the count
+     * for copy-on-write; object counts prepare for final-release destruction.
+     * Clobbers RAX/R10.
      */
     private static function emitRelease(X64 $asm): void
     {
