@@ -1496,7 +1496,9 @@ final class Compiler
                     $asm->addImm(X64::RSP, 32);
                     $asm->jmp('__aot_ps_done');
                 } else {
-                    $asm->jmp('__aot_ps_magic_set_' . $id);
+                    // Without __unset, an UNDEF write must remain a no-op;
+                    // __set is only for ordinary dynamic-property assignment.
+                    $asm->je('__aot_ps_done');
                 }
                 $asm->label('__aot_ps_magic_set_' . $id);
                 if ($magicSet !== null) {
