@@ -3544,7 +3544,7 @@ SRC, '11011111', 0],
     'array_splice_replacement_preserves_reference_alias' =>
         ['<?php $v = 10; $replacement = [&$v]; $a = [1, 2]; array_splice($a, 1, 1, $replacement); $v = 20; echo $a[1] . "|" . $v;', '20|20', 0],
     'array_splice_replacement_preserves_nested_reference_alias' =>
-        ['<?php $v = 10; $replacement = ["x" => &$v]; $a = ["a" => 1, "b" => 2]; array_splice($a, 1, 1, $replacement); $v = 20; echo $a[1] . "|" . $v;', '20|20', 0],
+        ['<?php $v = 10; $replacement = ["x" => &$v]; $a = ["a" => 1, "b" => 2]; array_splice($a, 1, 1, $replacement); $v = 20; echo $a[0] . "|" . $v;', '20|20', 0],
     'array_splice_removed_result_preserves_reference_alias' =>
         ['<?php $v = 10; $a = [1, &$v, 3]; $removed = array_splice($a, 1, 1); $v = 20; echo $removed[0] . "|" . $v;', '20|20', 0],
     'array_splice_replacement_plain_values_remain_copy_on_write' =>
