@@ -4366,6 +4366,47 @@ try {
 SRC
 , 'caught:Generator passed to yield from was aborted without proper return and is unable to continue', 0],
 
+    // Delegated keys come from the inner generator, but must not advance
+    // the outer generator's independent automatic-key sequence.
+    'generator_yield_from_preserves_inner_keys_and_outer_auto_key' => [<<<'SRC'
+<?php
+function keyedDelegatedInner() {
+    yield 7 => 'inner-seven';
+    yield 'inner-auto-one';
+    yield 2 => 'inner-two';
+    yield 'inner-auto-two';
+}
+function keyedDelegatedOuter() {
+    yield 'outer-before';
+    yield from keyedDelegatedInner();
+    yield 'outer-after';
+}
+foreach (keyedDelegatedOuter() as $key => $value) {
+    echo $key . ':' . $value . '|';
+}
+SRC
+, '0:outer-before|7:inner-seven|8:inner-auto-one|2:inner-two|9:inner-auto-two|1:outer-after|', 0],
+
+    // Key forwarding must remain intact through more than one yield-from layer.
+    'generator_three_level_yield_from_preserves_delegated_keys' => [<<<'SRC'
+<?php
+function threeLevelKeyInner() {
+    yield 'named' => 'first';
+    yield 12 => 'second';
+    yield 'third';
+}
+function threeLevelKeyMiddle($inner) { yield from $inner; }
+function threeLevelKeyOuter($inner) {
+    yield 'outer';
+    yield from threeLevelKeyMiddle($inner);
+    yield 'tail';
+}
+foreach (threeLevelKeyOuter(threeLevelKeyInner()) as $key => $value) {
+    echo $key . ':' . $value . '|';
+}
+SRC
+, '0:outer|named:first|12:second|13:third|1:tail|', 0],
+
     // send() must traverse every level of a nested yield-from chain.
     'generator_three_level_yield_from_forwards_send' => [<<<'SRC'
 <?php
