@@ -2491,7 +2491,7 @@ final class Compiler
         $asm->label($fallLabel);
         $asm->movImm(X64::RAX, Value::NULL_);
         $asm->label($retLabel);
-        // Drop this frame's refcounts on arrays/strings held by its locals.
+        // Drop this frame's refcounts on heap values held by its locals.
         $relSlots = $scope->releaseSlots();
         if (!empty($relSlots)) {
             $asm->subImm(X64::RSP, 48);
