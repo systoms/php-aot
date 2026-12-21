@@ -3628,7 +3628,14 @@ final class Compiler
                         $this->emitCallOnObjSlots('__unset', $tmp[0], [$tmp[1]]);
                         $this->freeTemps(2);
                     } else {
-                        $this->compilePropertyAssign($var, null, null);
+                        // An unset declared property becomes UNDEF, not NULL:
+                        // this distinction is observable through get_object_vars()
+                        // and is required for typed properties to become uninitialized.
+                        $unsetSlot = $this->allocTemps(1)[0];
+                        $asm->movImm(X64::RAX, Value::UNDEF_);
+                        $asm->movToBp($unsetSlot, X64::RAX);
+                        $this->compilePropertyAssign($var, null, $unsetSlot);
+                        $this->freeTemps(1);
                     }
                 } else {
                     $this->unsupported($var);
