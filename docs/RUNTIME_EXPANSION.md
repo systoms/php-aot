@@ -285,9 +285,11 @@ cleared on normal completion, uncaught exception escape, and when
 `next()` discards a pending send/throw value before resuming.
 
 This is deliberately narrower than object lifetime management:
-`rt_share`/`rt_release` still recognize arrays and strings only. Exception
-objects and other objects do not receive a reference-count transition, and
-object destruction/finalization is not implemented. The known-failure fixture
+`rt_share`/`rt_release` now adjust reference counts for arrays, strings, and
+objects, including exception objects stored in this slot. However, reaching
+zero only updates the object's count; it does not invoke `__destruct()`, release
+property payloads, or reclaim object storage. Object destruction/finalization
+is therefore still not implemented. The known-failure fixture
 `tests/known_failures/generator_nested_yield_from_destroy_finally.php`
 therefore remains unsupported: dropping the last user-visible generator
 reference does not currently close the generator or unwind delegated
