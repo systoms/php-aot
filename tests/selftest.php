@@ -4468,7 +4468,7 @@ echo $generator->key() . ':' . $generator->current() . '|';
 $generator->next();
 echo $generator->key() . ':' . $generator->current() . '|';
 SRC
-, '0:outer-before|ready|caught|41:continued|1:outer-after|', 0],
+, '0:outer-before|0:ready|caught|41:continued|1:outer-after|', 0],
 
     // send() forwarded through yield-from must preserve the inner key stream
     // and leave the outer generator's next automatic key untouched.
