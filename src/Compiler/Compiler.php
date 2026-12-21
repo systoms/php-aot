@@ -2550,12 +2550,17 @@ final class Compiler
                 $asm->movRFromBp(X64::R10, 48 + ($i - $argRegCount) * 8);
                 $asm->movToBp($slot, X64::R10);
             }
-            // The callee's parameter slot is a new owner of a heap-value argument.
-            $asm->movRFromBp(X64::RCX, $slot);
-            $asm->subImm(X64::RSP, 32);
-            $asm->call('rt_share');
-            $asm->addImm(X64::RSP, 32);
-            $asm->movToBp($slot, X64::RAX);
+            // A by-reference parameter is boxed immediately after defaults
+            // are applied. rt_box_arg acquires the box's value ownership, so
+            // sharing here as well would count the same callee slot twice.
+            // Ordinary parameters own an independent value slot and share now.
+            if (empty($param->byRef)) {
+                $asm->movRFromBp(X64::RCX, $slot);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_share');
+                $asm->addImm(X64::RSP, 32);
+                $asm->movToBp($slot, X64::RAX);
+            }
         }
         if ($varIdx === null) return;
 
