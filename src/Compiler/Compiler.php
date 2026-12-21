@@ -3867,14 +3867,19 @@ final class Compiler
                                 }
                                 $off = Value::OBJECT_PROPERTIES_OFFSET + $slot * 8;
                                 if (!empty($this->classes[$cls]['readonlyProps'][$name])) {
-                                    $readonlyError = $this->scope->label('dyn_prop_unset_readonly_error');
-                                    $asm->movRFromBp(X64::R10, $tmp[0]);
-                                    $asm->movRFromMem32(X64::R11, X64::R10, $off);
-                                    $asm->cmpImm(X64::R11, Value::UNDEF_);
-                                    $asm->jne($readonlyError);
-                                    $asm->jmp($done);
-                                    $asm->label($readonlyError);
-                                    $this->emitThrowMessage("Cannot unset readonly property {$cls}::\${$name}");
+                                    $owner = $this->classes[$cls]['propOwners'][$name] ?? $cls;
+                                    if ($this->currentClass !== $owner) {
+                                        $this->emitThrowMessage("Cannot unset readonly property {$owner}::\${$name}");
+                                    } else {
+                                        $readonlyError = $this->scope->label('dyn_prop_unset_readonly_error');
+                                        $asm->movRFromBp(X64::R10, $tmp[0]);
+                                        $asm->movRFromMem32(X64::R11, X64::R10, $off);
+                                        $asm->cmpImm(X64::R11, Value::UNDEF_);
+                                        $asm->jne($readonlyError);
+                                        $asm->jmp($done);
+                                        $asm->label($readonlyError);
+                                        $this->emitThrowMessage("Cannot unset readonly property {$owner}::\${$name}");
+                                    }
                                 } else {
                                     $asm->movRFromBp(X64::R10, $tmp[0]);
                                     $asm->movRFromMem32(X64::RCX, X64::R10, $off);
@@ -3915,6 +3920,31 @@ final class Compiler
                         && $this->propertyAccessError($this->classes[$cls], $pname, $cls) === null
                         && !empty($this->classes[$cls]['hooks'][$pname])) {
                         $this->emitThrowMessage("Cannot unset hooked property {$cls}::\${$pname}");
+                    } elseif ($cls !== null && isset($this->classes[$cls])
+                        && isset($this->classes[$cls]['propIndex'][$pname])
+                        && $this->propertyAccessError($this->classes[$cls], $pname, $cls) === null
+                        && !empty($this->classes[$cls]['readonlyProps'][$pname])) {
+                        $owner = $this->classes[$cls]['propOwners'][$pname] ?? $cls;
+                        if ($this->currentClass !== $owner) {
+                            $this->emitThrowMessage("Cannot unset readonly property {$owner}::\${$pname}");
+                        } else {
+                            $off = Value::OBJECT_PROPERTIES_OFFSET
+                                + $this->classes[$cls]['propIndex'][$pname] * 8;
+                            $objSlot = $this->allocTemps(1)[0];
+                            $done = $this->scope->label('literal_readonly_unset_done');
+                            $error = $this->scope->label('literal_readonly_unset_error');
+                            $this->compileExpr($var->var);
+                            $asm->movToBp($objSlot, X64::RAX);
+                            $asm->movRFromBp(X64::R10, $objSlot);
+                            $asm->movRFromMem32(X64::R11, X64::R10, $off);
+                            $asm->cmpImm(X64::R11, Value::UNDEF_);
+                            $asm->jne($error);
+                            $asm->jmp($done);
+                            $asm->label($error);
+                            $this->emitThrowMessage("Cannot unset readonly property {$owner}::\${$pname}");
+                            $asm->label($done);
+                            $this->freeTemps(1);
+                        }
                     } elseif ($cls !== null && isset($this->classes[$cls])
                         && !isset($this->classes[$cls]['propIndex'][$pname])
                         && $this->hasMethod($cls, '__unset')) {
