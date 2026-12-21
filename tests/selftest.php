@@ -3590,6 +3590,8 @@ SRC, '11011111', 0],
         ['<?php $v = 2; $a = ["x" => &$v]; $b = array_merge_recursive($a, ["x" => 3]); $v = 9; echo $b["x"][0] . "|" . $v;', '9|9', 0],
     'reference_array_replace_recursive_preserves_replacement_alias' =>
         ['<?php $v = 2; $r = ["n" => ["x" => &$v]]; $a = ["n" => ["y" => 1]]; $b = array_replace_recursive($a, $r); $v = 9; echo $b["n"]["x"] . "|" . $v;', '9|9', 0],
+    'reference_array_replace_recursive_does_not_write_through_base_alias' =>
+        ['<?php $v = ["x" => 1]; $a = ["n" => &$v]; $b = array_replace_recursive($a, ["n" => ["y" => 2]]); $v["x"] = 9; echo $b["n"]["x"] . "|" . $b["n"]["y"] . "|" . $v["x"];', '1|2|9', 0],
 
     'variadic_byref_function_updates_original' => ['<?php function variadicRefFunction(&...$values) { $values[0] = 9; } $value = 1; variadicRefFunction($value); echo $value;', '9', 0],
     'variadic_byref_method_updates_original' => ['<?php class VariadicRefMethod { function collect(&...$values) { $values[0] = 9; } } $value = 1; (new VariadicRefMethod())->collect($value); echo $value;', '9', 0],
