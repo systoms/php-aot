@@ -2550,7 +2550,7 @@ final class Compiler
                 $asm->movRFromBp(X64::R10, 48 + ($i - $argRegCount) * 8);
                 $asm->movToBp($slot, X64::R10);
             }
-            // The callee's parameter slot is a new owner of an array argument.
+            // The callee's parameter slot is a new owner of a heap-value argument.
             $asm->movRFromBp(X64::RCX, $slot);
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_share');
@@ -2974,7 +2974,7 @@ final class Compiler
         $this->emitReleaseVarOld($name);
         $asm->movRFromRsp32(X64::RAX, 32);
         $asm->addImm(X64::RSP, 48);
-        // Variable storage becomes a counted owner of an array value.
+        // Variable storage becomes a counted owner of a heap value.
         $this->emitShareRax();
         if ($this->scope->isBoxed($name)) {
             if (($label = $this->scope->getGlobalAlias($name)) !== null) {
@@ -8751,7 +8751,7 @@ final class Compiler
             $asm->movRFromRsp32(X64::RAX, 32);
             $asm->addImm(X64::RSP, 48);
         }
-        // The static property cell becomes an owner of an array/string value
+        // The static property cell becomes an owner of a heap value
         // unless the value already belongs to this write (ownership transfer).
         if ($share) $this->emitShareRax();
         $asm->leaRip(X64::R10, $label);
@@ -8892,7 +8892,7 @@ final class Compiler
         elseif ($valueExpr !== null) $this->compileExpr($valueExpr);
         else $asm->movImm(X64::RAX, Value::NULL_);
         $asm->movToBp($valSlot, X64::RAX);
-        // The property slot becomes an owner of an array/string value unless
+        // The property slot becomes an owner of a heap value unless
         // the value already belongs to this write (ownership transfer).
         if ($share && !$readonlyKnown) $this->emitShareSlot($valSlot);
 
@@ -9832,7 +9832,7 @@ final class Compiler
                 $this->emitLoadVarRawIntoRax($capName);
             } else {
                 $this->emitLoadVarIntoRax($capName);
-                // The closure object owns its captured values: share arrays.
+                // The closure object owns its captured values: retain heap values.
                 $this->emitShareRax();
             }
             $asm->movToBp($this->scope->scratch(2), X64::RAX);
