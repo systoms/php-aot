@@ -4441,6 +4441,33 @@ foreach (negativeKeyDelegatedOuter() as $key => $value) {
 SRC
 , '-3:negative|0:automatic|', 0],
 
+    // A thrown exception caught inside the delegate resumes its key sequence,
+    // while the outer generator keeps its own independent auto-key counter.
+    'generator_yield_from_throw_preserves_inner_and_outer_keys' => [<<<'SRC'
+<?php
+function keyedThrowInner() {
+    try {
+        yield 'ready';
+    } catch (Exception $e) {
+        yield 40 => 'caught';
+    }
+    yield 'continued';
+}
+function keyedThrowOuter($inner) {
+    yield 'outer-before';
+    yield from $inner;
+    yield 'outer-after';
+}
+$generator = keyedThrowOuter(keyedThrowInner());
+echo $generator->current() . '|';
+echo $generator->throw(new Exception('payload')) . '|';
+$generator->next();
+foreach ($generator as $key => $value) {
+    echo $key . ':' . $value . '|';
+}
+SRC
+, 'outer-before|caught|41:continued|1:outer-after|', 0],
+
     // send() must traverse every level of a nested yield-from chain.
     'generator_three_level_yield_from_forwards_send' => [<<<'SRC'
 <?php
