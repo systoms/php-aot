@@ -408,3 +408,15 @@ through a keyed delegate at two and three levels, and array payload isolation
 across a delegation boundary. These are selftest additions;
 they do not change the runtime implementation or claim generator finalization
 support.
+
+### Nested exception barrier re-arming (regression coverage)
+
+A regression test now exercises a three-stage handler transition: an inner
+generator throws while delegated, the outer generator catches that exception
+and yields again, then the outer generator throws on a later resume. The test
+checks that the caller's handler chain is restored after the nested exception,
+that the outer generator's resume barrier is correctly re-established after
+the intervening yield, and that the later exception reaches the caller while
+the outer generator becomes invalid. This is regression coverage for handler
+barrier composition; it does not by itself establish complete handler or
+generator lifecycle support.
