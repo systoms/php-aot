@@ -3360,8 +3360,7 @@ final class Compiler
         if (isset($info['propIndex'][$propName])) {
             $accessError = $this->propertyAccessError($info, $propName, $cls);
             if ($accessError !== null) {
-                $this->emitThrowMessage($accessError);
-                return;
+                throw new \\RuntimeException($accessError);
             }
             $off = Value::OBJECT_PROPERTIES_OFFSET + $info['propIndex'][$propName] * 8;
             $hookSet = $info['hooks'][$propName]['set'] ?? null;
@@ -9171,8 +9170,7 @@ final class Compiler
         if (isset($info['propIndex'][$propName])) {
             $accessError = $this->propertyAccessError($info, $propName, $cls);
             if ($accessError !== null) {
-                $this->emitThrowMessage($accessError);
-                return;
+                throw new \\RuntimeException($accessError);
             }
             $hookGet = $info['hooks'][$propName]['get'] ?? null;
             if ($hookGet !== null && $this->hookBackingProp !== $propName) {
