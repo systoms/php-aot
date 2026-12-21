@@ -10,7 +10,7 @@ namespace Aot\Compiler;
  *      object memory: [type:u64][payload...]
  *        type 1 = String  payload: [len:u64][bytes...]
  *        type 2 = Array   payload: [count:u64][capacity:u64][entriesPtr]  (entries: [key][value] pairs)
- *        type 3 = Object  payload: [refs:u64][classId:u64][prop0][prop1]... (declared order)
+ *        type 3 = Object  payload: [refs:u32][reserved:u32][classId:u64][prop0][prop1]... (declared order)
  *        type 4 = Closure payload: [codePtr][cap0][cap1]...
  *        type 5 = Class   (class descriptor, not exposed as a value)
  *
