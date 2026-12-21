@@ -9243,8 +9243,7 @@ final class Compiler
             if (isset($info['propIndex'][$propName])) {
                 $accessError = $this->propertyAccessError($info, $propName, $cls);
                 if ($accessError !== null) {
-                    $this->emitThrowMessage($accessError);
-                    return;
+                    throw new \\RuntimeException($accessError);
                 }
             }
             $this->validateKnownPropertyClassAssignment($cls, $propName, $valueExpr);
