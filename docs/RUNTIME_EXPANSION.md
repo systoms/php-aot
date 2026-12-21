@@ -548,3 +548,13 @@ the outer return is observed through the original reference. This covers
 object identity across the delegated return slot, the yield-from expression,
 and the outer return slot; it is not a claim about generator finalization or
 complete garbage-collection lifecycle support.
+
+
+### Exceptional termination current/key slot coverage
+
+A suspended generator that throws an uncaught exception is now checked for
+terminal state consistency: `valid()` remains false, and both `current()` and
+`key()` return null on repeated reads after the exception escapes. The fixture
+also confirms those accessors do not restart the generator body. This is
+narrow state/slot regression coverage and does not claim finalization or
+complete garbage-collection lifecycle support.
