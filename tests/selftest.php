@@ -628,7 +628,7 @@ SRC, "ada lovelace|BOB|8|MR!|15|[hi]", 0],
 class DynamicHookTarget {
     public string $name {
         get { return strtoupper($this->name); }
-        set { $this->name = trim($value); }
+        set(string $value) { $this->name = trim($value); }
     }
 }
 class DynamicHookChild extends DynamicHookTarget {}
