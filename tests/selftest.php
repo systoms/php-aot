@@ -2105,6 +2105,56 @@ $s .= ($g->valid() ? "T" : "F") . ",";
 $s .= $g->getReturn();
 echo $s;
 SRC, 'ready,sent:old,caught:boom,F,done', 0],
+    'generator_send_replaces_array_owner_without_mutating_previous_value' => [<<<'SRC'
+<?php
+function receiveReplacementArrays() {
+    $first = yield "ready";
+    $second = yield $first;
+    yield $second;
+}
+$generator = receiveReplacementArrays();
+$generator->current();
+$first = ["value" => 1];
+$second = ["value" => 2];
+$generator->send($first);
+$first["value"] = 7;
+$result = $generator->send($second);
+$second["value"] = 8;
+echo $result["value"] . "|" . $generator->current()["value"] . "|" . $first["value"];
+SRC, '2|2|7', 0],
+    'generator_send_replaces_object_owner_and_preserves_identity' => [<<<'SRC'
+<?php
+class GeneratorReplacementObject { public $value; function __construct($value) { $this->value = $value; } }
+function receiveReplacementObjects() {
+    $first = yield "ready";
+    $second = yield $first;
+    yield $second;
+}
+$generator = receiveReplacementObjects();
+$generator->current();
+$first = new GeneratorReplacementObject(1);
+$second = new GeneratorReplacementObject(2);
+$generator->send($first);
+$first->value = 7;
+$generator->send($second);
+$second->value = 8;
+$current = $generator->current();
+echo $current->value . "|" . ($current === $second ? "same" : "copy") . "|" . $first->value;
+SRC, '8|same|7', 0],
+    'generator_next_discards_pending_array_send_without_aliasing' => [<<<'SRC'
+<?php
+function discardPendingArraySend() {
+    $sent = yield "ready";
+    yield "resumed";
+}
+$generator = discardPendingArraySend();
+$generator->current();
+$value = ["item" => 3];
+$generator->send($value);
+$value["item"] = 9;
+$generator->next();
+echo $generator->current() . "|" . $value["item"];
+SRC, 'resumed|9', 0],
     'generator_primed_throw_is_delivered_at_first_yield' => [<<<'SRC'
 <?php
 function generatorPrimedThrow() {
