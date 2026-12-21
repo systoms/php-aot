@@ -1321,9 +1321,27 @@ final class Compiler
                 $asm->addImm(X64::RSP, 32);
                 $asm->testRR(X64::RAX, X64::RAX);
                 $asm->je('__aot_pg_try_' . $id . '_' . ($pi + 1));
-                $asm->movRFromBp(X64::R10, -8);       // object
-                $asm->movRFromMem32(X64::R11, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
-                $asm->movToBp(-24, X64::R11);
+                $hookGet = $this->classes[$className]['hooks'][$pname]['get'] ?? null;
+                if ($hookGet !== null && isset($this->methodSlots[strtolower($hookGet)])) {
+                    // Dynamic reads must execute the same getter hook as
+                    // statically resolved property reads.
+                    $asm->movRFromBp(X64::R10, -8);
+                    $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
+                    $asm->movImm(X64::R10, $this->methodSlots[strtolower($hookGet)]);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_dispatch');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->movRR(X64::R11, X64::RAX);
+                    $asm->movRFromBp(X64::RCX, -8);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->callReg(X64::R11);
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->movToBp(-24, X64::RAX);
+                } else {
+                    $asm->movRFromBp(X64::R10, -8);       // object
+                    $asm->movRFromMem32(X64::R11, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
+                    $asm->movToBp(-24, X64::R11);
+                }
                 $asm->jmp('__aot_pg_done');
                 $asm->label('__aot_pg_try_' . $id . '_' . ($pi + 1));
                 $pi++;
