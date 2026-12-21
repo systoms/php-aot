@@ -525,9 +525,9 @@ final class Runtime
         $asm->movRFromBp(X64::RAX, -16);
         $asm->movMem0FromR(X64::RAX, X64::R10);  // [obj] = type
 
-        // The object header reserves an owning-reference count. Object
-        // retain/release is not wired yet, but every allocation starts from
-        // a deterministic single-owner state for the upcoming lifecycle layer.
+        // Every newly allocated object starts with one owning reference.
+        // rt_share/rt_release maintain this count across owning value slots;
+        // final-release destruction is handled by the later lifecycle layer.
         $asm->movImm(X64::R10, 1);
         $asm->movRFromBp(X64::RAX, -16);
         $asm->movMem32FromR(X64::RAX, Value::OBJECT_REFS_OFFSET, X64::R10);
