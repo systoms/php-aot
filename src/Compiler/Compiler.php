@@ -6721,11 +6721,17 @@ final class Compiler
                 ? $expr->name->toString()
                 : $this->constStringOf($expr->name);
             $cls = $this->inferClass($expr->var);
-            if ($pname !== null && ($cls === null || !isset($this->classes[$cls]))) {
+            if ($cls === null || !isset($this->classes[$cls])) {
                 $tmp = $this->allocTemps(2);
                 $this->compileExpr($expr->var);
                 $asm->movToBp($tmp[0], X64::RAX);
-                $this->emitLiteralStringSlot($tmp[1], $pname);
+                if ($pname !== null) {
+                    $this->emitLiteralStringSlot($tmp[1], $pname);
+                } else {
+                    $this->compileExpr($expr->name);
+                    $this->convertRaxToString($this->inferClass($expr->name));
+                    $asm->movToBp($tmp[1], X64::RAX);
+                }
 
                 $issetFalse = $this->scope->label('empty_magic_isset_false');
                 $end = $this->scope->label('empty_magic_end');
