@@ -4082,6 +4082,48 @@ SRC
 , 'early|N|NULL|NULL', 0],
 
 
+    // send() on a fresh generator is delivered at its first reachable yield.
+    'generator_send_on_fresh_generator_reaches_first_yield' => [<<<'SRC'
+<?php
+function freshSendAtFirstYield() {
+    $received = yield 'ready';
+    yield 'received:' . $received;
+}
+$generator = freshSendAtFirstYield();
+echo $generator->send('payload');
+SRC
+, 'received:payload', 0],
+
+    // A second send replaces the pending sent value and resumes exactly once.
+    'generator_repeated_send_replaces_pending_value' => [<<<'SRC'
+<?php
+function repeatedSendValues() {
+    $first = yield 'ready';
+    $second = yield 'middle';
+    yield $first . ':' . $second;
+}
+$generator = repeatedSendValues();
+$generator->current();
+echo $generator->send('one') . '|';
+echo $generator->send('two');
+SRC
+, 'middle|one:two', 0],
+
+    // throw() on a fresh generator is injected at its first reachable yield.
+    'generator_throw_on_fresh_generator_reaches_first_yield' => [<<<'SRC'
+<?php
+function freshThrowAtFirstYield() {
+    try {
+        yield 'not-visible';
+    } catch (Exception $e) {
+        yield 'caught:' . $e->getMessage();
+    }
+}
+$generator = freshThrowAtFirstYield();
+echo $generator->throw(new Exception('fresh'));
+SRC
+, 'caught:fresh', 0],
+
     // Once an exception escapes, later next()/valid() calls must not restart the body.
     'generator_uncaught_exception_terminal_next_is_noop' => [<<<'SRC'
 <?php
