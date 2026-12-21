@@ -640,6 +640,33 @@ SRC, 'H|blocked', 0],
     'generator_rewind_before_advance_is_noop' => ['<?php function rewindBeforeAdvance() { yield 1; yield 2; } $generator = rewindBeforeAdvance(); $generator->current(); $generator->rewind(); echo $generator->current();', '1', 0],
     'generator_rewind_after_advance_throws' => ['<?php function rewindAfterAdvance() { yield 1; yield 2; } $generator = rewindAfterAdvance(); $generator->current(); $generator->next(); try { $generator->rewind(); echo "missed"; } catch (Throwable $e) { echo "blocked"; }', 'blocked', 0],
     'generator_getreturn_repeated_object_reads_preserve_identity' => ['<?php class GeneratorRepeatedReturnObjectBox { public $value = 1; } function returnRepeatedObjectAfterYield() { yield "pause"; return new GeneratorRepeatedReturnObjectBox(); } $generator = returnRepeatedObjectAfterYield(); $generator->current(); $generator->next(); $first = $generator->getReturn(); $second = $generator->getReturn(); $first->value = 8; echo $second->value . "|" . ($generator->valid() ? "Y" : "N");', '8|N', 0],
+    // An object returned by an inner generator must retain identity through the yield-from result and outer return slots.
+    'generator_yield_from_return_object_preserves_identity' => [<<<'SRC'
+<?php
+class YieldFromReturnedObjectBox { public $value = 1; }
+function yieldFromReturnObjectInner($object) {
+    yield 'pause';
+    return $object;
+}
+function yieldFromReturnObjectOuter($inner) {
+    $result = yield from $inner;
+    yield 'outer';
+    return $result;
+}
+$object = new YieldFromReturnedObjectBox();
+$inner = yieldFromReturnObjectInner($object);
+$outer = yieldFromReturnObjectOuter($inner);
+$outer->current();
+$outer->next();
+$innerReturn = $inner->getReturn();
+$outer->next();
+$outerReturn = $outer->getReturn();
+$outerReturn->value = 9;
+echo ($innerReturn === $object ? 'inner-same' : 'inner-bad') . '|'
+    . ($outerReturn === $object ? 'outer-same' : 'outer-bad') . '|'
+    . $object->value;
+SRC
+, 'inner-same|outer-same|9', 0],
     'generator_yield_from_object_preserves_identity' => ['<?php class GeneratorYieldFromObjectBox { public $value = 1; } function innerObjectGenerator($object) { yield $object; } function outerObjectGenerator($object) { yield from innerObjectGenerator($object); } $source = new GeneratorYieldFromObjectBox(); $generator = outerObjectGenerator($source); $source = new GeneratorYieldFromObjectBox(); $source->value = 4; $returned = $generator->current(); $returned->value = 9; echo $source->value . "|" . $returned->value;', '4|9', 0],
     'generator_repeated_resume_keeps_yielded_object_identity' => ['<?php class GeneratorRepeatedObjectBox { public $value = 1; } function repeatedObjectGenerator($object) { yield "first"; yield $object; yield "last"; } $source = new GeneratorRepeatedObjectBox(); $generator = repeatedObjectGenerator($source); $generator->current(); $generator->next(); $source = new GeneratorRepeatedObjectBox(); $source->value = 4; $returned = $generator->current(); $returned->value = 9; echo $source->value . "|" . $returned->value;', '4|9', 0],
     'closure_byref_capture_object_preserves_identity' => ['<?php class ByRefCapturedObjectBox { public $value = 1; } $object = new ByRefCapturedObjectBox(); $callback = function () use (&$object) { $object->value += 2; }; $callback(); echo $object->value;', '3', 0],
