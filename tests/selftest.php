@@ -4672,12 +4672,14 @@ function nestedThrowOuter($inner) {
 }
 $generator = nestedThrowOuter(nestedThrowInner());
 echo $generator->current() . '|';
-echo $generator->next() . '|';
+$generator->next();
+echo $generator->current() . '|';
+$generator->next();
 echo $generator->current() . '|';
 $generator->next();
 echo $generator->getReturn();
 SRC
-, 'inner-ready||caught:nested-failure|outer-return', 0],
+, 'inner-ready|caught:nested-failure|outer-after|outer-return', 0],
 
     // Completion of an empty delegate must return control to the outer body and preserve its return value.
     'generator_three_level_yield_from_empty_delegate_outer_resumes' => [<<<'SRC'
