@@ -6710,6 +6710,29 @@ final class Compiler
                 $knownClass = $cls !== null && isset($this->classes[$cls]);
                 $declaredProperty = $knownClass && $pname !== null
                     && isset($this->classes[$cls]['propIndex'][$pname]);
+                if ($declaredProperty) {
+                    $info = $this->classes[$cls];
+                    $accessError = $this->propertyAccessError($info, $pname, $cls);
+                    if ($accessError !== null) {
+                        // isset() on an inaccessible declared property does
+                        // not raise an access error: PHP consults __isset(), or
+                        // returns false when no such hook is available.
+                        if ($this->hasMethod($cls, '__isset')) {
+                            $tmp = $this->allocTemps(2);
+                            $this->compileExpr($var->var);
+                            $asm->movToBp($tmp[0], X64::RAX);
+                            $this->emitLiteralStringSlot($tmp[1], $pname);
+                            $this->emitCallOnObjSlots('__isset', $tmp[0], [$tmp[1]]);
+                            $this->freeTemps(2);
+                            $this->compileToBool();
+                            $asm->cmpImm(X64::RAX, Value::TRUE_);
+                            $asm->jne($falseLabel);
+                        } else {
+                            $asm->jmp($falseLabel);
+                        }
+                        continue;
+                    }
+                }
                 if (!$declaredProperty) {
                     // Dynamic names and missing properties must share the
                     // runtime dispatcher so __isset receives the resolved name.
