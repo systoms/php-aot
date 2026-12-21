@@ -9488,6 +9488,15 @@ final class Compiler
                             $asm->movMem32FromR(X64::R10, $off, X64::R11);
                             $asm->jmp($done);
                             $asm->label($readonlyError);
+                            // The dynamic path retained the RHS before the
+                            // property name was resolved; balance that hold
+                            // before taking the readonly-error path.
+                            if ($share) {
+                                $asm->movRFromBp(X64::RCX, $valSlot);
+                                $asm->subImm(X64::RSP, 32);
+                                $asm->call('rt_release');
+                                $asm->addImm(X64::RSP, 32);
+                            }
                             $this->emitThrowMessage("Cannot modify readonly property {$cls}::\${$name}");
                         } else {
                             if ($share) {
