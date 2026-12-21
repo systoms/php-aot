@@ -6797,6 +6797,42 @@ final class Compiler
             // Route unknown names and undeclared properties through the
             // runtime isset/get dispatcher even when the receiver class is
             // statically known. This preserves empty() magic semantics.
+            if ($declaredProperty
+                && $this->propertyAccessError($this->classes[$cls], $pname, $cls) !== null) {
+                // Inaccessible declared properties follow the same magic
+                // sequence as missing properties: __isset() first, then
+                // __get() only when __isset() reports true.
+                if (!$this->hasMethod($cls, '__isset')) {
+                    $asm->movImm(X64::RAX, Value::TRUE_);
+                    return;
+                }
+                $tmp = $this->allocTemps(2);
+                $this->compileExpr($expr->var);
+                $asm->movToBp($tmp[0], X64::RAX);
+                $this->emitLiteralStringSlot($tmp[1], $pname);
+                $issetFalse = $this->scope->label('empty_inaccessible_isset_false');
+                $end = $this->scope->label('empty_inaccessible_end');
+                $this->emitCallOnObjSlots('__isset', $tmp[0], [$tmp[1]]);
+                $this->compileToBool();
+                $asm->cmpImm(X64::RAX, Value::TRUE_);
+                $asm->jne($issetFalse);
+                if ($this->hasMethod($cls, '__get')) {
+                    $this->emitCallOnObjSlots('__get', $tmp[0], [$tmp[1]]);
+                    $this->compileToBool();
+                    $asm->cmpImm(X64::RAX, Value::TRUE_);
+                    $asm->movImm(X64::RAX, Value::TRUE_);
+                    $asm->movImm(X64::R11, Value::FALSE_);
+                    $asm->raw(self::CMOVE_RAX_R11);
+                } else {
+                    $asm->movImm(X64::RAX, Value::TRUE_);
+                }
+                $asm->jmp($end);
+                $asm->label($issetFalse);
+                $asm->movImm(X64::RAX, Value::TRUE_);
+                $asm->label($end);
+                $this->freeTemps(2);
+                return;
+            }
             if (!$declaredProperty) {
                 $tmp = $this->allocTemps(2);
                 $this->compileExpr($expr->var);
