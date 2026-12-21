@@ -430,3 +430,11 @@ boundary where the incoming value must be retained before the previous
 identity. This is a targeted ownership regression test, not evidence of
 generator finalization or complete object lifecycle support.
 
+### Same-object send replacement coverage
+
+A second ownership regression fixture repeatedly sends the same object instance
+while the generator is suspended. It checks that each returned yield preserves
+object identity and that replacing the pending sent-slot owner does not
+invalidate the object. This complements the same-object `throw()` case; neither
+fixture claims support for generator finalization or complete GC semantics.
+
