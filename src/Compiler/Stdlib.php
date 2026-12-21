@@ -2120,17 +2120,22 @@ function array_column($array, $column_key, $index_key = null) {
 function array_pad($array, $size, $value) {
     $out = [];
     if (!is_array($array)) return $out;
-    $vals = array_values($array);
-    $n = count($vals);
+    $keys = array_keys($array);
+    $n = count($keys);
     $target = $size;
     if ($target < 0) $target = -$target;
-    if ($target <= $n) return $vals;
+    if ($target <= $n) return $array;
     $padCount = $target - $n;
     if ($size < 0) {
         for ($i = 0; $i < $padCount; $i = $i + 1) $out[] = $value;
-        for ($i = 0; $i < $n; $i = $i + 1) $out[] = __aot_array_raw_at($vals, $i);
-    } else {
-        for ($i = 0; $i < $n; $i = $i + 1) $out[] = __aot_array_raw_at($vals, $i);
+    }
+    for ($i = 0; $i < $n; $i = $i + 1) {
+        $k = $keys[$i];
+        $raw = __aot_array_raw_at($array, $i);
+        if (is_int($k)) $out[] = $raw;
+        else $out[$k] = $raw;
+    }
+    if ($size >= 0) {
         for ($i = 0; $i < $padCount; $i = $i + 1) $out[] = $value;
     }
     return $out;
