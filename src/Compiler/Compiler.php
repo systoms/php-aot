@@ -1256,6 +1256,11 @@ final class Compiler
                 $asm->movToBp(-24, X64::RAX);
                 $asm->movRFromBp(X64::R10, -8);
                 $asm->movRFromMem32(X64::R11, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
+                // Unset declared properties are UNDEF_, not NULL_: PHP omits
+                // uninitialized properties from get_object_vars().
+                $asm->cmpImm(X64::R11, Value::UNDEF_);
+                $skipLabel = '__aot_ov_skip_' . $id . '_' . $dispIdx;
+                $asm->je($skipLabel);
                 $asm->movToBp(-32, X64::R11);
                 $asm->movRFromBp(X64::RCX, -16);
                 $asm->movRFromBp(X64::RDX, -24);
@@ -1264,6 +1269,7 @@ final class Compiler
                 $asm->call('rt_array_set');
                 $asm->addImm(X64::RSP, 32);
                 $asm->movToBp(-16, X64::RAX);
+                $asm->label($skipLabel);
             }
             $asm->jmp('__aot_ov_return');
         }
