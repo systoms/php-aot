@@ -921,8 +921,9 @@ final class GeneratorRuntime
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->jne('rt_gen_yf_err_running');
         $asm->movRFromMem32(X64::RAX, X64::RDX, self::OFF_STATE);
-        $asm->cmpImm(X64::RAX, 2);
-        $asm->je('rt_gen_yf_err_aborted');
+        // A normally completed inner generator is a valid empty delegation:
+        // the loop's done path returns its preserved getReturn() value.
+        // Only exceptional termination is aborted and cannot be delegated.
         $asm->cmpImm(X64::RAX, 3);
         $asm->je('rt_gen_yf_err_aborted');
         $asm->jmp('rt_gen_yf_loop');
