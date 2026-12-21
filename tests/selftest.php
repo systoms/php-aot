@@ -4653,29 +4653,6 @@ echo $generator->throw(new Exception('second'));
 SRC
 , 'ready|first|second', 0],
 
-    // Surface any exception that escapes a repeated delegated throw for diagnosis.
-    'generator_yield_from_repeated_throw_forwarded_after_catch_completes' => [<<<'SRC'
-<?php
-function repeatedThrowDiagnosticInner() {
-    try {
-        yield 'ready';
-    } catch (Exception $exception) {
-        $first = $exception->getMessage();
-    }
-    try {
-        yield $first;
-    } catch (Exception $exception) {
-        yield $exception->getMessage();
-    }
-}
-function repeatedThrowDiagnosticOuter($inner) { yield from $inner; }
-$generator = repeatedThrowDiagnosticOuter(repeatedThrowDiagnosticInner());
-echo $generator->current() . '|';
-echo $generator->throw(new Exception('first')) . '|';
-echo $generator->throw(new Exception('second'));
-SRC
-, 'ready|first|second', 0],
-
     'generator_yield_from_repeated_throw_distinct_objects_reaches_next_catch' => [<<<'SRC'
 <?php
 function distinctRepeatedThrowInner() {
