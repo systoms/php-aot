@@ -9195,6 +9195,15 @@ final class Compiler
         if (isset($info['propIndex'][$propName])) {
             $accessError = $this->propertyAccessError($info, $propName, $cls);
             if ($accessError !== null) {
+                if ($this->hasMethod($cls, '__get')) {
+                    $tmp = $this->allocTemps(2);
+                    $this->compileExpr($node->var);
+                    $asm->movToBp($tmp[0], X64::RAX);
+                    $this->emitLiteralStringSlot($tmp[1], $propName);
+                    $this->emitCallOnObjSlots('__get', $tmp[0], [$tmp[1]]);
+                    $this->freeTemps(2);
+                    return;
+                }
                 throw new \RuntimeException($accessError);
             }
             $hookGet = $info['hooks'][$propName]['get'] ?? null;
