@@ -4583,6 +4583,48 @@ foreach (completedEmptyOuter($inner) as $value) echo $value . '|';
 SRC
 , 'before|after:17|', 0],
 
+    // A completed inner array return is shared into the yield-from result;
+    // mutating the outer copy must not mutate the inner getReturn() slot.
+    'generator_yield_from_completed_inner_return_array_isolated' => [<<<'SRC'
+<?php
+function completedArrayInner() {
+    yield 'once';
+    return ['value' => 1];
+}
+$inner = completedArrayInner();
+foreach ($inner as $ignored) {}
+function completedArrayOuter($inner) {
+    $result = yield from $inner;
+    $result['value'] = 2;
+    yield $result['value'];
+}
+foreach (completedArrayOuter($inner) as $value) echo $value . '|';
+$returned = $inner->getReturn();
+echo $returned['value'];
+SRC
+, '2|1', 0],
+
+    // A completed generator can be delegated through multiple levels and its
+    // return value must survive each yield-from completion boundary.
+    'generator_nested_yield_from_completed_inner_return' => [<<<'SRC'
+<?php
+function completedLeafForNested() {
+    yield 'leaf';
+    return 'leaf-return';
+}
+$leaf = completedLeafForNested();
+foreach ($leaf as $ignored) {}
+function completedMiddleForNested($leaf) {
+    return yield from $leaf;
+}
+function completedTopForNested($leaf) {
+    $result = yield from completedMiddleForNested($leaf);
+    yield $result;
+}
+foreach (completedTopForNested($leaf) as $value) echo $value;
+SRC
+, 'leaf-return', 0],
+
     'generator_without_reachable_yield_stays_completed' => [<<<'SRC'
 <?php
 function noReachableYield() {
