@@ -4894,7 +4894,9 @@ $middle = middleArrayReturnLeaf(leafArrayReturnFailure());
 $outer = outerArrayReturnMiddle($middle);
 foreach ($outer as $value) echo $value . '|';
 echo 'middle-return:' . $middle->getReturn()['value'] . '|';
-echo 'outer-return:' . $outer->getReturn();
+$outerReturn = $outer->getReturn();
+$outerReturn['value'] = 123;
+echo 'outer-return:' . $outer->getReturn()['value'];
 SRC
 , 'leaf-ready|middle-caught|outer-mutated:99|middle-return:41|outer-return:99', 0],
 
