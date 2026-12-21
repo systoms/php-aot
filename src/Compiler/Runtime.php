@@ -206,7 +206,7 @@ final class Runtime
         $asm->movToBp(-24, X64::R10);
         $asm->movToBp(-40, X64::RDX);           // preserve close continuation across allocator call
 
-        $asm->movImm(X64::RCX, 96);             // 12 qwords
+        $asm->movImm(X64::RCX, Value::HANDLER_NODE_SIZE); // 12 qwords
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
@@ -230,7 +230,7 @@ final class Runtime
         $asm->movMem32FromR(X64::R10, 72, X64::RSI);
         $asm->movMem32FromR(X64::R10, 80, X64::RDI);
         $asm->movRFromBp(X64::RAX, -40);
-        $asm->movMem32FromR(X64::R10, 88, X64::RAX); // close continuation (0 until enabled)
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_CLOSE_OFFSET, X64::RAX); // reserved close continuation
         $asm->movMem0FromR(X64::R11, X64::R10); // head = node
 
         $asm->movRR(X64::RAX, X64::R10);
