@@ -3541,6 +3541,16 @@ SRC, '11011111', 0],
         ['<?php $a = [1, 2]; $v =& $a[1]; $b = $a; array_shift($a); $v = 9; echo $a[0] . "|" . $b[1] . "|" . $v;', '9|9|9', 0],
     'reference_array_unshift_cow_copy_isolated_plain_values' =>
         ['<?php $a = [1, 2]; $b = $a; array_unshift($a, 0); $a[1] = 8; echo $b[0] . "|" . $a[1];', '1|8', 0],
+    'array_splice_replacement_preserves_reference_alias' =>
+        ['<?php $v = 10; $replacement = [&$v]; $a = [1, 2]; array_splice($a, 1, 1, $replacement); $v = 20; echo $a[1] . "|" . $v;', '20|20', 0],
+    'array_splice_replacement_preserves_nested_reference_alias' =>
+        ['<?php $v = 10; $replacement = ["x" => &$v]; $a = ["a" => 1, "b" => 2]; array_splice($a, 1, 1, $replacement); $v = 20; echo $a[1] . "|" . $v;', '20|20', 0],
+    'array_splice_removed_result_preserves_reference_alias' =>
+        ['<?php $v = 10; $a = [1, &$v, 3]; $removed = array_splice($a, 1, 1); $v = 20; echo $removed[0] . "|" . $v;', '20|20', 0],
+    'array_splice_replacement_plain_values_remain_copy_on_write' =>
+        ['<?php $replacement = [10]; $a = [1, 2]; array_splice($a, 1, 1, $replacement); $replacement[0] = 20; echo $a[1] . "|" . $replacement[0];', '10|20', 0],
+    'array_splice_preserves_string_keys_and_renumbers_integer_keys' =>
+        ['<?php $a = [5 => "a", "x" => "b", 9 => "c"]; array_splice($a, 1, 1, ["r" => "z"]); foreach ($a as $k => $v) echo (is_int($k) ? "i" : "s") . $k . "=" . $v . ";";', 'i0=a;i1=z;i2=c;', 0],
     'reference_array_splice_cow_preserves_surviving_alias' =>
         ['<?php $a = [1, 2, 3]; $v =& $a[2]; $b = $a; array_splice($a, 0, 1); $v = 9; echo $a[1] . "|" . $b[2] . "|" . $v;', '9|9|9', 0],
     'reference_array_shift_preserves_associative_alias' =>
