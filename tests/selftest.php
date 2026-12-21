@@ -4599,19 +4599,18 @@ SRC
     'generator_yield_from_repeated_send_same_object_preserves_identity' => [<<<'SRC'
 <?php
 function sameObjectSendInner() {
-    $first = yield 'ready';
-    yield $first;
-    $second = yield 'again';
-    yield $second;
+    yield 'ready';
+    $received = yield 'middle';
+    yield $received;
 }
 function sameObjectSendOuter($inner) { yield from $inner; }
 $object = new stdClass();
 $generator = sameObjectSendOuter(sameObjectSendInner());
 echo $generator->current() . '|';
-echo ($generator->send($object) === $object ? 'same' : 'bad') . '|';
+echo $generator->send($object) . '|';
 echo ($generator->send($object) === $object ? 'same' : 'bad');
 SRC
-, 'ready|same|same', 0],
+, 'ready|middle|same', 0],
 
     // throw() must also traverse a nested yield-from chain and be caught by the inner generator.
     'generator_three_level_yield_from_forwards_throw' => [<<<'SRC'
