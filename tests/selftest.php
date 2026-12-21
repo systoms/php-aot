@@ -4389,6 +4389,46 @@ SRC
 , 'caught:Generator passed to yield from was aborted without proper return and is unable to continue|9', 0],
 
     // A generator with no reachable yield completes on first observation and stays closed.
+    // send() must reject a reentrant resume without replacing the active sent slot.
+    'generator_reentrant_send_is_rejected_without_corrupting_context' => [<<<'SRC'
+<?php
+function reentrantSendProbe() {
+    global $reentrantSendGenerator;
+    yield 'ready';
+    try {
+        $reentrantSendGenerator->send('nested');
+    } catch (Throwable $e) {
+        echo 'caught|';
+    }
+    yield 'after';
+}
+$reentrantSendGenerator = reentrantSendProbe();
+echo $reentrantSendGenerator->current() . '|';
+$reentrantSendGenerator->next();
+echo $reentrantSendGenerator->current();
+SRC
+, 'ready|caught|after', 0],
+
+    // throw() must reject reentrancy without replacing the active generator exception state.
+    'generator_reentrant_throw_is_rejected_without_corrupting_context' => [<<<'SRC'
+<?php
+function reentrantThrowProbe() {
+    global $reentrantThrowGenerator;
+    yield 'ready';
+    try {
+        $reentrantThrowGenerator->throw(new Exception('nested'));
+    } catch (Throwable $e) {
+        echo 'caught|';
+    }
+    yield 'after';
+}
+$reentrantThrowGenerator = reentrantThrowProbe();
+echo $reentrantThrowGenerator->current() . '|';
+$reentrantThrowGenerator->next();
+echo $reentrantThrowGenerator->current();
+SRC
+, 'ready|caught|after', 0],
+
     'generator_without_reachable_yield_stays_completed' => [<<<'SRC'
 <?php
 function noReachableYield() {
