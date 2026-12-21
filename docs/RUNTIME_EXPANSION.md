@@ -448,3 +448,13 @@ checks that the delegated yield returns that exact instance. This exercises
 same-object replacement of the inner sent-slot owner. It is focused ownership
 coverage; it does not establish generator finalization or complete
 garbage-collection lifecycle support.
+
+### Forwarded throw identity through yield-from coverage
+
+A delegated-generator regression fixture throws an exception object into the
+outer generator, lets the inner generator catch and yield that exception, and
+checks that the value returned by the outer `throw()` is the exact same
+instance. This covers identity preservation across the outer sent slot, the
+forwarded inner sent slot, and the delegated current-value return boundary.
+It is targeted ownership coverage only; it does not establish object
+finalization or complete garbage-collection lifecycle support.
