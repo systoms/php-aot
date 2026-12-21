@@ -2656,10 +2656,13 @@ function array_splice(&$array, $offset, $length = null, $replacement = []) {
         }
         $newVals[] = __aot_array_raw_at($vals, $i);
     }
-    foreach ($rep as $rv) {
+    $repCount = count($rep);
+    for ($ri = 0; $ri < $repCount; $ri = $ri + 1) {
         $newKeys[] = $nextInt;
         $nextInt = $nextInt + 1;
-        $newVals[] = $rv;
+        // Read the raw bucket so a reference supplied by the replacement
+        // array remains a reference in the spliced result.
+        $newVals[] = __aot_array_raw_at($rep, $ri);
     }
     for ($i = $end; $i < $n; $i = $i + 1) {
         if (is_int($keys[$i])) {
