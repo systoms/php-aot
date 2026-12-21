@@ -445,6 +445,8 @@ SRC, 'H|blocked', 0],
     'foreach_by_reference_append_after_unset_current_bucket' => ['<?php $items = [1, 2]; $seen = []; foreach ($items as &$value) { $seen[] = $value; if ($value === 1) { unset($items[0]); $items[] = 3; } } unset($value); echo implode(",", $seen) . "|" . implode(",", $items);', '1,2,3|2,3', 0],
     'foreach_by_reference_append_triggers_entry_buffer_growth' => ['<?php $items = [1, 2, 3, 4]; $seen = []; foreach ($items as &$value) { $seen[] = $value; if ($value === 1) { $items[] = 5; $items[] = 6; $items[] = 7; $items[] = 8; } } unset($value); echo implode(",", $seen) . "|" . implode(",", $items);', '1,2,3,4,5,6,7,8|1,2,3,4,5,6,7,8', 0],
     'foreach_by_reference_append_uses_next_integer_key_after_unset' => ['<?php $items = ["a", "b", "c"]; unset($items[2]); $items[] = "d"; $seen = []; foreach ($items as &$value) { $seen[] = $value; } unset($value); echo implode(",", $seen) . "|" . implode(",", array_keys($items));', 'a,b,d|0,1,3', 0],
+    'foreach_by_reference_append_detaches_shared_array' => ['<?php $items = [1, 2]; $copy = $items; $seen = []; foreach ($items as &$value) { $seen[] = $value; if ($value === 1) $items[] = 3; } unset($value); echo implode(",", $seen) . "|" . implode(",", $items) . "|" . implode(",", $copy);', '1,2,3|1,2,3|1,2', 0],
+    'array_append_after_negative_integer_key_uses_zero' => ['<?php $items = [-5 => "x"]; $items[] = "y"; echo implode(",", array_keys($items)) . "|" . implode(",", $items);', '-5,0|x,y', 0],
     'foreach_reference_bucket_survives_array_copy' => [
         '<?php $items = [1, 2]; $refs = []; foreach ($items as &$value) { $refs[] =& $value; } $copy = $items; $copy[0] = 7; echo implode(",", $items) . "|" . implode(",", $copy) . "|" . implode(",", $refs);',
         '7,2|7,2|7,2', 0
