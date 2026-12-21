@@ -1430,7 +1430,19 @@ final class Compiler
                     $asm->movRFromBp(X64::R10, -32);
                     $asm->testRR(X64::R10, X64::R10);
                     $asm->jne($rawAllowed);
-                    $message = 'Indirect modification of ' . $className . '::
+                    $message = 'Indirect modification of ' . $className . ' property is not allowed';
+                    $msg = $this->data->addCString($message, '__aot_ps_indirect_' . $id . '_' . $pi);
+                    $asm->leaRip(X64::RCX, $msg);
+                    $asm->movImm(X64::RDX, strlen($message));
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_new_string');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->movRR(X64::RCX, X64::RAX);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_throw');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->label($rawAllowed);
+                }
                 $releaseOld = '__aot_ps_release_' . $id . '_' . $pi;
                 $asm->movRFromBp(X64::R10, -8);       // object
                 $asm->movRFromMem32(X64::RCX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
