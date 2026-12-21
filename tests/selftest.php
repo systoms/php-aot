@@ -4630,6 +4630,30 @@ echo ($generator->throw($exception) === $exception ? 'same' : 'different');
 SRC
 , 'ready|same', 0],
 
+    // Repeated forwarded throws of one exception object must preserve identity.
+    'generator_yield_from_repeated_throw_same_object_preserves_identity' => [<<<'SRC'
+<?php
+function repeatedIdentityThrowInner() {
+    try {
+        yield 'ready';
+    } catch (Exception $exception) {
+        yield $exception;
+    }
+    try {
+        yield 'middle';
+    } catch (Exception $exception) {
+        yield $exception;
+    }
+}
+function repeatedIdentityThrowOuter($inner) { yield from $inner; }
+$exception = new Exception('same-instance');
+$generator = repeatedIdentityThrowOuter(repeatedIdentityThrowInner());
+echo $generator->current() . '|';
+echo ($generator->throw($exception) === $exception ? 'same' : 'bad') . '|';
+echo ($generator->throw($exception) === $exception ? 'same' : 'bad');
+SRC
+, 'ready|same|same', 0],
+
     // throw() must also traverse a nested yield-from chain and be caught by the inner generator.
     'generator_three_level_yield_from_forwards_throw' => [<<<'SRC'
 <?php
