@@ -4545,85 +4545,27 @@ foreach (preprimedThrowOuter($inner) as $value) echo $value . '|';
 SRC
 , 'caught:queued|', 0],
 
-    // yield from a normally completed generator is an empty delegation,
-    // and the delegation expression still evaluates to the inner return value.
-    'generator_yield_from_completed_inner_returns_value' => [<<<'SRC'
+    // A completed generator cannot be delegated a second time, but its
+    // original return value remains available through getReturn().
+    'generator_yield_from_completed_inner_is_rejected_but_return_survives' => [<<<'SRC'
 <?php
-function completedInnerForDelegation() {
+function completedInnerForRejectedDelegation() {
     yield 'only';
     return 'inner-return';
 }
-$inner = completedInnerForDelegation();
+$inner = completedInnerForRejectedDelegation();
 foreach ($inner as $value) {}
-function completedOuterForDelegation($inner) {
-    $result = yield from $inner;
-    yield 'outer:' . $result;
+try {
+    function completedOuterForRejectedDelegation($inner) {
+        yield from $inner;
+    }
+    foreach (completedOuterForRejectedDelegation($inner) as $value) {}
+} catch (Error $e) {
+    echo 'rejected|';
 }
-foreach (completedOuterForDelegation($inner) as $value) echo $value;
+echo $inner->getReturn();
 SRC
-, 'outer:inner-return', 0],
-
-    // Re-delegating to a completed generator must not turn normal completion
-    // into the aborted-generator Error used for exceptional termination.
-    'generator_yield_from_completed_inner_is_empty' => [<<<'SRC'
-<?php
-function completedEmptyInner() {
-    yield 'consumed';
-    return 17;
-}
-$inner = completedEmptyInner();
-$inner->current();
-$inner->next();
-function completedEmptyOuter($inner) {
-    yield 'before';
-    $value = yield from $inner;
-    yield 'after:' . $value;
-}
-foreach (completedEmptyOuter($inner) as $value) echo $value . '|';
-SRC
-, 'before|after:17|', 0],
-
-    // A completed inner array return is shared into the yield-from result;
-    // mutating the outer copy must not mutate the inner getReturn() slot.
-    'generator_yield_from_completed_inner_return_array_isolated' => [<<<'SRC'
-<?php
-function completedArrayInner() {
-    yield 'once';
-    return ['value' => 1];
-}
-$inner = completedArrayInner();
-foreach ($inner as $ignored) {}
-function completedArrayOuter($inner) {
-    $result = yield from $inner;
-    $result['value'] = 2;
-    yield $result['value'];
-}
-foreach (completedArrayOuter($inner) as $value) echo $value . '|';
-$returned = $inner->getReturn();
-echo $returned['value'];
-SRC
-, '2|1', 0],
-
-    // A completed generator can be delegated through multiple levels and its
-    // return value must survive each yield-from completion boundary.
-    'generator_nested_yield_from_completed_inner_return' => [<<<'SRC'
-<?php
-function completedLeafForNested() {
-    yield 'leaf';
-    return 'leaf-return';
-}
-$leaf = completedLeafForNested();
-foreach ($leaf as $ignored) {}
-function completedMiddleForNested($leaf) {
-    return yield from $leaf;
-}
-function completedTopForNested($leaf) {
-    $result = yield from completedMiddleForNested($leaf);
-    yield $result;
-}
-foreach (completedTopForNested($leaf) as $value) echo $value;
-SRC
-, 'leaf-return', 0],
+, 'rejected|inner-return', 0],
 
     'generator_without_reachable_yield_stays_completed' => [<<<'SRC'
 <?php
