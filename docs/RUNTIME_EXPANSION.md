@@ -82,41 +82,39 @@ close target is therefore safe and must not be treated as an executable
 address. Close dispatch must remain distinct from ordinary `rt_throw`;
 reusing the exception target would not implement close/finally semantics.
 
-The object allocation layout has been migrated to
-`[type tag][reserved refs:u64][class id][properties...]`. The refs word is
-initialized to one by `rt_object_new`, and the class/property offsets and
-allocation size are centralized in `Value`. Object retain/release is not yet
-enabled: `rt_share` and `rt_release` still recognize arrays and strings only,
-and the bump allocator does not reclaim object blocks. The new field is ABI
-groundwork, not a claim that object ownership is balanced. Clone paths allocate
-a fresh one-count header and copy only class/property payload, while all
-property accesses use the migrated offsets. Generator ownership, exception
-ownership, object property release, finalization, and allocator reclamation
-remain to be implemented and tested. No destructor or re-entrant destruction
-guarantee is currently provided.
+The object allocation layout is
+`[type tag][refs:u32][reserved:u32][class id][properties...]`. The refs word
+is initialized to one by `rt_object_new`; the class/property offsets and
+allocation size are centralized in `Value`. Unlike the earlier ABI-only
+baseline, the current `rt_share` and `rt_release` helpers do increment and
+decrement object owner counts. Saturated counters are treated as immortal.
+This is ownership accounting only: the bump allocator does not reclaim object
+blocks, and reaching zero does not invoke `__destruct()` or release the
+object's property payloads. No destructor, resurrection, or re-entrant
+destruction guarantee is currently provided.
 
 ### Object-value ownership audit (current implementation)
 
-The object-header migration does not change the value ownership protocol. The
-following boundaries have been checked and must remain distinct until a complete
-object lifecycle protocol is implemented:
+Object owner counting is now active in the generic retain/release helpers. The
+following boundaries are implemented to varying degrees and must not be
+confused with complete object finalization:
 
 | Boundary | Current behavior | Limitation |
 | --- | --- | --- |
-| `rt_share` / `rt_release` | Dispatch by runtime type; arrays and strings update their counters, while object values pass through unchanged. | The object refs word is not read or written by either helper. |
-| Object allocation | `rt_object_new` initializes refs to one and initializes property slots to NULL. | The initial count is reserved metadata, not a live ownership count. |
-| Object clone | `rt_clone_object` allocates a new object and copies class/property slots; each copied value is passed through `rt_share`. | This increments array/string owners only. Nested object properties preserve identity without acquiring object owners. |
-| Property/local/static-slot replacement | Existing store paths release the previous value through `rt_release` before replacing it, with same-value handling where required. | This balances array/string counters only; it does not finalize an overwritten object. |
-| Object property lifetime | Property slots contain ordinary tagged values. | There is no object finalizer that walks properties, releases nested arrays/strings, or invokes PHP destructors. |
-| Parameters, returns, closures, and generators | Existing paths have specialized temporary and capture handling. | They do not yet share one audited object-owner transfer contract; object refcounting must not be enabled by changing only the generic helpers. |
+| `rt_share` / `rt_release` | Dispatch by runtime type and update the object refs counter, with saturation protection. | Releasing the last owner only stores zero; it does not run a destructor or reclaim memory. |
+| Object allocation | `rt_object_new` initializes refs to one and initializes property slots to NULL. | Correctness depends on every subsequent copy/transfer path balancing this initial owner. |
+| Object clone | `rt_clone_object` allocates a fresh one-owner object and shares each copied property value. | Clone is shallow; nested object identity is shared. |
+| Property/local/static-slot replacement | Store paths release replaced values and acquire incoming values, with same-value handling on relevant paths. | This does not finalize an overwritten object; a full audit of every slot and exceptional path remains required. |
+| Object property lifetime | Property slots contain ordinary tagged values. | There is no finalizer that walks properties, releases nested managed values, or invokes PHP destructors. |
+| Parameters, returns, closures, and generators | Specialized temporary, capture, and transfer paths call the generic ownership helpers in selected paths. | A complete slot-by-slot ownership matrix, including exceptional exits and generator edge cases, is still required before finalization. |
 
-Consequently, the object refs field must stay inert. Enabling object increments or
-decrements before all value-copy, transfer, overwrite, exception, closure, and
-generator paths participate would create mismatched counts and premature or
-missing destruction. The bump allocator also means that decrementing a future
-object count alone would not reclaim storage. Before implementation, add an
-ownership table for every object-valued slot class and define destructor
-re-entrancy, exception propagation, and cycle behavior as part of the same change.
+The object refs field is therefore active accounting metadata, not a complete
+lifecycle protocol. Adding finalization to the zero-count path now would be
+unsafe until all object-valued slot classes and transfer paths are audited.
+The implementation must also define destructor re-entrancy, object
+resurrection, exception propagation, and cycle behavior. Since the allocator
+does not reclaim object blocks, memory reclamation is a separate prerequisite
+rather than an implied consequence of a zero refcount.
 
 ### Required close/lifecycle regression matrix
 
