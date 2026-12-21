@@ -631,11 +631,12 @@ class DynamicHookTarget {
         set { $this->name = trim($value); }
     }
 }
-function updateDynamicName($target) {
-    $target->name = "  Grace Hopper  ";
+class DynamicHookChild extends DynamicHookTarget {}
+function updateDynamicName($target, $property) {
+    $target->$property = "  Grace Hopper  ";
 }
-$target = new DynamicHookTarget();
-updateDynamicName($target);
+$target = new DynamicHookChild();
+updateDynamicName($target, 'name');
 echo $target->name;
 SRC, 'GRACE HOPPER', 0],
     'magic_string' => [<<<'SRC'
