@@ -4841,6 +4841,33 @@ foreach (middleRethrowLeafOuter(middleRethrowLeafInner()) as $value) {
 SRC
 , 'leaf-ready|middle-caught:leaf-failure|outer-caught:middle-rethrow|outer-after|', 0],
 
+    // A value returned by an intermediate generator after catching a leaf exception
+    // must flow through yield-from as the expression result at the outer level.
+    'generator_three_level_yield_from_middle_catch_return_value_reaches_outer' => [<<<'SRC'
+<?php
+function middleReturnLeafInner() {
+    yield 'leaf-ready';
+    throw new Exception('leaf-failure');
+}
+function middleReturnLeafMiddle($inner) {
+    try {
+        yield from $inner;
+    } catch (Exception $exception) {
+        yield 'middle-caught:' . $exception->getMessage();
+        return 'middle-return:' . $exception->getMessage();
+    }
+}
+function middleReturnLeafOuter($inner) {
+    $result = yield from middleReturnLeafMiddle($inner);
+    yield 'outer-after:' . $result;
+    return 'outer-return';
+}
+$generator = middleReturnLeafOuter(middleReturnLeafInner());
+foreach ($generator as $value) echo $value . '|';
+echo $generator->getReturn();
+SRC
+, 'leaf-ready|middle-caught:leaf-failure|outer-after:middle-return:leaf-failure|outer-return', 0],
+
     // An exception escaping the delegated generator must be catchable by the outer
     // generator, which must remain resumable after the yield-from expression unwinds.
     'generator_yield_from_inner_exception_caught_outer_can_continue' => [<<<'SRC'
