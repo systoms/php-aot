@@ -10,7 +10,7 @@ namespace Aot\Compiler;
  *      object memory: [type:u64][payload...]
  *        type 1 = String  payload: [len:u64][bytes...]
  *        type 2 = Array   payload: [count:u64][capacity:u64][entriesPtr]  (entries: [key][value] pairs)
- *        type 3 = Object  payload: [classId:u64][prop0][prop1]... (declared order)
+ *        type 3 = Object  payload: [refs:u64][classId:u64][prop0][prop1]... (declared order)
  *        type 4 = Closure payload: [codePtr][cap0][cap1]...
  *        type 5 = Class   (class descriptor, not exposed as a value)
  *
@@ -37,9 +37,10 @@ final class Value
     // metadata must be introduced without silently shifting class/property,
     // closure-capture, or reference-box accesses in generated code.
     const HEAP_TYPE_OFFSET             = 0;
-    const OBJECT_CLASS_ID_OFFSET       = 8;
-    const OBJECT_PROPERTIES_OFFSET     = 16;
-    const OBJECT_HEADER_SIZE           = 16;
+    const OBJECT_REFS_OFFSET           = 8;
+    const OBJECT_CLASS_ID_OFFSET       = 16;
+    const OBJECT_PROPERTIES_OFFSET     = 24;
+    const OBJECT_HEADER_SIZE           = 24;
     const CLOSURE_CODE_OFFSET          = 8;
     const CLOSURE_CAPTURES_OFFSET      = 16;
     const REF_VALUE_OFFSET             = 8;
