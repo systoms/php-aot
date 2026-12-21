@@ -6743,7 +6743,6 @@ final class Compiler
                 $asm->subImm(X64::RSP, 32);
                 $asm->call('__aot_prop_get_dyn');
                 $asm->addImm(X64::RSP, 32);
-                $this->freeTemps(2);
                 $this->compileToBool();
                 $asm->cmpImm(X64::RAX, Value::TRUE_);
                 $asm->movImm(X64::RAX, Value::TRUE_);
@@ -6752,9 +6751,9 @@ final class Compiler
                 $asm->jmp($end);
 
                 $asm->label($issetFalse);
-                $this->freeTemps(2);
                 $asm->movImm(X64::RAX, Value::TRUE_);
                 $asm->label($end);
+                $this->freeTemps(2);
                 return;
             }
         }
