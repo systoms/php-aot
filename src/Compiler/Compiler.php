@@ -3862,6 +3862,9 @@ final class Compiler
                                     $this->emitThrowMessage($accessError);
                                 }
                             } else {
+                                if (!empty($this->classes[$cls]['hooks'][$name])) {
+                                    $this->emitThrowMessage("Cannot unset hooked property {$cls}::\\${$name}");
+                                }
                                 $off = Value::OBJECT_PROPERTIES_OFFSET + $slot * 8;
                                 if (!empty($this->classes[$cls]['readonlyProps'][$name])) {
                                     $readonlyError = $this->scope->label('dyn_prop_unset_readonly_error');
@@ -3907,6 +3910,11 @@ final class Compiler
                         } else {
                             $this->emitThrowMessage($this->propertyAccessError($this->classes[$cls], $pname, $cls));
                         }
+                    } elseif ($cls !== null && isset($this->classes[$cls])
+                        && isset($this->classes[$cls]['propIndex'][$pname])
+                        && $this->propertyAccessError($this->classes[$cls], $pname, $cls) === null
+                        && !empty($this->classes[$cls]['hooks'][$pname])) {
+                        $this->emitThrowMessage("Cannot unset hooked property {$cls}::\\${$pname}");
                     } elseif ($cls !== null && isset($this->classes[$cls])
                         && !isset($this->classes[$cls]['propIndex'][$pname])
                         && $this->hasMethod($cls, '__unset')) {
