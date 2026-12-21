@@ -217,18 +217,18 @@ final class Runtime
         $asm->movRFromMem0(X64::RAX, X64::R11); // old head
         $asm->movMem0FromR(X64::R10, X64::RAX); // node[0] = old head
         $asm->movRFromBp(X64::RAX, -8);
-        $asm->movMem32FromR(X64::R10, Value::REF_VALUE_OFFSET, X64::RAX);  // node[1] = target
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_TARGET_OFFSET, X64::RAX);  // node[1] = target
         $asm->movRFromBp(X64::RAX, -16);
-        $asm->movMem32FromR(X64::R10, 16, X64::RAX); // node[2] = rsp
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_SAVED_RSP_OFFSET, X64::RAX); // node[2] = rsp
         $asm->movRFromBp(X64::RAX, -24);
-        $asm->movMem32FromR(X64::R10, 24, X64::RAX); // node[3] = rbp
-        $asm->movMem32FromR(X64::R10, 32, X64::R12);
-        $asm->movMem32FromR(X64::R10, 40, X64::R13);
-        $asm->movMem32FromR(X64::R10, 48, X64::R14);
-        $asm->movMem32FromR(X64::R10, 56, X64::R15);
-        $asm->movMem32FromR(X64::R10, 64, X64::RBX);
-        $asm->movMem32FromR(X64::R10, 72, X64::RSI);
-        $asm->movMem32FromR(X64::R10, 80, X64::RDI);
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_SAVED_RBP_OFFSET, X64::RAX); // node[3] = rbp
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_SAVED_R12_OFFSET, X64::R12);
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_SAVED_R13_OFFSET, X64::R13);
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_SAVED_R14_OFFSET, X64::R14);
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_SAVED_R15_OFFSET, X64::R15);
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_SAVED_RBX_OFFSET, X64::RBX);
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_SAVED_RSI_OFFSET, X64::RSI);
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_SAVED_RDI_OFFSET, X64::RDI);
         $asm->movRFromBp(X64::RAX, -40);
         $asm->movMem32FromR(X64::R10, Value::HANDLER_CLOSE_OFFSET, X64::RAX); // reserved close continuation
         $asm->movMem0FromR(X64::R11, X64::R10); // head = node
@@ -268,16 +268,16 @@ final class Runtime
         $asm->movMem0FromR(X64::R11, X64::RDX);
 
         // Restore callee-saved registers and frame pointers from the node.
-        $asm->movRFromMem32(X64::RAX, X64::R10, 8);   // target
-        $asm->movRFromMem32(X64::R12, X64::R10, 32);
-        $asm->movRFromMem32(X64::R13, X64::R10, 40);
-        $asm->movRFromMem32(X64::R14, X64::R10, 48);
-        $asm->movRFromMem32(X64::R15, X64::R10, 56);
-        $asm->movRFromMem32(X64::RBX, X64::R10, 64);
-        $asm->movRFromMem32(X64::RSI, X64::R10, 72);
-        $asm->movRFromMem32(X64::RDI, X64::R10, 80);
-        $asm->movRFromMem32(X64::RBP, X64::R10, 24);
-        $asm->movRFromMem32(X64::RSP, X64::R10, 16);
+        $asm->movRFromMem32(X64::RAX, X64::R10, Value::HANDLER_TARGET_OFFSET);   // target
+        $asm->movRFromMem32(X64::R12, X64::R10, Value::HANDLER_SAVED_R12_OFFSET);
+        $asm->movRFromMem32(X64::R13, X64::R10, Value::HANDLER_SAVED_R13_OFFSET);
+        $asm->movRFromMem32(X64::R14, X64::R10, Value::HANDLER_SAVED_R14_OFFSET);
+        $asm->movRFromMem32(X64::R15, X64::R10, Value::HANDLER_SAVED_R15_OFFSET);
+        $asm->movRFromMem32(X64::RBX, X64::R10, Value::HANDLER_SAVED_RBX_OFFSET);
+        $asm->movRFromMem32(X64::RSI, X64::R10, Value::HANDLER_SAVED_RSI_OFFSET);
+        $asm->movRFromMem32(X64::RDI, X64::R10, Value::HANDLER_SAVED_RDI_OFFSET);
+        $asm->movRFromMem32(X64::RBP, X64::R10, Value::HANDLER_SAVED_RBP_OFFSET);
+        $asm->movRFromMem32(X64::RSP, X64::R10, Value::HANDLER_SAVED_RSP_OFFSET);
         $asm->jmpReg(X64::RAX);
 
         $asm->label('rt_throw_uncaught');
