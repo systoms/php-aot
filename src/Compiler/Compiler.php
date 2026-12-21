@@ -2989,7 +2989,7 @@ final class Compiler
         $this->emitStoreRaxRawToVar($name);
     }
 
-    /** RAX = rt_share(RAX): bump the array refcount if RAX holds an array. */
+    /** RAX = rt_share(RAX): register another owner of any heap value. */
     private function emitShareRax(): void
     {
         $asm = $this->asm;
@@ -3020,7 +3020,7 @@ final class Compiler
         $asm->movMem32FromR(X64::R10, Value::REF_VALUE_OFFSET, X64::RAX);
     }
 
-    /** slot value = rt_share(slot value): register one more array owner. */
+    /** slot value = rt_share(slot value): register one more heap-value owner. */
     private function emitShareSlot(int $slot): void
     {
         $asm = $this->asm;
@@ -3034,8 +3034,8 @@ final class Compiler
     /**
      * Raw ownership-transfer store of the tagged value in $valSlot into an
      * lvalue (variable / property / static property / nested array element),
-     * without bumping array refcounts. Used to write a copy-on-write result
-     * (or already-owned value) back after an in-place array mutation.
+     * without bumping heap-value refcounts. Used to write a copy-on-write
+     * result (or already-owned value) back after an in-place array mutation.
      */
     private function emitLValueRawStore(Node $lv, int $valSlot): void
     {
