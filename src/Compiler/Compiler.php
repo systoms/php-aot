@@ -9277,6 +9277,23 @@ final class Compiler
             if (isset($info['propIndex'][$propName])) {
                 $accessError = $this->propertyAccessError($info, $propName, $cls);
                 if ($accessError !== null) {
+                    if ($this->hasMethod($cls, '__set')) {
+                        $tmp = $this->allocTemps(2);
+                        $this->compileExpr($target->var);
+                        $asm->movToBp($tmp[0], X64::RAX);
+                        if ($valueSlot !== null) $asm->movRFromBp(X64::RAX, $valueSlot);
+                        elseif ($valueExpr !== null) $this->compileExpr($valueExpr);
+                        else $asm->movImm(X64::RAX, Value::NULL_);
+                        $asm->movToBp($tmp[1], X64::RAX);
+                        if ($share) $this->emitShareSlot($tmp[1]);
+                        $nameSlot = $this->allocTemps(1)[0];
+                        $this->emitLiteralStringSlot($nameSlot, $propName);
+                        $this->emitCallOnObjSlots('__set', $tmp[0], [$nameSlot, $tmp[1]]);
+                        $asm->movRFromBp(X64::RAX, $tmp[1]);
+                        $this->freeTemps(1);
+                        $this->freeTemps(2);
+                        return;
+                    }
                     throw new \RuntimeException($accessError);
                 }
             }
