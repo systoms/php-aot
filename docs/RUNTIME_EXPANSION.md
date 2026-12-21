@@ -106,6 +106,15 @@ shared. The regression fixture
 object_owner_count_survives_nested_array_cow_and_unset_order exercises this
 interaction with two buckets pointing to the same object.
 
+Dynamic object-property `unset()` on a statically known receiver now resolves
+runtime names against the declared-property table in the caller's lexical
+scope. Accessible declarations are cleared to UNDEF_ with the previous value
+released; inaccessible private/protected declarations route through
+`__unset()` when present, otherwise they raise an access error. Names that do
+not match a declaration retain the dynamic `__unset()` behavior. Regression
+fixtures cover protected-property magic dispatch, child-scope access, public
+property clearing, and missing-property magic dispatch.
+
 Declared object properties unset by the compiler are stored as UNDEF_, not
 NULL_. Reads/isset checks distinguish an uninitialized property from a
 property explicitly containing null, and get_object_vars() omits the
