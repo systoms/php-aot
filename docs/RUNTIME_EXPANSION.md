@@ -95,6 +95,26 @@ blocks, and reaching zero does not invoke `__destruct()` or release the
 object's property payloads. No destructor, resurrection, or re-entrant
 destruction guarantee is currently provided.
 
+### Nested array COW and property-unset semantics (current implementation)
+
+The compiler now detaches each ancestor container before an unset() of a
+nested array dimension. When a child array is shared through an outer array's
+COW copy, the detached child is written back through its detached parent before
+the leaf bucket is removed. This prevents the unset from leaking into the
+sibling outer array while preserving object identity in buckets that remain
+shared. The regression fixture
+object_owner_count_survives_nested_array_cow_and_unset_order exercises this
+interaction with two buckets pointing to the same object.
+
+Declared object properties unset by the compiler are stored as UNDEF_, not
+NULL_. Reads/isset checks distinguish an uninitialized property from a
+property explicitly containing null, and get_object_vars() omits the
+uninitialized slot. The fixture
+unset_typed_object_property_becomes_uninitialized verifies omission and
+subsequent reinitialization. This does not imply full PHP property-visibility
+or dynamic-property compatibility; those remain separate compiler/runtime
+workstreams.
+
 ### Object-value ownership audit (current implementation)
 
 Object owner counting is now active in the generic retain/release helpers. The
