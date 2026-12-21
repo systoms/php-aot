@@ -639,6 +639,22 @@ $target = new DynamicHookChild();
 updateDynamicName($target, 'name');
 echo $target->name;
 SRC, 'GRACE HOPPER', 0],
+    'dynamic_receiver_property_hook_getter' => [<<<'SRC'
+<?php
+class DynamicHookGetterTarget {
+    public string $name {
+        get { return strtoupper($this->name); }
+        set(string $value) { $this->name = trim($value); }
+    }
+}
+class DynamicHookGetterChild extends DynamicHookGetterTarget {}
+function readDynamicHookName($target, $property) {
+    return $target->$property;
+}
+$target = new DynamicHookGetterChild();
+$target->name = "  Grace Hopper  ";
+echo readDynamicHookName($target, 'name');
+SRC, 'GRACE HOPPER', 0],
     'dynamic_receiver_property_hook_assignment_result' => [<<<'SRC'
 <?php
 class DynamicHookResultTarget {
