@@ -369,3 +369,15 @@ current/key/send/throw/getReturn, and verify that mutating the caller's copy
 leaves the generator's value unchanged. Rewind tests cover the permitted
 no-op before the first advance and rejection after advancing. The full
 self-test suite passes on both PE/Windows PHP 8.4 and ELF/Linux.
+
+
+### Delegated generator return ownership (implemented)
+
+When `yield from` completes by delegating to another generator, the outer
+expression now retains an independent owner of the inner generator's OFF_RET
+value before returning it. This mirrors the ownership boundary of
+`Generator::getReturn()`: callers may mutate an array or string returned by
+the outer generator without changing the inner generator's persistent return
+slot. Selftests cover array-element mutation and string concatenation on the
+forwarded return value while verifying that the inner generator's return value
+remains unchanged.
