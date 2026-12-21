@@ -497,3 +497,10 @@ generator, which also continues yielding. This checks exception-barrier
 restoration across both delegation boundaries after an intermediate catch.
 It is regression coverage only and does not imply generator finalization,
 close, or complete object-lifecycle support.
+
+A complementary three-level case exercises the other side of intermediate
+recovery: the middle generator catches the leaf exception, suspends from its
+catch handler, and then throws a new exception when resumed. The outer
+generator catches that replacement exception and continues yielding. This
+guards both restoration after a suspended catch and propagation of a new
+exception across the remaining delegation boundary.
