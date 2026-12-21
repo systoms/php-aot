@@ -1003,6 +1003,12 @@ final class GeneratorRuntime
         $asm->label('rt_gen_yf_done');
         $asm->movRFromBp(X64::R10, -16);
         $asm->movRFromMem32(X64::RAX, X64::R10, self::OFF_RET);
+        // The delegated generator keeps ownership of its return slot. The
+        // yield-from expression returns an independent value to its caller.
+        $asm->movRR(X64::RCX, X64::RAX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_share');
+        $asm->addImm(X64::RSP, 32);
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
