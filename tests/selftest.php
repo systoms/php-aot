@@ -2146,6 +2146,7 @@ SRC, '8|same|7', 0],
 function discardPendingArraySend() {
     $sent = yield "ready";
     yield "resumed";
+    yield "final";
 }
 $generator = discardPendingArraySend();
 $generator->current();
@@ -2154,7 +2155,7 @@ $generator->send($value);
 $value["item"] = 9;
 $generator->next();
 echo $generator->current() . "|" . $value["item"];
-SRC, 'resumed|9', 0],
+SRC, 'final|9', 0],
     'generator_primed_throw_is_delivered_at_first_yield' => [<<<'SRC'
 <?php
 function generatorPrimedThrow() {
