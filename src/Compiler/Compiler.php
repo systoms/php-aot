@@ -6711,7 +6711,55 @@ final class Compiler
     private function compileEmpty(Expr\Empty_ $node): void
     {
         $asm = $this->asm;
-        $this->compileExpr($node->expr);
+        $expr = $node->expr;
+
+        // For a receiver whose class is known only at runtime, empty() must
+        // consult __isset() before invoking __get(). Save the receiver so any
+        // side effects in its expression occur exactly once.
+        if ($expr instanceof Expr\PropertyFetch) {
+            $pname = $expr->name instanceof Node\Identifier
+                ? $expr->name->toString()
+                : $this->constStringOf($expr->name);
+            $cls = $this->inferClass($expr->var);
+            if ($pname !== null && ($cls === null || !isset($this->classes[$cls]))) {
+                $tmp = $this->allocTemps(2);
+                $this->compileExpr($expr->var);
+                $asm->movToBp($tmp[0], X64::RAX);
+                $this->emitLiteralStringSlot($tmp[1], $pname);
+
+                $issetFalse = $this->scope->label('empty_magic_isset_false');
+                $end = $this->scope->label('empty_magic_end');
+                $asm->movRFromBp(X64::RCX, $tmp[0]);
+                $asm->movRFromBp(X64::RDX, $tmp[1]);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('__aot_prop_isset_dyn');
+                $asm->addImm(X64::RSP, 32);
+                $this->compileToBool();
+                $asm->cmpImm(X64::RAX, Value::TRUE_);
+                $asm->jne($issetFalse);
+
+                $asm->movRFromBp(X64::RCX, $tmp[0]);
+                $asm->movRFromBp(X64::RDX, $tmp[1]);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('__aot_prop_get_dyn');
+                $asm->addImm(X64::RSP, 32);
+                $this->freeTemps(2);
+                $this->compileToBool();
+                $asm->cmpImm(X64::RAX, Value::TRUE_);
+                $asm->movImm(X64::RAX, Value::TRUE_);
+                $asm->movImm(X64::R11, Value::FALSE_);
+                $asm->raw(self::CMOVE_RAX_R11);
+                $asm->jmp($end);
+
+                $asm->label($issetFalse);
+                $this->freeTemps(2);
+                $asm->movImm(X64::RAX, Value::TRUE_);
+                $asm->label($end);
+                return;
+            }
+        }
+
+        $this->compileExpr($expr);
         $this->compileToBool();              // RAX = TRUE_/FALSE_
         $asm->cmpImm(X64::RAX, Value::TRUE_);
         $asm->movImm(X64::RAX, Value::TRUE_);    // falsy -> empty TRUE_
