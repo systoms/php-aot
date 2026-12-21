@@ -8,7 +8,7 @@ a bytecode VM.
 ## Existing baseline
 
 - The allocator is process-lifetime: `rt_alloc` and `rt_alloc_bump` allocate
-  memory, while `rt_release` only decrements array/string ownership counters.
+  memory, while `rt_release` only decrements managed array/string/object ownership counters.
   It does not reclaim storage.
 - Arrays and strings use reference counts for copy-on-write decisions. Objects,
   closures, reference boxes, exception-handler nodes, and generator stacks are
@@ -263,7 +263,7 @@ array, string, and mixed array/string arguments mutated before first resume.
 
 This balances the temporary ownership holds; it does not reclaim the backing
 generator object, private stack, copied argument buffer, or bump-allocated
-barrier. `rt_release` currently adjusts managed array/string reference counts
+barrier. `rt_release` currently adjusts managed array/string/object reference counts
 but does not free their storage. The capture buffers and generator resources
 therefore remain process-lifetime allocations until a target-aware finalizer
 and allocator free protocol exist.
@@ -276,7 +276,7 @@ idempotent across normal completion, exception escape, delegation, and close.
 
 ### Generator sent-slot ownership status
 
-`OFF_SENT` is an owning generator slot for managed strings and arrays. The
+`OFF_SENT` is an owning generator slot for managed strings, arrays, and objects. The
 current implementation retains an incoming `send()` value or `throw()`
 exception before replacing the previous slot, and releases the previous owner
 exactly once. `yield from` establishes a separate managed-value owner in the
