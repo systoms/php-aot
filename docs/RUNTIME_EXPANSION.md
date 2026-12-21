@@ -504,3 +504,16 @@ catch handler, and then throws a new exception when resumed. The outer
 generator catches that replacement exception and continues yielding. This
 guards both restoration after a suspended catch and propagation of a new
 exception across the remaining delegation boundary.
+
+
+### Intermediate delegated return propagation after catch coverage
+
+A three-level delegation fixture now checks the return-value edge after an
+intermediate generator catches an exception from its leaf delegate. The middle
+generator suspends once from its catch handler and then returns a scalar; the
+outer generator receives that value as the result of its `yield from`
+expression, yields it onward, and retains its own final return value. This
+covers value propagation across the intermediate catch boundary, in addition
+to the existing cases where the middle generator resumes yielding or rethrows.
+It is regression coverage only and does not imply generator finalization,
+close, or complete object-lifecycle support.
