@@ -639,6 +639,20 @@ $target = new DynamicHookChild();
 updateDynamicName($target, 'name');
 echo $target->name;
 SRC, 'GRACE HOPPER', 0],
+    'dynamic_receiver_virtual_property_getter' => [<<<'SRC'
+<?php
+class DynamicVirtualGetterTarget {
+    public string $name = "Ada Lovelace";
+    public string $display {
+        get => strtoupper($this->name);
+    }
+}
+function readDynamicVirtualProperty($target, $property) {
+    return $target->$property;
+}
+$target = new DynamicVirtualGetterTarget();
+echo readDynamicVirtualProperty($target, 'display');
+SRC, 'ADA LOVELACE', 0],
     'dynamic_receiver_property_hook_getter' => [<<<'SRC'
 <?php
 class DynamicHookGetterTarget {
