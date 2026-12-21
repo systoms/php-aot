@@ -438,3 +438,11 @@ object identity and that replacing the pending sent-slot owner does not
 invalidate the object. This complements the same-object `throw()` case; neither
 fixture claims support for generator finalization or complete GC semantics.
 
+
+### Same-object send through yield-from coverage
+
+A delegated-generator regression fixture repeatedly forwards the same object instance
+through a `yield from` chain using `send()`. It checks that both returned yield
+values preserve identity while the inner generator's sent-slot owner is replaced.
+This is focused ownership coverage; it does not establish generator finalization
+or complete garbage-collection lifecycle support.
