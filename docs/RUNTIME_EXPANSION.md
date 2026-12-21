@@ -277,6 +277,15 @@ Before reclaiming generator resources, the implementation must establish:
    generator, delegated generator, yielded value, or exception path.
 
 
+### Readonly property unset boundary
+
+Known-class dynamic property unsets now preserve the readonly invariant: an
+initialized readonly property raises an error instead of being cleared, while
+an uninitialized readonly slot remains unset. A selftest covers the initialized
+case. Static-property and unknown-receiver dispatch remain separate paths and
+are not implied by this check.
+
+
 ### Generator argument ownership audit
 
 Generator wrapper arguments now receive explicit temporary ownership holds.
