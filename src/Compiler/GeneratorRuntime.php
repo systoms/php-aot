@@ -546,6 +546,15 @@ final class GeneratorRuntime
         $asm->movImm(X64::RAX, Value::NULL_);
         $asm->movMem32FromR(X64::R13, self::OFF_KEY, X64::RAX);
 
+        // Exceptional termination must release the pending send/throw owner
+        // just like normal completion does in rt_gen_start.
+        $asm->movRFromMem32(X64::RCX, X64::R13, self::OFF_SENT);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movImm(X64::RAX, Value::NULL_);
+        $asm->movMem32FromR(X64::R13, self::OFF_SENT, X64::RAX);
+
         $asm->movRFromMem32(X64::R11, X64::R13, self::OFF_CHEAD);
         $asm->leaRip(X64::RDX, '__aot_handler_head');
         $asm->movMem0FromR(X64::RDX, X64::R11);
