@@ -1378,6 +1378,83 @@ final class Compiler
         // receiver class cannot be resolved statically. Unknown properties are
         // ignored (PHP would create a dynamic property; the fixed object
         // layout has no slot for them).
+        // __aot_prop_isset_dyn(RCX=tagged object, RDX=tagged property-name string)
+        // Runtime isset() dispatch for receivers whose class is unknown while
+        // compiling. Missing declared properties use __isset when available.
+        $asm->label('__aot_prop_isset_dyn');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 48);
+        $asm->movToBp(-8, X64::RCX);
+        $asm->movToBp(-16, X64::RDX);
+        $asm->movImm(X64::RAX, Value::FALSE_);
+        $asm->movToBp(-24, X64::RAX);
+        $asm->testRR(X64::RCX, X64::RCX);
+        $asm->je('__aot_pi_done');
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->andImm(X64::R10, 0xF);
+        $asm->jne('__aot_pi_done');
+        $asm->movRFromMem0(X64::R10, X64::RCX);
+        $asm->cmpImm(X64::R10, Value::TYPE_OBJECT);
+        $asm->jne('__aot_pi_done');
+        $asm->movRFromMem32(X64::R10, X64::RCX, Value::OBJECT_CLASS_ID_OFFSET);
+        foreach ($byId as $id => $className) {
+            $next = '__aot_pi_next_' . $id;
+            $asm->cmpImm(X64::R10, Value::encodeInt($id));
+            $asm->jne($next);
+            $asm->jmp('__aot_pi_class_' . $id);
+            $asm->label($next);
+        }
+        $asm->jmp('__aot_pi_done');
+        foreach ($byId as $id => $className) {
+            $asm->label('__aot_pi_class_' . $id);
+            $props = $this->classes[$className]['propIndex'] ?? [];
+            $pi = 0;
+            foreach ($props as $pname => $slot) {
+                $lbl = $this->data->addCString($pname, '__aot_pis_' . $id . '_' . $pi);
+                $asm->movRFromBp(X64::RCX, -16);
+                $asm->leaRip(X64::RDX, $lbl);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_str_eq_cstr');
+                $asm->addImm(X64::RSP, 32);
+                $asm->testRR(X64::RAX, X64::RAX);
+                $asm->je('__aot_pi_try_' . $id . '_' . ($pi + 1));
+                $asm->movRFromBp(X64::R10, -8);
+                $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
+                $asm->cmpImm(X64::RAX, Value::NULL_);
+                $asm->je('__aot_pi_done');
+                $asm->cmpImm(X64::RAX, Value::UNDEF_);
+                $asm->je('__aot_pi_done');
+                $asm->movImm(X64::RAX, Value::TRUE_);
+                $asm->movToBp(-24, X64::RAX);
+                $asm->jmp('__aot_pi_done');
+                $asm->label('__aot_pi_try_' . $id . '_' . ($pi + 1));
+                $pi++;
+            }
+            if ($this->hasMethod($className, '__isset')
+                && isset($this->methodSlots['__isset'])) {
+                $asm->movRFromBp(X64::R10, -8);
+                $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
+                $asm->movImm(X64::R10, $this->methodSlots['__isset']);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_dispatch');
+                $asm->addImm(X64::RSP, 32);
+                $asm->movRR(X64::R11, X64::RAX);
+                $asm->movRFromBp(X64::RCX, -8);
+                $asm->movRFromBp(X64::RDX, -16);
+                $asm->subImm(X64::RSP, 32);
+                $asm->callReg(X64::R11);
+                $asm->addImm(X64::RSP, 32);
+                $asm->movRR(X64::R10, X64::RAX);\n                $asm->movImm(X64::RAX, Value::FALSE_);\n                $asm->testRR(X64::R10, X64::R10);\n                $asm->je('__aot_pi_store');\n                $asm->movImm(X64::RAX, Value::TRUE_);\n                $asm->label('__aot_pi_store');\n                $asm->movToBp(-24, X64::RAX);
+            }
+            $asm->jmp('__aot_pi_done');
+        }
+        $asm->label('__aot_pi_done');
+        $asm->movRFromBp(X64::RAX, -24);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+
         $asm->label('__aot_prop_set_dyn');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
