@@ -806,11 +806,11 @@ final class Runtime
         $asm->movRFromMem32(X64::R10, X64::RCX, 8);
         $asm->addRR(X64::R10, X64::RCX);
         $asm->addImm(X64::R10, 17);
-        $asm->movRFromMem0(X64::RAX, X64::R10);
-        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->movRFromMem0(X64::R11, X64::R10);
+        $asm->testRR(X64::R11, X64::R11);
         $asm->jne('rt_ensure_owned_done');
-        $asm->movImm(X64::RAX, 1);
-        $asm->movMem0FromR(X64::R10, X64::RAX);
+        $asm->movImm(X64::R11, 1);
+        $asm->movMem0FromR(X64::R10, X64::R11);
         $asm->jmp('rt_ensure_owned_done');
 
         $asm->label('rt_ensure_owned_array');
