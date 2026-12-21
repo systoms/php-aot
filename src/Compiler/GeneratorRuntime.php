@@ -462,20 +462,20 @@ final class GeneratorRuntime
         $asm->movToBp(-24, X64::RAX);         // B
         $asm->movRFromBp(X64::R10, -24);
         $asm->movRFromBp(X64::R11, -16);
-        $asm->movMem32FromR(X64::R10, 0, X64::R11);   // prev = H
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_PREV_OFFSET, X64::R11);   // prev = H
         $asm->leaRip(X64::R11, 'rt_gen_exc_exit');
-        $asm->movMem32FromR(X64::R10, 8, X64::R11);   // target
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_TARGET_OFFSET, X64::R11);   // target
         $asm->movRR(X64::R11, X64::RBP);
         $asm->subImm(X64::R11, 96);
-        $asm->movMem32FromR(X64::R10, 16, X64::R11);  // saved rsp
-        $asm->movMem32FromR(X64::R10, 24, X64::RBP);  // saved rbp
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_SAVED_RSP_OFFSET, X64::R11);  // saved rsp
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_SAVED_RBP_OFFSET, X64::RBP);  // saved rbp
         $asm->zero(X64::R11);
-        foreach ([32, 48, 56, 64, 72, 80] as $off) {
+        foreach ([Value::HANDLER_SAVED_R12_OFFSET, Value::HANDLER_SAVED_R14_OFFSET, Value::HANDLER_SAVED_R15_OFFSET, Value::HANDLER_SAVED_RBX_OFFSET, Value::HANDLER_SAVED_RSI_OFFSET, Value::HANDLER_SAVED_RDI_OFFSET] as $off) {
             $asm->movMem32FromR(X64::R10, $off, X64::R11);
         }
         $asm->movMem32FromR(X64::R10, Value::HANDLER_CLOSE_OFFSET, X64::R11); // close continuation disabled on barrier
         $asm->movRFromBp(X64::R11, -8);
-        $asm->movMem32FromR(X64::R10, 40, X64::R11);  // saved r13 = gen
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_SAVED_R13_OFFSET, X64::R11);  // saved r13 = gen
         $asm->movRFromBp(X64::RDX, -8);
         $asm->movRFromBp(X64::R11, -24);
         $asm->movMem32FromR(X64::RDX, self::OFF_BARRIER, X64::R11);
