@@ -480,3 +480,9 @@ completed delegate must leave the outer generator able to yield and return
 normally. These cases are regression coverage for nested control-flow
 transitions, not claims of generator finalization, close, or complete GC
 support.
+
+The repeated-throw fixtures deliberately finish the first catch body before
+suspending at the next yield. A later throw() is injected at the currently
+suspended yield expression, not at a future yield after the catch block. This
+keeps the test aligned with Generator throw semantics while still checking
+forwarded exception identity and replacement of the inner sent-slot owner.
