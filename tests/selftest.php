@@ -2424,6 +2424,58 @@ $g = throwOuter(throwMiddle(throwLeaf()));
 $g->current();
 echo $g->throw(new Exception("nested")) . "|" . $g->current();
 SRC, 'caught:nested|caught:nested', 0],
+    'generator_three_level_yield_from_return_array_isolated' => [<<<'SRC'
+<?php
+function returnArrayLeaf() { yield "pause"; return ["value" => 1]; }
+function returnArrayMiddle($inner) { return yield from $inner; }
+function returnArrayOuter($inner) { return yield from $inner; }
+$leaf = returnArrayLeaf();
+$middle = returnArrayMiddle($leaf);
+$outer = returnArrayOuter($middle);
+foreach ($outer as $value) {}
+$result = $outer->getReturn();
+$result["value"] = 9;
+echo $leaf->getReturn()["value"] . "|" . $middle->getReturn()["value"] . "|" . $outer->getReturn()["value"];
+SRC, '1|1|1', 0],
+    'generator_three_level_yield_from_return_string_isolated' => [<<<'SRC'
+<?php
+function returnStringLeaf() { yield "pause"; return "stable"; }
+function returnStringMiddle($inner) { return yield from $inner; }
+function returnStringOuter($inner) { return yield from $inner; }
+$leaf = returnStringLeaf();
+$middle = returnStringMiddle($leaf);
+$outer = returnStringOuter($middle);
+foreach ($outer as $value) {}
+$result = $outer->getReturn();
+$result .= "-changed";
+echo $leaf->getReturn() . "|" . $middle->getReturn() . "|" . $outer->getReturn();
+SRC, 'stable|stable|stable', 0],
+    'generator_nested_yield_from_send_preserves_object_identity' => [<<<'SRC'
+<?php
+class NestedSendIdentityValue { public $value = 1; }
+function sendIdentityLeaf() { $value = yield "ready"; yield $value; }
+function sendIdentityMiddle($inner) { yield from $inner; }
+function sendIdentityOuter($inner) { yield from $inner; }
+$object = new NestedSendIdentityValue();
+$generator = sendIdentityOuter(sendIdentityMiddle(sendIdentityLeaf()));
+$generator->current();
+$generator->send($object);
+$object->value = 7;
+$current = $generator->current();
+echo $current->value . "|" . ($current === $object ? "same" : "copy");
+SRC, '7|same', 0],
+    'generator_three_level_yield_from_throw_caught_by_outer' => [<<<'SRC'
+<?php
+function outerCatchLeaf() { yield "ready"; }
+function outerCatchMiddle($inner) { yield from $inner; }
+function outerCatchOuter($inner) {
+    try { yield from $inner; }
+    catch (Exception $e) { yield "outer:" . $e->getMessage(); }
+}
+$generator = outerCatchOuter(outerCatchMiddle(outerCatchLeaf()));
+$generator->current();
+echo $generator->throw(new Exception("edge")) . "|" . $generator->current();
+SRC, 'outer:edge|outer:edge', 0],
     'generator_yield_from_send_string_isolated' => [<<<'SRC'
 <?php
 function sendStringLeaf() {
