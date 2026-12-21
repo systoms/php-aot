@@ -1419,8 +1419,26 @@ final class Compiler
                 $asm->addImm(X64::RSP, 32);
                 $asm->testRR(X64::RAX, X64::RAX);
                 $asm->je('__aot_pi_try_' . $id . '_' . ($pi + 1));
-                $asm->movRFromBp(X64::R10, -8);
-                $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
+                $hookGet = $this->classes[$className]['hooks'][$pname]['get'] ?? null;
+                if ($hookGet !== null && isset($this->methodSlots[strtolower($hookGet)])) {
+                    // isset() on a hooked property observes the getter's
+                    // value, not the backing slot. Keep dynamic-name access
+                    // consistent with the statically resolved property path.
+                    $asm->movRFromBp(X64::R10, -8);
+                    $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
+                    $asm->movImm(X64::R10, $this->methodSlots[strtolower($hookGet)]);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_dispatch');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->movRR(X64::R11, X64::RAX);
+                    $asm->movRFromBp(X64::RCX, -8);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->callReg(X64::R11);
+                    $asm->addImm(X64::RSP, 32);
+                } else {
+                    $asm->movRFromBp(X64::R10, -8);
+                    $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
+                }
                 $asm->cmpImm(X64::RAX, Value::NULL_);
                 $asm->je('__aot_pi_done');
                 $asm->cmpImm(X64::RAX, Value::UNDEF_);
