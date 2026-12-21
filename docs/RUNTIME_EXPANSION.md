@@ -317,6 +317,14 @@ reference counts but does not free their storage. The capture buffers and genera
 therefore remain process-lifetime allocations until a target-aware finalizer
 and allocator free protocol exist.
 
+The generator exception barrier now also invokes `rt_gen_release_args`. This
+covers a TypeError or other exception raised during parameter binding, before
+the normal post-binding release point is reached. The helper clears its
+argument fields after releasing them, so the barrier call is idempotent when
+the normal release already ran. A regression test covers a typed-parameter
+binding failure on first resume and verifies that the generator reaches its
+terminal state.
+
 Remaining checks include exceptional exits during parameter binding and
 finalization of generators that are never resumed. Any future finalizer must
 distinguish generator-owned allocations from arena-owned barrier nodes and be
