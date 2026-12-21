@@ -1346,6 +1346,24 @@ final class Compiler
                 $asm->label('__aot_pg_try_' . $id . '_' . ($pi + 1));
                 $pi++;
             }
+            // Unknown names on a runtime-typed receiver must still invoke
+            // __get, just as statically inferred property reads do.
+            if ($this->hasMethod($className, '__get')
+                && isset($this->methodSlots['__get'])) {
+                $asm->movRFromBp(X64::R10, -8);
+                $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_CLASS_ID_OFFSET);
+                $asm->movImm(X64::R10, $this->methodSlots['__get']);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_dispatch');
+                $asm->addImm(X64::RSP, 32);
+                $asm->movRR(X64::R11, X64::RAX);
+                $asm->movRFromBp(X64::RCX, -8);
+                $asm->movRFromBp(X64::RDX, -16);
+                $asm->subImm(X64::RSP, 32);
+                $asm->callReg(X64::R11);
+                $asm->addImm(X64::RSP, 32);
+                $asm->movToBp(-24, X64::RAX);
+            }
             $asm->jmp('__aot_pg_done');
         }
         $asm->label('__aot_pg_done');
