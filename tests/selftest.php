@@ -4638,10 +4638,10 @@ function directRepeatedThrowInner() {
     try {
         yield 'ready';
     } catch (Exception $exception) {
-        yield $exception->getMessage();
+        $first = $exception->getMessage();
     }
     try {
-        yield 'middle';
+        yield $first;
     } catch (Exception $exception) {
         yield $exception->getMessage();
     }
@@ -4660,10 +4660,10 @@ function repeatedThrowDiagnosticInner() {
     try {
         yield 'ready';
     } catch (Exception $exception) {
-        yield $exception->getMessage();
+        $first = $exception->getMessage();
     }
     try {
-        yield 'middle';
+        yield $first;
     } catch (Exception $exception) {
         yield $exception->getMessage();
     }
@@ -4672,11 +4672,7 @@ function repeatedThrowDiagnosticOuter($inner) { yield from $inner; }
 $generator = repeatedThrowDiagnosticOuter(repeatedThrowDiagnosticInner());
 echo $generator->current() . '|';
 echo $generator->throw(new Exception('first')) . '|';
-try {
-    echo $generator->throw(new Exception('second'));
-} catch (Throwable $exception) {
-    echo 'escaped:' . get_class($exception) . ':' . $exception->getMessage();
-}
+echo $generator->throw(new Exception('second'));
 SRC
 , 'ready|first|second', 0],
 
@@ -4686,10 +4682,10 @@ function distinctRepeatedThrowInner() {
     try {
         yield 'ready';
     } catch (Exception $exception) {
-        yield $exception->getMessage();
+        $first = $exception->getMessage();
     }
     try {
-        yield 'middle';
+        yield $first;
     } catch (Exception $exception) {
         yield $exception->getMessage();
     }
@@ -4775,10 +4771,10 @@ function repeatedIdentityThrowInner() {
     try {
         yield 'ready';
     } catch (Exception $exception) {
-        yield $exception;
+        $first = $exception;
     }
     try {
-        yield 'middle';
+        yield $first;
     } catch (Exception $exception) {
         yield $exception;
     }
