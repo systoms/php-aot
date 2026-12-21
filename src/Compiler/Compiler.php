@@ -6647,17 +6647,23 @@ final class Compiler
                 $pname = $var->name instanceof Node\Identifier
                     ? $var->name->toString()
                     : $this->constStringOf($var->name);
-                if ($pname === null) {
-                    $this->compileExpr($var->var);
-                    $asm->jmp($falseLabel);
-                    continue;
-                }
                 $cls = $this->inferClass($var->var);
-                if ($cls === null || !isset($this->classes[$cls])) {
+                $knownClass = $cls !== null && isset($this->classes[$cls]);
+                $declaredProperty = $knownClass && $pname !== null
+                    && isset($this->classes[$cls]['propIndex'][$pname]);
+                if (!$declaredProperty) {
+                    // Dynamic names and missing properties must share the
+                    // runtime dispatcher so __isset receives the resolved name.
                     $tmp = $this->allocTemps(2);
                     $this->compileExpr($var->var);
                     $asm->movToBp($tmp[0], X64::RAX);
-                    $this->emitLiteralStringSlot($tmp[1], $pname);
+                    if ($pname !== null) {
+                        $this->emitLiteralStringSlot($tmp[1], $pname);
+                    } else {
+                        $this->compileExpr($var->name);
+                        $this->convertRaxToString($this->inferClass($var->name));
+                        $asm->movToBp($tmp[1], X64::RAX);
+                    }
                     $asm->movRFromBp(X64::RCX, $tmp[0]);
                     $asm->movRFromBp(X64::RDX, $tmp[1]);
                     $asm->subImm(X64::RSP, 32);
@@ -6667,24 +6673,6 @@ final class Compiler
                     $this->compileToBool();
                     $asm->cmpImm(X64::RAX, Value::TRUE_);
                     $asm->jne($falseLabel);
-                    continue;
-                }
-                if ($cls !== null && isset($this->classes[$cls])
-                    && !isset($this->classes[$cls]['propIndex'][$pname])) {
-                    if ($this->hasMethod($cls, '__isset')) {
-                        $tmp = $this->allocTemps(2);
-                        $this->compileExpr($var->var);
-                        $asm->movToBp($tmp[0], X64::RAX);
-                        $this->emitLiteralStringSlot($tmp[1], $pname);
-                        $this->emitCallOnObjSlots('__isset', $tmp[0], [$tmp[1]]);
-                        $this->freeTemps(2);
-                        $this->compileToBool();
-                        $asm->cmpImm(X64::RAX, Value::TRUE_);
-                        $asm->jne($falseLabel);
-                    } else {
-                        $this->compileExpr($var->var);   // evaluate receiver for side effects
-                        $asm->jmp($falseLabel);
-                    }
                     continue;
                 }
             }
