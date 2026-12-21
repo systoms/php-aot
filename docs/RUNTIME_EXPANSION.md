@@ -458,3 +458,12 @@ instance. This covers identity preservation across the outer sent slot, the
 forwarded inner sent slot, and the delegated current-value return boundary.
 It is targeted ownership coverage only; it does not establish object
 finalization or complete garbage-collection lifecycle support.
+
+### Repeated forwarded throw identity through yield-from coverage
+
+A second delegated-generator fixture throws the same exception object into
+the outer generator at two successive suspension points. The inner generator
+catches each throw and yields the exception object, and the test checks strict
+identity on both outer `throw()` return values. This targets replacement of
+the inner pending sent-slot owner across repeated delegated throws; it does
+not imply generator finalization or complete object lifecycle support.
