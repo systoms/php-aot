@@ -349,3 +349,21 @@ The sent-slot changes do not reclaim the generator object, private stack,
 captured-argument buffer, or arena-owned barrier. Those allocations remain
 process-lifetime until a target-aware allocator/free protocol and an
 idempotent generator finalizer are implemented.
+
+### Generator return/accessor ownership (implemented)
+
+The generator body returns its final value in RAX, which is stored in the
+generator's persistent OFF_RET slot. Fresh arrays and strings can still have a
+zero reference count at this boundary, so `rt_gen_start` now calls
+`rt_ensure_owned` before storing OFF_RET. This helper establishes one owner
+only when the managed value currently has no counted owner; it does not add an
+extra reference when the returned value is already owned.
+
+Reads from `current()`, `key()`, `send()`, `throw()`, and `getReturn()` now
+retain the value returned from the generator's persistent slot. This prevents
+a caller's subsequent array/string copy-on-write mutation from changing the
+generator's still-retained current pair or return value. Regression tests cover
+array results from current/send/throw/getReturn, string results from key and
+getReturn, and verify that mutating the caller's copy leaves the generator's
+value unchanged. The full self-test suite passes on both PE/Windows PHP 8.4 and
+ELF/Linux.
