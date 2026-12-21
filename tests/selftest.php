@@ -4496,6 +4496,29 @@ echo $generator->key() . ':' . $generator->current() . '|';
 SRC
 , '0:outer-before|7:ready|waiting|11:received:payload|1:outer-after|', 0],
 
+    // Key forwarding and send() must both survive a three-level delegation.
+    'generator_three_level_yield_from_send_preserves_keys' => [<<<'SRC'
+<?php
+function threeKeySendInner() {
+    $sent = yield 5 => 'ready';
+    yield 8 => 'waiting';
+    yield 10 => 'received:' . $sent;
+}
+function threeKeySendMiddle($inner) { yield from $inner; }
+function threeKeySendOuter($inner) {
+    yield from threeKeySendMiddle($inner);
+    yield 'tail';
+}
+$generator = threeKeySendOuter(threeKeySendInner());
+echo $generator->key() . ':' . $generator->current() . '|';
+echo $generator->send('payload') . '|';
+$generator->next();
+echo $generator->key() . ':' . $generator->current() . '|';
+$generator->next();
+echo $generator->key() . ':' . $generator->current() . '|';
+SRC
+, '5:ready|waiting|10:received:payload|0:tail|', 0],
+
     // send() must traverse every level of a nested yield-from chain.
     'generator_three_level_yield_from_forwards_send' => [<<<'SRC'
 <?php
