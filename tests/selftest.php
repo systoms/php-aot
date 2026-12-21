@@ -3626,6 +3626,10 @@ SRC, '11011111', 0],
         ['<?php class ObjectCowOwnerProbe { public $value = 1; } $object = new ObjectCowOwnerProbe(); $items = ["a" => $object, "b" => $object]; $copy = $items; $items["a"] = new ObjectCowOwnerProbe(); unset($object); $copy["a"]->value = 9; echo $copy["a"]->value . "|" . $copy["b"]->value . "|" . $items["a"]->value . "|" . $items["b"]->value;', '9|1|1|1', 0],
     'object_owner_count_survives_nested_array_cow_and_unset_order' =>
         ['<?php class ObjectNestedCowOwnerProbe { public $value = 1; } $object = new ObjectNestedCowOwnerProbe(); $items = ["node" => ["left" => $object, "right" => $object]]; $copy = $items; unset($items["node"]["left"]); unset($object); $copy["node"]["right"]->value = 7; echo $copy["node"]["left"]->value . "|" . $copy["node"]["right"]->value . "|" . $items["node"]["right"]->value;', '1|7|7', 0],
+    'object_clone_keeps_nested_object_identity' =>
+        ['<?php class CloneNestedLeaf { public $value = 1; } class CloneNestedHolder { public $leaf; } $holder = new CloneNestedHolder(); $holder->leaf = new CloneNestedLeaf(); $copy = clone $holder; $copy->leaf->value = 9; echo $holder->leaf->value . "|" . $copy->leaf->value . "|" . ($holder->leaf === $copy->leaf ? "T" : "F");', '9|9|T', 0],
+    'object_clone_array_property_remains_copy_on_write' =>
+        ['<?php class CloneArrayHolder { public $items = [1, 2]; } $holder = new CloneArrayHolder(); $copy = clone $holder; $copy->items[] = 3; echo count($holder->items) . "|" . count($copy->items);', '2|3', 0],
     'object_clone_and_original_owners_release_independently' =>
         ['<?php class ObjectCloneOwnerProbe { public $value = 1; } $original = new ObjectCloneOwnerProbe(); $alias = $original; $clone = clone $original; unset($original); $alias->value = 8; $clone->value = 9; unset($alias); echo $clone->value;', '9', 0],
     'object_nested_array_replacement_preserves_external_alias' =>
