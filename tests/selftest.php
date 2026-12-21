@@ -760,6 +760,24 @@ $target = new DynamicHookGetterChild();
 $target->name = "  Grace Hopper  ";
 echo readDynamicHookName($target, 'name');
 SRC, 'GRACE HOPPER', 0],
+    'dynamic_receiver_property_hook_isset_uses_getter' => [<<<'SRC'
+<?php
+class DynamicHookIssetTarget {
+    public ?string $backing = null;
+    public ?string $virtual {
+        get { return $this->backing; }
+    }
+}
+function hasDynamicHookValue($target, $property) {
+    return isset($target->$property) ? 'yes' : 'no';
+}
+$target = new DynamicHookIssetTarget();
+$property = 'virtual';
+$before = hasDynamicHookValue($target, $property);
+$target->backing = 'ready';
+$after = hasDynamicHookValue($target, $property);
+echo $before . '|' . $after;
+SRC, 'no|yes', 0],
     'dynamic_receiver_property_hook_assignment_result' => [<<<'SRC'
 <?php
 class DynamicHookResultTarget {
