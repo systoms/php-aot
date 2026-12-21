@@ -1445,7 +1445,11 @@ final class Compiler
                 $asm->subImm(X64::RSP, 32);
                 $asm->callReg(X64::R11);
                 $asm->addImm(X64::RSP, 32);
-                $asm->movRR(X64::R10, X64::RAX);\n                $asm->movImm(X64::RAX, Value::FALSE_);\n                $asm->testRR(X64::R10, X64::R10);\n                $asm->je('__aot_pi_store_' . $id);\n                $asm->movImm(X64::RAX, Value::TRUE_);\n                $asm->label('__aot_pi_store_' . $id);\n                $asm->movToBp(-24, X64::RAX);
+                $asm->movRR(X64::RCX, X64::RAX);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_to_bool');
+                $asm->addImm(X64::RSP, 32);
+                $asm->movToBp(-24, X64::RAX);
             }
             $asm->jmp('__aot_pi_done');
         }
