@@ -3832,8 +3832,70 @@ final class Compiler
                     $pname = $var->name instanceof Node\Identifier
                         ? $var->name->toString()
                         : $this->constStringOf($var->name);
-                    if ($pname === null) {
+                    if ($pname === null && $cls !== null && isset($this->classes[$cls])) {
+                        // Resolve a dynamic property name in the caller's lexical
+                        // scope. The context-free runtime dispatcher cannot decide
+                        // whether a declared protected/private property is visible.
+                        $tmp = $this->allocTemps(2);
+                        $this->compileExpr($var->var);
+                        $asm->movToBp($tmp[0], X64::RAX);
+                        $this->compileExpr($var->name);
+                        $this->convertRaxToString($this->inferClass($var->name));
+                        $asm->movToBp($tmp[1], X64::RAX);
+                        $done = $this->scope->label('dyn_prop_unset_done');
+                        $pi = 0;
+                        foreach (($this->classes[$cls]['propIndex'] ?? []) as $name => $slot) {
+                            $next = $this->scope->label('dyn_prop_unset_next');
+                            $literal = $this->data->addCString($name, '__aot_dpu_' . ($this->anonCounter++) . '_' . $pi);
+                            $asm->movRFromBp(X64::RCX, $tmp[1]);
+                            $asm->leaRip(X64::RDX, $literal);
+                            $asm->subImm(X64::RSP, 32);
+                            $asm->call('rt_str_eq_cstr');
+                            $asm->addImm(X64::RSP, 32);
+                            $asm->testRR(X64::RAX, X64::RAX);
+                            $asm->je($next);
+                            $accessError = $this->propertyAccessError($this->classes[$cls], $name, $cls);
+                            if ($accessError !== null) {
+                                if ($this->hasMethod($cls, '__unset')) {
+                                    $this->emitCallOnObjSlots('__unset', $tmp[0], [$tmp[1]]);
+                                } else {
+                                    $this->emitThrowMessage($accessError);
+                                }
+                            } else {
+                                $off = Value::OBJECT_PROPERTIES_OFFSET + $slot * 8;
+                                $asm->movRFromBp(X64::R10, $tmp[0]);
+                                $asm->movRFromMem32(X64::RCX, X64::R10, $off);
+                                $asm->subImm(X64::RSP, 32);
+                                $asm->call('rt_release');
+                                $asm->addImm(X64::RSP, 32);
+                                $asm->movRFromBp(X64::R10, $tmp[0]);
+                                $asm->movImm(X64::R11, Value::UNDEF_);
+                                $asm->movMem32FromR(X64::R10, $off, X64::R11);
+                            }
+                            $asm->jmp($done);
+                            $asm->label($next);
+                            $pi++;
+                        }
+                        if ($this->hasMethod($cls, '__unset')) {
+                            $this->emitCallOnObjSlots('__unset', $tmp[0], [$tmp[1]]);
+                        }
+                        $asm->label($done);
+                        $this->freeTemps(2);
+                    } elseif ($pname === null) {
                         $this->unsupported($var);
+                    } elseif ($cls !== null && isset($this->classes[$cls])
+                        && isset($this->classes[$cls]['propIndex'][$pname])
+                        && $this->propertyAccessError($this->classes[$cls], $pname, $cls) !== null) {
+                        if ($this->hasMethod($cls, '__unset')) {
+                            $tmp = $this->allocTemps(2);
+                            $this->compileExpr($var->var);
+                            $asm->movToBp($tmp[0], X64::RAX);
+                            $this->emitLiteralStringSlot($tmp[1], $pname);
+                            $this->emitCallOnObjSlots('__unset', $tmp[0], [$tmp[1]]);
+                            $this->freeTemps(2);
+                        } else {
+                            $this->emitThrowMessage($this->propertyAccessError($this->classes[$cls], $pname, $cls));
+                        }
                     } elseif ($cls !== null && isset($this->classes[$cls])
                         && !isset($this->classes[$cls]['propIndex'][$pname])
                         && $this->hasMethod($cls, '__unset')) {
@@ -3844,9 +3906,7 @@ final class Compiler
                         $this->emitCallOnObjSlots('__unset', $tmp[0], [$tmp[1]]);
                         $this->freeTemps(2);
                     } else {
-                        // An unset declared property becomes UNDEF, not NULL:
-                        // this distinction is observable through get_object_vars()
-                        // and is required for typed properties to become uninitialized.
+                        // An unset declared property becomes UNDEF, not NULL.
                         $unsetSlot = $this->allocTemps(1)[0];
                         $asm->movImm(X64::RAX, Value::UNDEF_);
                         $asm->movToBp($unsetSlot, X64::RAX);
