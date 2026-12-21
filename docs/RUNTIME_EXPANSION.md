@@ -364,7 +364,8 @@ Reads from `current()`, `key()`, `send()`, `throw()`, and `getReturn()` now
 retain the value returned from the generator's persistent slot. This prevents
 a caller's subsequent array/string copy-on-write mutation from changing the
 generator's still-retained current pair or return value. Regression tests cover
-array results from current/send/throw/getReturn, string results from key and
-getReturn, and verify that mutating the caller's copy leaves the generator's
-value unchanged. The full self-test suite passes on both PE/Windows PHP 8.4 and
-ELF/Linux.
+array results from current/send/throw/getReturn, string results from
+current/key/send/throw/getReturn, and verify that mutating the caller's copy
+leaves the generator's value unchanged. Rewind tests cover the permitted
+no-op before the first advance and rejection after advancing. The full
+self-test suite passes on both PE/Windows PHP 8.4 and ELF/Linux.
