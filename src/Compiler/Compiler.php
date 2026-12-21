@@ -3361,7 +3361,7 @@ final class Compiler
         if (isset($info['propIndex'][$propName])) {
             $accessError = $this->propertyAccessError($info, $propName, $cls);
             if ($accessError !== null) {
-                throw new \\RuntimeException($accessError);
+                throw new \RuntimeException($accessError);
             }
             $off = Value::OBJECT_PROPERTIES_OFFSET + $info['propIndex'][$propName] * 8;
             $hookSet = $info['hooks'][$propName]['set'] ?? null;
@@ -9029,7 +9029,7 @@ final class Compiler
     {
         $asm = $this->asm;
         $label = $this->staticPropLabel($node);
-        if ($label !== null && $node->class instanceof Node\\Name && $node->name instanceof Node\\Identifier) {
+        if ($label !== null && $node->class instanceof Node\Name && $node->name instanceof Node\Identifier) {
             $className = $this->resolveClassName($node->class);
             $propertyName = $node->name->toString();
             $meta = $className !== null ? ($this->classes[$className]['staticProps'][$propertyName] ?? null) : null;
@@ -9038,7 +9038,7 @@ final class Compiler
                     'propVisibility' => [$propertyName => $meta['visibility'] ?? 'public'],
                     'propOwners' => [$propertyName => $meta['owner'] ?? $className],
                 ], $propertyName, $className);
-                if ($accessError !== null) throw new \\RuntimeException($accessError);
+                if ($accessError !== null) throw new \RuntimeException($accessError);
             }
         }
         if ($label === null) {
@@ -9075,7 +9075,7 @@ final class Compiler
         $asm = $this->asm;
         $label = $this->staticPropLabel($target);
         $this->validateKnownStaticPropertyClassAssignment($target, $valueExpr);
-        if ($label !== null && $target->class instanceof Node\\Name && $target->name instanceof Node\\Identifier) {
+        if ($label !== null && $target->class instanceof Node\Name && $target->name instanceof Node\Identifier) {
             $className = $this->resolveClassName($target->class);
             $propertyName = $target->name->toString();
             $meta = $className !== null ? ($this->classes[$className]['staticProps'][$propertyName] ?? null) : null;
@@ -9084,7 +9084,7 @@ final class Compiler
                     'propVisibility' => [$propertyName => $meta['visibility'] ?? 'public'],
                     'propOwners' => [$propertyName => $meta['owner'] ?? $className],
                 ], $propertyName, $className);
-                if ($accessError !== null) throw new \\RuntimeException($accessError);
+                if ($accessError !== null) throw new \RuntimeException($accessError);
             }
         }
         if ($label === null) {
@@ -9195,7 +9195,7 @@ final class Compiler
         if (isset($info['propIndex'][$propName])) {
             $accessError = $this->propertyAccessError($info, $propName, $cls);
             if ($accessError !== null) {
-                throw new \\RuntimeException($accessError);
+                throw new \RuntimeException($accessError);
             }
             $hookGet = $info['hooks'][$propName]['get'] ?? null;
             if ($hookGet !== null && $this->hookBackingProp !== $propName) {
@@ -9268,7 +9268,7 @@ final class Compiler
             if (isset($info['propIndex'][$propName])) {
                 $accessError = $this->propertyAccessError($info, $propName, $cls);
                 if ($accessError !== null) {
-                    throw new \\RuntimeException($accessError);
+                    throw new \RuntimeException($accessError);
                 }
             }
             $this->validateKnownPropertyClassAssignment($cls, $propName, $valueExpr);
