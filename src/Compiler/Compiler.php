@@ -3760,17 +3760,7 @@ final class Compiler
                     $baseCls = $this->inferClass($var->var);
                     if ($this->implementsInterface($baseCls, 'ArrayAccess')) {
                         $tmp = $this->allocTemps(2);
-                        if ($var->var instanceof Expr\\ArrayDimFetch) {
-                            // Detach every container in a nested unset chain
-                            // before removing the leaf. Otherwise the inner
-                            // array is still shared by the outer array's COW
-                            // sibling and the unset leaks into that sibling.
-                            $detachedContainer = $this->emitDetachContainerValue($var->var);
-                            $asm->movRFromBp(X64::RAX, $detachedContainer);
-                            $this->freeTemps(1);
-                        } else {
-                            $this->compileExpr($var->var);
-                        }
+                        $this->compileExpr($var->var);
                         $asm->movToBp($tmp[0], X64::RAX);
                         if ($var->dim !== null) $this->compileExpr($var->dim);
                         else $asm->movImm(X64::RAX, Value::NULL_);
@@ -3779,7 +3769,14 @@ final class Compiler
                         $this->freeTemps(2);
                     } else {
                         $tmp = $this->allocTemps(2);
-                        $this->compileExpr($var->var);
+                        if ($var->var instanceof Expr\\ArrayDimFetch) {
+                            // Detach each ancestor before removing a nested bucket.
+                            $detachedContainer = $this->emitDetachContainerValue($var->var);
+                            $asm->movRFromBp(X64::RAX, $detachedContainer);
+                            $this->freeTemps(1);
+                        } else {
+                            $this->compileExpr($var->var);
+                        }
                         $asm->movToBp($tmp[0], X64::RAX);
                         if ($var->dim !== null) $this->compileExpr($var->dim);
                         else $asm->movImm(X64::RAX, Value::encodeInt(0));
