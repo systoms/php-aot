@@ -4545,6 +4545,44 @@ foreach (preprimedThrowOuter($inner) as $value) echo $value . '|';
 SRC
 , 'caught:queued|', 0],
 
+    // yield from a normally completed generator is an empty delegation,
+    // and the delegation expression still evaluates to the inner return value.
+    'generator_yield_from_completed_inner_returns_value' => [<<<'SRC'
+<?php
+function completedInnerForDelegation() {
+    yield 'only';
+    return 'inner-return';
+}
+$inner = completedInnerForDelegation();
+foreach ($inner as $value) {}
+function completedOuterForDelegation($inner) {
+    $result = yield from $inner;
+    yield 'outer:' . $result;
+}
+foreach (completedOuterForDelegation($inner) as $value) echo $value;
+SRC
+, 'outer:inner-return', 0],
+
+    // Re-delegating to a completed generator must not turn normal completion
+    // into the aborted-generator Error used for exceptional termination.
+    'generator_yield_from_completed_inner_is_empty' => [<<<'SRC'
+<?php
+function completedEmptyInner() {
+    yield 'consumed';
+    return 17;
+}
+$inner = completedEmptyInner();
+$inner->current();
+$inner->next();
+function completedEmptyOuter($inner) {
+    yield 'before';
+    $value = yield from $inner;
+    yield 'after:' . $value;
+}
+foreach (completedEmptyOuter($inner) as $value) echo $value . '|';
+SRC
+, 'before|after:17|', 0],
+
     'generator_without_reachable_yield_stays_completed' => [<<<'SRC'
 <?php
 function noReachableYield() {
