@@ -6592,7 +6592,15 @@ final class Compiler
                 }
             }
             $this->compileExpr($var);
+            // An unset typed property is represented by UNDEF_, not NULL_.
+            // isset() must reject both states; comparing only NULL incorrectly
+            // reports an uninitialized property as set.
+            $notNullLabel = $s->label('isset_not_null');
             $asm->cmpImm(X64::RAX, Value::NULL_);
+            $asm->jne($notNullLabel);
+            $asm->jmp($falseLabel);
+            $asm->label($notNullLabel);
+            $asm->cmpImm(X64::RAX, Value::UNDEF_);
             $asm->je($falseLabel);
         }
         $asm->movImm(X64::RAX, Value::TRUE_);
