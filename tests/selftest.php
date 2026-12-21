@@ -4631,6 +4631,55 @@ SRC
 , 'ready|same', 0],
 
     // A second throw at a later delegated suspension must reach the next catch handler.
+    // Direct repeated throws provide a control for the delegated forwarding path.
+    'generator_repeated_throw_direct_reaches_next_catch' => [<<<'SRC'
+<?php
+function directRepeatedThrowInner() {
+    try {
+        yield 'ready';
+    } catch (Exception $exception) {
+        yield $exception->getMessage();
+    }
+    try {
+        yield 'middle';
+    } catch (Exception $exception) {
+        yield $exception->getMessage();
+    }
+}
+$generator = directRepeatedThrowInner();
+echo $generator->current() . '|';
+echo $generator->throw(new Exception('first')) . '|';
+echo $generator->throw(new Exception('second'));
+SRC
+, 'ready|first|second', 0],
+
+    // Surface any exception that escapes a repeated delegated throw for diagnosis.
+    'generator_yield_from_repeated_throw_escape_diagnostic' => [<<<'SRC'
+<?php
+function repeatedThrowDiagnosticInner() {
+    try {
+        yield 'ready';
+    } catch (Exception $exception) {
+        yield $exception->getMessage();
+    }
+    try {
+        yield 'middle';
+    } catch (Exception $exception) {
+        yield $exception->getMessage();
+    }
+}
+function repeatedThrowDiagnosticOuter($inner) { yield from $inner; }
+$generator = repeatedThrowDiagnosticOuter(repeatedThrowDiagnosticInner());
+echo $generator->current() . '|';
+echo $generator->throw(new Exception('first')) . '|';
+try {
+    echo $generator->throw(new Exception('second'));
+} catch (Throwable $exception) {
+    echo 'escaped:' . get_class($exception) . ':' . $exception->getMessage();
+}
+SRC
+, 'ready|first|second', 0],
+
     'generator_yield_from_repeated_throw_distinct_objects_reaches_next_catch' => [<<<'SRC'
 <?php
 function distinctRepeatedThrowInner() {
