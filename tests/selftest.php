@@ -4061,6 +4061,27 @@ SRC
 , 'injected|N|NULL|NULL', 0],
 
 
+    // Failure before the first yield must also leave a stable closed generator.
+    'generator_exception_before_first_yield_closes_cleanly' => [<<<'SRC'
+<?php
+function failsBeforeFirstYield() {
+    throw new Exception('early');
+    yield 'unreachable';
+}
+$generator = failsBeforeFirstYield();
+try {
+    $generator->current();
+} catch (Exception $e) {
+    echo $e->getMessage() . '|';
+}
+echo ($generator->valid() ? 'Y' : 'N') . '|';
+var_export($generator->current());
+echo '|';
+var_export($generator->key());
+SRC
+, 'early|N|NULL|NULL', 0],
+
+
 
 
 ];
