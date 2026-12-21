@@ -4868,6 +4868,36 @@ echo $generator->getReturn();
 SRC
 , 'leaf-ready|middle-caught:leaf-failure|outer-after:middle-return:leaf-failure|outer-return', 0],
 
+    // A caught leaf exception followed by an array return must preserve an independent
+    // return owner across the intermediate yield-from boundary.
+    'generator_three_level_yield_from_middle_catch_array_return_isolated' => [<<<'SRC'
+<?php
+function middleArrayReturnLeaf($inner) {
+    try {
+        yield from $inner;
+    } catch (Exception $exception) {
+        yield 'middle-caught';
+        return ['value' => 41];
+    }
+}
+function outerArrayReturnMiddle($middle) {
+    $result = yield from $middle;
+    $result['value'] = 99;
+    yield 'outer-mutated:' . $result['value'];
+    return $result['value'];
+}
+function leafArrayReturnFailure() {
+    yield 'leaf-ready';
+    throw new Exception('leaf-failure');
+}
+$middle = middleArrayReturnLeaf(leafArrayReturnFailure());
+$outer = outerArrayReturnMiddle($middle);
+foreach ($outer as $value) echo $value . '|';
+echo 'middle-return:' . $middle->getReturn()['value'] . '|';
+echo 'outer-return:' . $outer->getReturn();
+SRC
+, 'leaf-ready|middle-caught|outer-mutated:99|middle-return:41|outer-return:99', 0],
+
     // An exception escaping the delegated generator must be catchable by the outer
     // generator, which must remain resumable after the yield-from expression unwinds.
     'generator_yield_from_inner_exception_caught_outer_can_continue' => [<<<'SRC'
