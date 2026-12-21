@@ -497,7 +497,7 @@ final class Runtime
 
     // ---------------------------------------------------------------------
     // rt_object_new(propCount tagged in RCX) -> tagged object
-    // layout: [type=3][classId][prop0][prop1]...  props initialised to NULL
+    // layout: [type=3][refs][classId][prop0][prop1]...; props start at OBJECT_PROPERTIES_OFFSET
     // ---------------------------------------------------------------------
     private static function emitObjectNew(X64 $asm): void
     {
@@ -579,7 +579,7 @@ final class Runtime
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-16, X64::RAX);           // dst object
 
-        // Copy classId + props: (count + 1) qwords starting at offset 8.
+        // Copy classId + props: (count + 1) qwords starting at OBJECT_CLASS_ID_OFFSET.
         $asm->zero(X64::R11);                   // i = 0
         $asm->label('rt_clone_copy_loop');
         $asm->movRFromBp(X64::R10, -24);
