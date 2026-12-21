@@ -6995,13 +6995,24 @@ final class Compiler
     {
         $asm = $this->asm;
         if ($lv instanceof Expr\PropertyFetch) {
+            // Repeated occurrences of the same simple receiver/property pair
+            // in one call must share one temporary reference box.
+            $propertyName = $lv->name instanceof Node\Identifier
+                ? $lv->name->toString()
+                : $this->constStringOf($lv->name);
+            if ($lv->var instanceof Expr\Variable && is_string($lv->var->name)
+                && $propertyName !== null) {
+                $identity = 'property:' . $lv->var->name . ':' . $propertyName;
+                foreach ($fixups as $existing) {
+                    if (($existing['identity'] ?? null) === $identity) return $existing['box'];
+                }
+            } else {
+                $identity = null;
+            }
             $boxSlot = $this->allocTemps(1)[0];
             $objSlot = $this->allocTemps(1)[0];
             $this->compileExpr($lv->var);
             $asm->movToBp($objSlot, X64::RAX);
-            // Alias a synthetic variable onto the saved receiver slot so the
-            // existing property fetch/store paths work without re-evaluating
-            // the receiver expression.
             $refVar = '__aot_ref_' . ($this->anonCounter++);
             $this->scope->aliasSlot($refVar, $objSlot);
             $cls = $this->inferClass($lv->var);
@@ -7009,14 +7020,21 @@ final class Compiler
             $synth = new Expr\PropertyFetch(new Expr\Variable($refVar), $lv->name);
             $this->compileExpr($synth);
             $this->emitMakeBoxFromRax($boxSlot);
-            $fixups[] = ['kind' => 'lv', 'lv' => $synth, 'box' => $boxSlot];
+            $fixups[] = ['kind' => 'lv', 'lv' => $synth, 'box' => $boxSlot, 'identity' => $identity];
             return $boxSlot;
         }
         if ($lv instanceof Expr\StaticPropertyFetch) {
+            $staticLabel = $this->staticPropLabel($lv);
+            $identity = $staticLabel !== null ? 'static:' . $staticLabel : null;
+            if ($identity !== null) {
+                foreach ($fixups as $existing) {
+                    if (($existing['identity'] ?? null) === $identity) return $existing['box'];
+                }
+            }
             $boxSlot = $this->allocTemps(1)[0];
             $this->compileExpr($lv);
             $this->emitMakeBoxFromRax($boxSlot);
-            $fixups[] = ['kind' => 'lv', 'lv' => $lv, 'box' => $boxSlot];
+            $fixups[] = ['kind' => 'lv', 'lv' => $lv, 'box' => $boxSlot, 'identity' => $identity];
             return $boxSlot;
         }
         // ArrayDimFetch: detach the container chain once, then preserve an
