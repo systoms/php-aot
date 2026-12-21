@@ -4429,6 +4429,43 @@ echo $reentrantThrowGenerator->current();
 SRC
 , 'ready|caught|after', 0],
 
+    // Argument snapshots must remain isolated until the body has bound them,
+    // then be released when the generator returns.
+    'generator_argument_snapshot_released_after_normal_return' => [<<<'SRC'
+<?php
+function snapshotThenReturn($items) {
+    yield 'pause';
+    return $items[0];
+}
+$items = ['original'];
+$generator = snapshotThenReturn($items);
+echo $generator->current() . '|';
+$items[0] = 'caller';
+$generator->next();
+echo $generator->getReturn() . '|' . $items[0];
+SRC
+, 'pause|original|caller', 0],
+
+    // Exceptional termination must also discard the captured argument owners.
+    'generator_argument_snapshot_released_after_exception' => [<<<'SRC'
+<?php
+function snapshotThenFail($items) {
+    yield 'pause';
+    throw new Exception($items[0]);
+}
+$items = ['original'];
+$generator = snapshotThenFail($items);
+$generator->current();
+$items[0] = 'caller';
+try {
+    $generator->next();
+} catch (Exception $e) {
+    echo $e->getMessage() . '|';
+}
+echo $items[0] . '|' . ($generator->valid() ? 'Y' : 'N');
+SRC
+, 'original|caller|N', 0],
+
     'generator_without_reachable_yield_stays_completed' => [<<<'SRC'
 <?php
 function noReachableYield() {
