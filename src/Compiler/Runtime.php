@@ -728,6 +728,8 @@ final class Runtime
         $asm->andImm(X64::R10, 0xF);
         $asm->jne('rt_share_done');
         $asm->movRFromMem0(X64::R10, X64::RCX);
+        $asm->cmpImm(X64::R10, Value::TYPE_OBJECT);
+        $asm->je('rt_share_object');
         $asm->cmpImm(X64::R10, Value::TYPE_ARRAY);
         $asm->je('rt_share_array');
         $asm->cmpImm(X64::R10, Value::TYPE_STRING);
@@ -745,6 +747,13 @@ final class Runtime
         $asm->movRFromMem32(X64::R10, X64::RCX, 40);
         $asm->addImm(X64::R10, 1);
         $asm->movMem32FromR(X64::RCX, 40, X64::R10);
+        $asm->jmp('rt_share_done');
+        $asm->label('rt_share_object');
+        // Objects are identity values, not COW payloads. Track each owning
+        // slot so the final release can become the destructor entry point.
+        $asm->movRFromMem32(X64::R10, X64::RCX, Value::OBJECT_REFS_OFFSET);
+        $asm->addImm(X64::R10, 1);
+        $asm->movMem32FromR(X64::RCX, Value::OBJECT_REFS_OFFSET, X64::R10);
         $asm->label('rt_share_done');
         $asm->ret();
     }
@@ -767,6 +776,8 @@ final class Runtime
         $asm->andImm(X64::R10, 0xF);
         $asm->jne('rt_release_done');
         $asm->movRFromMem0(X64::R10, X64::RCX);
+        $asm->cmpImm(X64::R10, Value::TYPE_OBJECT);
+        $asm->je('rt_release_object');
         $asm->cmpImm(X64::R10, Value::TYPE_ARRAY);
         $asm->je('rt_release_array');
         $asm->cmpImm(X64::R10, Value::TYPE_STRING);
@@ -787,6 +798,15 @@ final class Runtime
         $asm->je('rt_release_done');
         $asm->subImm(X64::R10, 1);
         $asm->movMem32FromR(X64::RCX, 40, X64::R10);
+        $asm->jmp('rt_release_done');
+        $asm->label('rt_release_object');
+        $asm->movRFromMem32(X64::R10, X64::RCX, Value::OBJECT_REFS_OFFSET);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->je('rt_release_done');
+        $asm->subImm(X64::R10, 1);
+        $asm->movMem32FromR(X64::RCX, Value::OBJECT_REFS_OFFSET, X64::R10);
+        // Reclamation/destruction is intentionally a separate phase: the
+        // bump allocator cannot free this object, but ownership is exact.
         $asm->label('rt_release_done');
         $asm->ret();
     }
