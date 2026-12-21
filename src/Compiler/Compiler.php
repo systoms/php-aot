@@ -6893,6 +6893,94 @@ final class Compiler
                     $asm->movToBp($tmp[1], X64::RAX);
                 }
 
+                if ($knownClass && $pname === null) {
+                    // Resolve a runtime property name against the statically
+                    // known class before falling back to the context-free
+                    // runtime dispatcher. This keeps visibility and property
+                    // hook behavior identical to a literal property access.
+                    $done = $this->scope->label('empty_dyn_known_done');
+                    $pi = 0;
+                    foreach (($this->classes[$cls]['propIndex'] ?? []) as $name => $slot) {
+                        $next = $this->scope->label('empty_dyn_known_next');
+                        $literal = $this->data->addCString($name, '__aot_edk_' . ($this->anonCounter++) . '_' . $pi);
+                        $asm->movRFromBp(X64::RCX, $tmp[1]);
+                        $asm->leaRip(X64::RDX, $literal);
+                        $asm->subImm(X64::RSP, 32);
+                        $asm->call('rt_str_eq_cstr');
+                        $asm->addImm(X64::RSP, 32);
+                        $asm->testRR(X64::RAX, X64::RAX);
+                        $asm->je($next);
+
+                        $accessError = $this->propertyAccessError($this->classes[$cls], $name, $cls);
+                        if ($accessError !== null) {
+                            if ($this->hasMethod($cls, '__isset')) {
+                                $issetFalse = $this->scope->label('empty_dyn_inaccessible_false');
+                                $this->emitCallOnObjSlots('__isset', $tmp[0], [$tmp[1]]);
+                                $this->compileToBool();
+                                $asm->cmpImm(X64::RAX, Value::TRUE_);
+                                $asm->jne($issetFalse);
+                                if ($this->hasMethod($cls, '__get')) {
+                                    $this->emitCallOnObjSlots('__get', $tmp[0], [$tmp[1]]);
+                                    $this->compileToBool();
+                                    $asm->cmpImm(X64::RAX, Value::TRUE_);
+                                    $asm->movImm(X64::RAX, Value::TRUE_);
+                                    $asm->movImm(X64::R11, Value::FALSE_);
+                                    $asm->raw(self::CMOVE_RAX_R11);
+                                } else {
+                                    $asm->movImm(X64::RAX, Value::TRUE_);
+                                }
+                                $asm->jmp($done);
+                                $asm->label($issetFalse);
+                                $asm->movImm(X64::RAX, Value::TRUE_);
+                            } else {
+                                $asm->movImm(X64::RAX, Value::TRUE_);
+                            }
+                        } else {
+                            $hookGet = $this->classes[$cls]['hooks'][$name]['get'] ?? null;
+                            if ($hookGet !== null && $this->hookBackingProp !== $name) {
+                                $this->emitCallOnObjSlots($hookGet, $tmp[0], []);
+                            } else {
+                                $asm->movRFromBp(X64::R10, $tmp[0]);
+                                $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
+                            }
+                            $this->compileToBool();
+                            $asm->cmpImm(X64::RAX, Value::TRUE_);
+                            $asm->movImm(X64::RAX, Value::TRUE_);
+                            $asm->movImm(X64::R11, Value::FALSE_);
+                            $asm->raw(self::CMOVE_RAX_R11);
+                        }
+                        $asm->jmp($done);
+                        $asm->label($next);
+                        $pi++;
+                    }
+                    // Unknown names retain the runtime magic-property path.
+                    $asm->movRFromBp(X64::RCX, $tmp[0]);
+                    $asm->movRFromBp(X64::RDX, $tmp[1]);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('__aot_prop_isset_dyn');
+                    $asm->addImm(X64::RSP, 32);
+                    $this->compileToBool();
+                    $issetFalse = $this->scope->label('empty_dyn_unknown_isset_false');
+                    $asm->cmpImm(X64::RAX, Value::TRUE_);
+                    $asm->jne($issetFalse);
+                    $asm->movRFromBp(X64::RCX, $tmp[0]);
+                    $asm->movRFromBp(X64::RDX, $tmp[1]);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('__aot_prop_get_dyn');
+                    $asm->addImm(X64::RSP, 32);
+                    $this->compileToBool();
+                    $asm->cmpImm(X64::RAX, Value::TRUE_);
+                    $asm->movImm(X64::RAX, Value::TRUE_);
+                    $asm->movImm(X64::R11, Value::FALSE_);
+                    $asm->raw(self::CMOVE_RAX_R11);
+                    $asm->jmp($done);
+                    $asm->label($issetFalse);
+                    $asm->movImm(X64::RAX, Value::TRUE_);
+                    $asm->label($done);
+                    $this->freeTemps(2);
+                    return;
+                }
+
                 $issetFalse = $this->scope->label('empty_magic_isset_false');
                 $end = $this->scope->label('empty_magic_end');
                 $asm->movRFromBp(X64::RCX, $tmp[0]);
