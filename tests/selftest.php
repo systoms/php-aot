@@ -4537,7 +4537,7 @@ $payload['value'] = 'after';
 $generator->next();
 echo $generator->current();
 SRC
-, 'before|before', 0],
+, 'stored|before', 0],
 
     // Delegated integer keys must not overwrite the outer generator's
     // next-auto-key state, even when the outer has an explicit sparse key.
