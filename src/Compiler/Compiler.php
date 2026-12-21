@@ -1423,9 +1423,9 @@ final class Compiler
                     $asm->label($skipHook);
                 }
                 // Nested writes through a value-returning getter are forbidden by PHP.
-                $hookGet = $this->classes[$className]['hooks'][$pname]['get'] ?? null;
+                $hasPropertyHook = !empty($this->classes[$className]['hooks'][$pname]);
                 $hookGetByRef = $this->classes[$className]['hooks'][$pname]['getByRef'] ?? false;
-                if ($hookGet !== null && !$hookGetByRef) {
+                if ($hasPropertyHook && !$hookGetByRef) {
                     $rawAllowed = '__aot_ps_raw_allowed_' . $id . '_' . $pi;
                     $asm->movRFromBp(X64::R10, -32);
                     $asm->testRR(X64::R10, X64::R10);
@@ -1443,6 +1443,7 @@ final class Compiler
                     $asm->addImm(X64::RSP, 32);
                     $asm->label($rawAllowed);
                 }
+                $sameValue = '__aot_ps_same_' . $id . '_' . $pi;
                 $releaseOld = '__aot_ps_release_' . $id . '_' . $pi;
                 $asm->movRFromBp(X64::R10, -8);       // object
                 $asm->movRFromMem32(X64::RCX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
