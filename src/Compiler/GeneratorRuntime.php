@@ -447,8 +447,7 @@ final class GeneratorRuntime
 
         // Allocate the barrier once per generator and reuse it on later
         // resumes. A yielded generator has detached this node from the
-        // active handler chain; an escaping exception consumes it before
-        // control returns to the caller. In both cases it is safe to rebuild
+        // active handler chain; an escaping exception consumes it before        // control returns to the caller. In both cases it is safe to rebuild
         // the node on the next resume.
         $asm->movRFromBp(X64::R10, -8);
         $asm->movRFromMem32(X64::RAX, X64::R10, self::OFF_BARRIER);
@@ -897,8 +896,7 @@ final class GeneratorRuntime
         $asm->movRFromBp(X64::R11, -32);
         $asm->movMem32FromR(X64::R10, Value::OBJECT_PROPERTIES_OFFSET, X64::R11);
         $asm->movRR(X64::RCX, X64::R10);
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_throw');
+        $asm->subImm(X64::RSP, 32);        $asm->call('rt_throw');
         $asm->addImm(X64::RSP, 32);
         $asm->int3();
 
@@ -1258,6 +1256,25 @@ final class GeneratorRuntime
         $asm->movRFromMem32(X64::RAX, X64::RCX, self::OFF_STATE);
         $asm->cmpImm(X64::RAX, 2);
         $asm->je('rt_gen_throw_propagate');
+
+        // OFF_SENT is an owning slot. Retain the incoming exception before
+        // releasing the previous sent value, then install the new owner.
+        // Keep the state and shared value in frame locals across runtime calls.
+        $asm->movToBp(-24, X64::RAX);
+        $asm->movRFromBp(X64::RCX, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_share');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-32, X64::RAX);
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromMem32(X64::RCX, X64::R10, self::OFF_SENT);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromBp(X64::RAX, -32);
+        $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::RAX);
+        $asm->movRFromBp(X64::RAX, -24);
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->jne('rt_gen_throw_suspended');
         // Fresh: primed throw is delivered at the first yield.
