@@ -95,6 +95,29 @@ ownership, object property release, finalization, and allocator reclamation
 remain to be implemented and tested. No destructor or re-entrant destruction
 guarantee is currently provided.
 
+### Object-value ownership audit (current implementation)
+
+The object-header migration does not change the value ownership protocol. The
+following boundaries have been checked and must remain distinct until a complete
+object lifecycle protocol is implemented:
+
+| Boundary | Current behavior | Limitation |
+| --- | --- | --- |
+| `rt_share` / `rt_release` | Dispatch by runtime type; arrays and strings update their counters, while object values pass through unchanged. | The object refs word is not read or written by either helper. |
+| Object allocation | `rt_object_new` initializes refs to one and initializes property slots to NULL. | The initial count is reserved metadata, not a live ownership count. |
+| Object clone | `rt_clone_object` allocates a new object and copies class/property slots; each copied value is passed through `rt_share`. | This increments array/string owners only. Nested object properties preserve identity without acquiring object owners. |
+| Property/local/static-slot replacement | Existing store paths release the previous value through `rt_release` before replacing it, with same-value handling where required. | This balances array/string counters only; it does not finalize an overwritten object. |
+| Object property lifetime | Property slots contain ordinary tagged values. | There is no object finalizer that walks properties, releases nested arrays/strings, or invokes PHP destructors. |
+| Parameters, returns, closures, and generators | Existing paths have specialized temporary and capture handling. | They do not yet share one audited object-owner transfer contract; object refcounting must not be enabled by changing only the generic helpers. |
+
+Consequently, the object refs field must stay inert. Enabling object increments or
+decrements before all value-copy, transfer, overwrite, exception, closure, and
+generator paths participate would create mismatched counts and premature or
+missing destruction. The bump allocator also means that decrementing a future
+object count alone would not reclaim storage. Before implementation, add an
+ownership table for every object-valued slot class and define destructor
+re-entrancy, exception propagation, and cycle behavior as part of the same change.
+
 ### Required close/lifecycle regression matrix
 
 Before enabling the close continuation or object finalization, cover at least:
