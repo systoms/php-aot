@@ -4498,6 +4498,22 @@ echo $generator->getReturn() . '|' . $items[0];
 SRC
 , 'original|caller', 0],
 
+    // Variadic arguments beyond the four register slots use the captured stack tail.
+    'generator_variadic_stack_argument_snapshot_isolated_until_binding' => [<<<'SRC'
+<?php
+function snapshotVariadicStack($a, $b, $c, $d, ...$items) {
+    yield 'pause';
+    return $items[0][0];
+}
+$items = ['original'];
+$generator = snapshotVariadicStack(1, 2, 3, 4, $items);
+$generator->current();
+$items[0] = 'caller';
+$generator->next();
+echo $generator->getReturn() . '|' . $items[0];
+SRC
+, 'original|caller', 0],
+
     'generator_without_reachable_yield_stays_completed' => [<<<'SRC'
 <?php
 function noReachableYield() {
