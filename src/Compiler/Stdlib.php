@@ -2635,12 +2635,12 @@ function array_splice(&$array, $offset, $length = null, $replacement = []) {
     }
     $end = $offset + $length;
     if ($end > $n) $end = $n;
+    // array_values() walks buckets in insertion order and transfers raw
+    // bucket payloads, including references, regardless of the original keys.
+    // array_splice() discards replacement keys but must retain their values.
     $rep = [];
     if (is_array($replacement)) {
-        $replacementCount = count($replacement);
-        for ($ri = 0; $ri < $replacementCount; $ri = $ri + 1) {
-            $rep[] = __aot_array_raw_at($replacement, $ri);
-        }
+        $rep = array_values($replacement);
     } else {
         $rep[] = $replacement;
     }
