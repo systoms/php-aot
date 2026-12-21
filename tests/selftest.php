@@ -197,6 +197,8 @@ $tests = [
     // without breaking the closure's persistent capture or caller-side COW.
     'closure_array_return_cow' => ["<?php \$base=['x'=>1]; \$f=function()use(\$base){return \$base;}; \$a=\$f(); \$a['x']=2; \$b=\$f(); echo \$a['x']; echo \$b['x']; echo \$base['x'];", "211", 0],
     'byref_parameter_array_ownership_is_single_counted' => ['<?php function mutateByRefArray(&$value) { $value[] = 2; } $source = [1]; $snapshot = $source; mutateByRefArray($source); $source[] = 3; echo implode(",", $source) . "|" . implode(",", $snapshot);', '1,2,3|1', 0],
+    'byref_same_missing_array_bucket_reuses_one_reference_box' => ['<?php function updateSameMissingBucket(&$left, &$right) { $left = 1; echo $right . "|"; $right = 2; echo $left; } $items = []; updateSameMissingBucket($items["new"], $items["new"]); echo "|" . $items["new"];', '1|2|2', 0],
+    'byref_same_nested_missing_bucket_reuses_box_and_preserves_cow' => ['<?php function updateSameNestedMissingBucket(&$left, &$right) { $left = "first"; echo $right . "|"; $right = "last"; echo $left; } $items = ["child" => []]; $copy = $items; updateSameNestedMissingBucket($items["child"]["value"], $items["child"]["value"]); echo "|" . $items["child"]["value"] . "|" . (isset($copy["child"]["value"]) ? "present" : "missing");', 'first|last|last|missing', 0],
     'staticmethod' => ["<?php class M{static function twice(\$x){return \$x*2;}} echo M::twice(21);", "42", 0],
     'nestedclosure' => ["<?php \$o=5; \$mk=function(\$a)use(\$o){\$in=function(\$b)use(\$a,\$o){return \$a+\$b+\$o;}; return \$in(2);}; echo \$mk(3);", "10", 0],
 
