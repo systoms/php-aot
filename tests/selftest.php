@@ -184,6 +184,7 @@ $tests = [
     'returncode' => ["<?php return 42;", "", 42],
     'array'      => ["<?php \$a=[10,20,30]; echo count(\$a); echo \$a[0]; echo \$a[2]; \$a[1]=99; echo \$a[1];", "3103099", 0],
     'object'     => ["<?php class P{public \$x; function __construct(\$v){\$this->x=\$v;} function get(){return \$this->x;}} \$p=new P(7); echo \$p->x; echo \$p->get();", "77", 0],
+    'object_clone_shares_nested_object_property_identity' => ['<?php class CloneOwnershipLeaf { public $value = 1; } class CloneOwnershipHolder { public $leaf; } $leaf = new CloneOwnershipLeaf(); $a = new CloneOwnershipHolder(); $a->leaf = $leaf; $b = clone $a; $b->leaf->value = 9; echo $a->leaf->value . "|" . $b->leaf->value . "|" . ($a->leaf === $b->leaf ? "T" : "F");', '9|9|T', 0],
     'inherit'    => ["<?php class A{public \$n; function __construct(\$v){\$this->n=\$v;} function f(){return \$this->n;}} class B extends A{function g(){return \$this->n+1;}} \$b=new B(4); echo \$b->f(); echo \$b->g();", "45", 0],
     'const'      => ["<?php class C{const K=55;} echo C::K;", "55", 0],
     'arrow'      => ["<?php \$b=10; \$f=fn(\$x)=>\$x+\$b; echo \$f(5);", "15", 0],
