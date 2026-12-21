@@ -2169,9 +2169,10 @@ final class Compiler
                         // slot, shared by subclasses unless redeclared.
                         $label = '__aot_static_' . $name . '_' . $pname;
                         $staticProps[$pname] = [
-                            'label'   => $label,
-                            'default' => $item->default,
-                            'owner'   => $name,
+                            'label'      => $label,
+                            'default'    => $item->default,
+                            'owner'      => $name,
+                            'visibility' => $member->isPrivate() ? 'private' : ($member->isProtected() ? 'protected' : 'public'),
                         ];
                         if (!array_key_exists($label, $this->staticPropDefaults)) {
                             $this->staticPropDefaults[$label] = $item->default;
@@ -9028,6 +9029,18 @@ final class Compiler
     {
         $asm = $this->asm;
         $label = $this->staticPropLabel($node);
+        if ($label !== null && $node->class instanceof Node\\Name && $node->name instanceof Node\\Identifier) {
+            $className = $this->resolveClassName($node->class);
+            $propertyName = $node->name->toString();
+            $meta = $className !== null ? ($this->classes[$className]['staticProps'][$propertyName] ?? null) : null;
+            if ($meta !== null) {
+                $accessError = $this->propertyAccessError([
+                    'propVisibility' => [$propertyName => $meta['visibility'] ?? 'public'],
+                    'propOwners' => [$propertyName => $meta['owner'] ?? $className],
+                ], $propertyName, $className);
+                if ($accessError !== null) throw new \\RuntimeException($accessError);
+            }
+        }
         if ($label === null) {
             $this->unsupported($node);
             $asm->movImm(X64::RAX, Value::NULL_);
@@ -9062,6 +9075,18 @@ final class Compiler
         $asm = $this->asm;
         $label = $this->staticPropLabel($target);
         $this->validateKnownStaticPropertyClassAssignment($target, $valueExpr);
+        if ($label !== null && $target->class instanceof Node\\Name && $target->name instanceof Node\\Identifier) {
+            $className = $this->resolveClassName($target->class);
+            $propertyName = $target->name->toString();
+            $meta = $className !== null ? ($this->classes[$className]['staticProps'][$propertyName] ?? null) : null;
+            if ($meta !== null) {
+                $accessError = $this->propertyAccessError([
+                    'propVisibility' => [$propertyName => $meta['visibility'] ?? 'public'],
+                    'propOwners' => [$propertyName => $meta['owner'] ?? $className],
+                ], $propertyName, $className);
+                if ($accessError !== null) throw new \\RuntimeException($accessError);
+            }
+        }
         if ($label === null) {
             $this->unsupported($target);
             $asm->movImm(X64::RAX, Value::NULL_);
