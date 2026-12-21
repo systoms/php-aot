@@ -4200,6 +4200,43 @@ $generator->getReturn();
 SRC
 , 'failed|', 255],
 
+    // Failed generators expose no current pair and never become valid again.
+    'generator_failed_current_and_key_are_null' => [<<<'SRC'
+<?php
+function failedPairGenerator() {
+    yield 'pause-key' => 'pause-value';
+    throw new Exception('failed-pair');
+}
+$generator = failedPairGenerator();
+$generator->current();
+try { $generator->next(); } catch (Exception $e) { echo $e->getMessage() . '|'; }
+var_export($generator->current());
+echo '|';
+var_export($generator->key());
+echo '|' . ($generator->valid() ? 'Y' : 'N');
+SRC
+, 'failed-pair|NULL|NULL|N', 0],
+
+    // An aborted generator remains aborted through two levels of yield-from delegation.
+    'generator_nested_yield_from_failed_inner_propagates' => [<<<'SRC'
+<?php
+function nestedFailedInner() {
+    yield 'pause';
+    throw new Exception('inner-failed');
+}
+function nestedFailedMiddle($generator) { yield from $generator; }
+function nestedFailedOuter($generator) { yield from nestedFailedMiddle($generator); }
+$generator = nestedFailedInner();
+$generator->current();
+try { $generator->next(); } catch (Exception $e) {}
+try {
+    foreach (nestedFailedOuter($generator) as $value) echo $value;
+} catch (Error $e) {
+    echo 'caught:' . $e->getMessage();
+}
+SRC
+, 'caught:Generator passed to yield from was aborted without proper return and is unable to continue', 0],
+
     // A failed inner generator must be rejected by yield from, not treated as returned.
     'generator_yield_from_failed_inner_is_aborted' => [<<<'SRC'
 <?php
