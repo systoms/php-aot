@@ -4459,14 +4459,15 @@ function keyedThrowOuter($inner) {
     yield 'outer-after';
 }
 $generator = keyedThrowOuter(keyedThrowInner());
-echo $generator->current() . '|';
+echo $generator->key() . ':' . $generator->current() . '|';
+echo $generator->next() . '|';
 echo $generator->throw(new Exception('payload')) . '|';
 $generator->next();
-foreach ($generator as $key => $value) {
-    echo $key . ':' . $value . '|';
-}
+echo $generator->key() . ':' . $generator->current() . '|';
+$generator->next();
+echo $generator->key() . ':' . $generator->current() . '|';
 SRC
-, 'outer-before|caught|41:continued|1:outer-after|', 0],
+, '0:outer-before|ready|caught|41:continued|1:outer-after|', 0],
 
     // send() must traverse every level of a nested yield-from chain.
     'generator_three_level_yield_from_forwards_send' => [<<<'SRC'
