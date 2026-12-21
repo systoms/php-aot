@@ -4466,6 +4466,38 @@ echo $items[0] . '|' . ($generator->valid() ? 'Y' : 'N');
 SRC
 , 'original|caller|N', 0],
 
+    // Fifth and later arguments are copied through the generator's stack-argument snapshot.
+    'generator_stack_argument_snapshot_isolated_until_binding' => [<<<'SRC'
+<?php
+function snapshotFifthArgument($a, $b, $c, $d, $items) {
+    yield 'pause';
+    return $items[0];
+}
+$items = ['original'];
+$generator = snapshotFifthArgument(1, 2, 3, 4, $items);
+$generator->current();
+$items[0] = 'caller';
+$generator->next();
+echo $generator->getReturn() . '|' . $items[0];
+SRC
+, 'original|caller', 0],
+
+    // Variadic capture must preserve array arguments before the first resume.
+    'generator_variadic_argument_snapshot_isolated_until_binding' => [<<<'SRC'
+<?php
+function snapshotVariadicArgument(...$items) {
+    yield 'pause';
+    return $items[0][0];
+}
+$items = ['original'];
+$generator = snapshotVariadicArgument($items);
+$generator->current();
+$items[0] = 'caller';
+$generator->next();
+echo $generator->getReturn() . '|' . $items[0];
+SRC
+, 'original|caller', 0],
+
     'generator_without_reachable_yield_stays_completed' => [<<<'SRC'
 <?php
 function noReachableYield() {
