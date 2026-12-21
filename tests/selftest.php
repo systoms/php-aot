@@ -3630,6 +3630,9 @@ SRC, '11011111', 0],
         ['<?php class CloneHookProbe { public $value = 1; public $calls = 0; public function __clone() { $this->calls++; $this->value = 7; } } $original = new CloneHookProbe(); $copy = clone $original; echo $original->value . "|" . $original->calls . "|" . $copy->value . "|" . $copy->calls;', '1|0|7|1', 0],
     'object_clone_inherited_clone_hook_dispatches' =>
         ['<?php class CloneHookBase { public $calls = 0; public function __clone() { $this->calls++; } } class CloneHookChild extends CloneHookBase { public $value = 3; } $original = new CloneHookChild(); $copy = clone $original; echo $original->calls . "|" . $copy->calls . "|" . $copy->value;', '0|1|3', 0],
+    // Mutating an array property from __clone() must detach the cloned property's COW owner.
+    'object_clone_hook_array_property_write_detaches_original' =>
+        ['<?php class CloneHookArrayOwner { public $items = [1, 2]; public function __clone() { $this->items[] = 3; } } $original = new CloneHookArrayOwner(); $copy = clone $original; echo count($original->items) . "|" . count($copy->items) . "|" . $copy->items[2];', '2|3|3', 0],
     'object_clone_keeps_nested_object_identity' =>
         ['<?php class CloneNestedLeaf { public $value = 1; } class CloneNestedHolder { public $leaf; } $holder = new CloneNestedHolder(); $holder->leaf = new CloneNestedLeaf(); $copy = clone $holder; $copy->leaf->value = 9; echo $holder->leaf->value . "|" . $copy->leaf->value . "|" . ($holder->leaf === $copy->leaf ? "T" : "F");', '9|9|T', 0],
     'object_clone_array_property_remains_copy_on_write' =>
