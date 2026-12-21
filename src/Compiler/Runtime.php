@@ -247,7 +247,7 @@ final class Runtime
         $asm->movRFromMem0(X64::R11, X64::R10);
         $asm->testRR(X64::R11, X64::R11);
         $asm->je('rt_try_pop_done');
-        $asm->movRFromMem0(X64::R11, X64::R11);
+        $asm->movRFromMem32(X64::R11, X64::R11, Value::HANDLER_PREV_OFFSET);
         $asm->movMem0FromR(X64::R10, X64::R11);
         $asm->label('rt_try_pop_done');
         $asm->ret();
@@ -264,7 +264,7 @@ final class Runtime
         $asm->je('rt_throw_uncaught');
 
         // Pop the handler before transferring control.
-        $asm->movRFromMem0(X64::RDX, X64::R10); // prev
+        $asm->movRFromMem32(X64::RDX, X64::R10, Value::HANDLER_PREV_OFFSET); // prev
         $asm->movMem0FromR(X64::R11, X64::RDX);
 
         // Restore callee-saved registers and frame pointers from the node.
