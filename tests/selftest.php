@@ -3596,6 +3596,10 @@ SRC, '11011111', 0],
         ['<?php $v = 2; $a = ["left" => &$v]; $b = array_merge_recursive($a, ["right" => 3]); $v = 9; echo $b["left"] . "|" . $v;', '9|9', 0],
     'reference_array_merge_recursive_preserves_conflicting_alias' =>
         ['<?php $v = 2; $a = ["x" => &$v]; $b = array_merge_recursive($a, ["x" => 3]); $v = 9; echo $b["x"][0] . "|" . $v;', '9|9', 0],
+    'reference_array_merge_recursive_nested_array_does_not_write_through_base_alias' =>
+        ['<?php $v = ["x" => 1]; $a = ["n" => &$v]; $b = array_merge_recursive($a, ["n" => ["y" => 2]]); $v["x"] = 9; echo $b["n"]["x"] . "|" . $b["n"]["y"] . "|" . $v["x"];', '1|2|9', 0],
+    'reference_array_merge_recursive_nested_result_preserves_child_alias' =>
+        ['<?php $x = 1; $v = ["x" => &$x]; $a = ["n" => &$v]; $b = array_merge_recursive($a, ["n" => ["y" => 2]]); $x = 9; echo $b["n"]["x"] . "|" . $b["n"]["y"] . "|" . $x;', '9|2|9', 0],
     'reference_array_replace_recursive_preserves_replacement_alias' =>
         ['<?php $v = 2; $r = ["n" => ["x" => &$v]]; $a = ["n" => ["y" => 1]]; $b = array_replace_recursive($a, $r); $v = 9; echo $b["n"]["x"] . "|" . $v;', '9|9', 0],
     'reference_array_replace_recursive_does_not_write_through_base_alias' =>
