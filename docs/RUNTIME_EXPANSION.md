@@ -286,6 +286,11 @@ case. Static-property and unknown-receiver dispatch remain separate paths and
 are not implied by this check.
 
 
+Declared static properties cannot be removed with `unset()`. The compiler now
+raises `Attempt to unset static property Class::$property` for a statically
+resolved declared property and leaves its stored value unchanged. A regression
+test checks both the Error path and preservation of the original value.
+
 Hooked object properties are also non-unsettable under PHP 8.4 semantics.
 Both literal and known-class dynamic-name paths now throw
 `Cannot unset hooked property Class::$property` for a visible hooked property;
