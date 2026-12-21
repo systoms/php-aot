@@ -532,6 +532,13 @@ final class Runtime
         $asm->movRFromBp(X64::RAX, -16);
         $asm->movMem32FromR(X64::RAX, Value::OBJECT_REFS_OFFSET, X64::R10);
 
+        // Initialise the class-id slot as well: callers publish the concrete
+        // class immediately after allocation, but no object header word should
+        // contain uninitialised arena memory during that transition.
+        $asm->movRFromBp(X64::RAX, -16);
+        $asm->movImm(X64::R10, Value::NULL_);
+        $asm->movMem32FromR(X64::RAX, Value::OBJECT_CLASS_ID_OFFSET, X64::R10);
+
         // init props to NULL after the class id.
         $asm->zero(X64::R11);                   // i
         $asm->label('rt_obj_init_loop');
