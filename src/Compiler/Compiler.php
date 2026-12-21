@@ -3863,14 +3863,25 @@ final class Compiler
                                 }
                             } else {
                                 $off = Value::OBJECT_PROPERTIES_OFFSET + $slot * 8;
-                                $asm->movRFromBp(X64::R10, $tmp[0]);
-                                $asm->movRFromMem32(X64::RCX, X64::R10, $off);
-                                $asm->subImm(X64::RSP, 32);
-                                $asm->call('rt_release');
-                                $asm->addImm(X64::RSP, 32);
-                                $asm->movRFromBp(X64::R10, $tmp[0]);
-                                $asm->movImm(X64::R11, Value::UNDEF_);
-                                $asm->movMem32FromR(X64::R10, $off, X64::R11);
+                                if (!empty($this->classes[$cls]['readonlyProps'][$name])) {
+                                    $readonlyError = $this->scope->label('dyn_prop_unset_readonly_error');
+                                    $asm->movRFromBp(X64::R10, $tmp[0]);
+                                    $asm->movRFromMem32(X64::R11, X64::R10, $off);
+                                    $asm->cmpImm(X64::R11, Value::UNDEF_);
+                                    $asm->jne($readonlyError);
+                                    $asm->jmp($done);
+                                    $asm->label($readonlyError);
+                                    $this->emitThrowMessage("Cannot unset readonly property {$cls}::\\${$name}");
+                                } else {
+                                    $asm->movRFromBp(X64::R10, $tmp[0]);
+                                    $asm->movRFromMem32(X64::RCX, X64::R10, $off);
+                                    $asm->subImm(X64::RSP, 32);
+                                    $asm->call('rt_release');
+                                    $asm->addImm(X64::RSP, 32);
+                                    $asm->movRFromBp(X64::R10, $tmp[0]);
+                                    $asm->movImm(X64::R11, Value::UNDEF_);
+                                    $asm->movMem32FromR(X64::R10, $off, X64::R11);
+                                }
                             }
                             $asm->jmp($done);
                             $asm->label($next);
