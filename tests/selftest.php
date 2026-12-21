@@ -2354,6 +2354,32 @@ $result = $outer->getReturn();
 $result .= "-changed";
 echo $inner->getReturn();
 SRC, 'original', 0],
+    'generator_nested_yield_from_return_array_isolated' => [<<<'SRC'
+<?php
+function leafReturnArray() { if (false) yield 0; return [3]; }
+function middleReturnArray($inner) { return yield from $inner; }
+function topReturnArray($inner) { return yield from $inner; }
+$leaf = leafReturnArray();
+$middle = middleReturnArray($leaf);
+$top = topReturnArray($middle);
+$top->valid();
+$value = $top->getReturn();
+$value[0] = 8;
+echo $leaf->getReturn()[0] . "|" . $middle->getReturn()[0];
+SRC, '3|3', 0],
+    'generator_nested_yield_from_return_string_isolated' => [<<<'SRC'
+<?php
+function leafReturnString() { if (false) yield 0; return "base"; }
+function middleReturnString($inner) { return yield from $inner; }
+function topReturnString($inner) { return yield from $inner; }
+$leaf = leafReturnString();
+$middle = middleReturnString($leaf);
+$top = topReturnString($middle);
+$top->valid();
+$value = $top->getReturn();
+$value .= "-changed";
+echo $leaf->getReturn() . "|" . $middle->getReturn();
+SRC, 'base|base', 0],
     'generator_yield_from_generator' => [<<<'SRC'
 <?php
 function inner() {
