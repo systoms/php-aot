@@ -3589,7 +3589,7 @@ SRC, '11011111', 0],
     'array_chunk_preserve_keys_keeps_string_key_reference_alias' =>
         ['<?php $a = ["x" => 1, "y" => 2]; $v =& $a["x"]; $chunks = array_chunk($a, 1, true); $v = 9; echo $chunks[0]["x"] . "|" . $v;', '9|9', 0],
     'object_alias_survives_owner_reassignment' =>
-        ['<?php class OwnershipProbe { public $value = 1; } $a = new OwnershipProbe(); $b = $a; $c = $b; $a = new OwnershipProbe(); unset($b); $c->value = 9; echo $c->value . "|" . ($c === $b ? "T" : "F");', '9|F', 0],
+        ['<?php class OwnershipProbe { public $value = 1; } $a = new OwnershipProbe(); $b = $a; $c = $b; $a = new OwnershipProbe(); unset($b); $c->value = 9; echo $c->value . "|" . ($c === $a ? "T" : "F");', '9|F', 0],
     'array_merge_string_key_replacement_preserves_reference_alias' =>
         ['<?php $v = 1; $a = ["x" => 0]; $b = ["x" => &$v]; $merged = array_merge($a, $b); $v = 9; echo $merged["x"] . "|" . $v;', '9|9', 0],
     'array_merge_string_key_reference_is_preserved' =>
