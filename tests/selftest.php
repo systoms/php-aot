@@ -4297,6 +4297,32 @@ var_export($generator->current());
 SRC
 , 'once|N|NULL', 0],
 
+    // Exceptional termination clears both current and key; repeated access must not resume the body.
+    'generator_uncaught_exception_clears_current_and_key_after_suspension' => [<<<'SRC'
+<?php
+function terminalFailureCurrentAndKey() {
+    yield 'pause';
+    throw new Exception('closed');
+    yield 'unreachable';
+}
+$generator = terminalFailureCurrentAndKey();
+$generator->current();
+try {
+    $generator->next();
+} catch (Exception $e) {
+    echo $e->getMessage() . '|';
+}
+echo ($generator->valid() ? 'Y' : 'N') . '|';
+var_export($generator->current());
+echo '|';
+var_export($generator->key());
+echo '|';
+var_export($generator->current());
+echo '|';
+var_export($generator->key());
+SRC
+, 'closed|N|NULL|NULL|NULL|NULL', 0],
+
     // Repeated valid() after exceptional termination must remain false.
     'generator_uncaught_exception_repeated_valid_stays_false' => [<<<'SRC'
 <?php
