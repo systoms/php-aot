@@ -3690,6 +3690,12 @@ SRC, '11011111', 0],
         ['<?php $v = ["x" => 1]; $a = ["n" => &$v]; $b = array_replace_recursive($a, ["n" => ["y" => 2]]); $v["x"] = 9; echo $b["n"]["x"] . "|" . $b["n"]["y"] . "|" . $v["x"];', '1|2|9', 0],
     'reference_array_replace_recursive_scalar_does_not_write_through_base_alias' =>
         ['<?php $v = 1; $a = ["n" => &$v]; $b = array_replace_recursive($a, ["n" => 2]); echo $v . "|" . $b["n"] . "|"; $v = 9; echo $b["n"] . "|" . $v;', '1|2|2|9', 0],
+    'reference_array_replace_recursive_deep_base_alias_is_detached' =>
+        ['<?php $v = ["leaf" => ["x" => 1]]; $a = ["outer" => [&$v]]; $b = array_replace_recursive($a, ["outer" => [0 => ["leaf" => ["y" => 2]]]]); $v["leaf"]["x"] = 9; echo $b["outer"][0]["leaf"]["x"] . "|" . $b["outer"][0]["leaf"]["y"] . "|" . $v["leaf"]["x"];', '1|2|9', 0],
+    'reference_array_replace_recursive_scalar_to_array_does_not_write_through_base_alias' =>
+        ['<?php $v = 1; $a = ["outer" => [&$v]]; $b = array_replace_recursive($a, ["outer" => [0 => ["x" => 2]]]); echo $v . "|" . $b["outer"][0]["x"] . "|"; $v = 9; echo $b["outer"][0]["x"] . "|" . $v;', '1|2|2|9', 0],
+    'reference_array_replace_recursive_multiple_replacements_keep_prior_result_detached' =>
+        ['<?php $v = ["x" => 1]; $a = ["n" => &$v]; $b = array_replace_recursive($a, ["n" => ["y" => 2]], ["n" => ["z" => 3]]); $v["x"] = 9; echo $b["n"]["x"] . $b["n"]["y"] . $b["n"]["z"] . "|" . $v["x"];', '123|9', 0],
 
     'variadic_byref_function_updates_original' => ['<?php function variadicRefFunction(&...$values) { $values[0] = 9; } $value = 1; variadicRefFunction($value); echo $value;', '9', 0],
     'variadic_byref_method_updates_original' => ['<?php class VariadicRefMethod { function collect(&...$values) { $values[0] = 9; } } $value = 1; (new VariadicRefMethod())->collect($value); echo $value;', '9', 0],
