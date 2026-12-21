@@ -9453,6 +9453,72 @@ final class Compiler
             }
             $asm->movRFromBp(X64::RCX, $objSlot);
             $asm->movRFromBp(X64::RDX, $nameSlot);
+            // For a known receiver class, resolve a dynamic name at the
+            // caller site. The runtime helper has no lexical scope and must
+            // not write a declared private/protected property directly.
+            if ($propName === null && $cls !== null && isset($this->classes[$cls])) {
+                $done = $this->scope->label('dyn_prop_write_done');
+                $pi = 0;
+                foreach (($this->classes[$cls]['propIndex'] ?? []) as $name => $slot) {
+                    $next = $this->scope->label('dyn_prop_write_next');
+                    $literal = $this->data->addCString($name, '__aot_dpw_' . ($this->anonCounter++) . '_' . $pi);
+                    $asm->movRFromBp(X64::RCX, $nameSlot);
+                    $asm->leaRip(X64::RDX, $literal);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_str_eq_cstr');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->testRR(X64::RAX, X64::RAX);
+                    $asm->je($next);
+                    $accessError = $this->propertyAccessError($this->classes[$cls], $name, $cls);
+                    if ($accessError !== null) {
+                        if ($this->hasMethod($cls, '__set')) {
+                            $this->emitCallOnObjSlots('__set', $objSlot, [$nameSlot, $valSlot]);
+                        } else {
+                            $this->emitThrowMessage($accessError);
+                        }
+                    } else {
+                        $off = Value::OBJECT_PROPERTIES_OFFSET + $slot * 8;
+                        if (!empty($this->classes[$cls]['readonlyProps'][$name])) {
+                            $readonlyError = $this->scope->label('dyn_prop_readonly_error');
+                            $asm->movRFromBp(X64::R10, $objSlot);
+                            $asm->movRFromMem32(X64::R11, X64::R10, $off);
+                            $asm->cmpImm(X64::R11, Value::UNDEF_);
+                            $asm->jne($readonlyError);
+                            $asm->movRFromBp(X64::R11, $valSlot);
+                            $asm->movMem32FromR(X64::R10, $off, X64::R11);
+                            $asm->jmp($done);
+                            $asm->label($readonlyError);
+                            $this->emitThrowMessage("Cannot modify readonly property {$cls}::\${$name}");
+                        } else {
+                            if ($share) {
+                                $asm->movRFromBp(X64::R10, $objSlot);
+                                $asm->movRFromMem32(X64::RCX, X64::R10, $off);
+                                $asm->subImm(X64::RSP, 32);
+                                $asm->call('rt_release');
+                                $asm->addImm(X64::RSP, 32);
+                            }
+                            $asm->movRFromBp(X64::R10, $objSlot);
+                            $asm->movRFromBp(X64::R11, $valSlot);
+                            $asm->movMem32FromR(X64::R10, $off, X64::R11);
+                        }
+                    }
+                    $asm->jmp($done);
+                    $asm->label($next);
+                    $pi++;
+                }
+                // Missing/dynamic properties still use the runtime magic path.
+                $asm->movRFromBp(X64::RCX, $objSlot);
+                $asm->movRFromBp(X64::RDX, $nameSlot);
+                $asm->movRFromBp(X64::R8, $valSlot);
+                $asm->movImm(X64::R9, $share ? 1 : 0);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('__aot_prop_set_dyn');
+                $asm->addImm(X64::RSP, 32);
+                $asm->label($done);
+                $asm->movRFromBp(X64::RAX, $valSlot);
+                $this->freeTemps(3);
+                return;
+            }
             $asm->movRFromBp(X64::R8, $valSlot);
             $asm->movImm(X64::R9, $share ? 1 : 0); // Whether the RHS acquired a separate owner.
             $asm->subImm(X64::RSP, 32);
