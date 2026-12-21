@@ -807,7 +807,8 @@ final class Runtime
         $asm->subImm(X64::R10, 1);
         $asm->movMem32FromR(X64::RCX, Value::OBJECT_REFS_OFFSET, X64::R10);
         // Reclamation/destruction is intentionally a separate phase: the
-        // bump allocator cannot free this object, but ownership is exact.
+        // bump allocator cannot free this object. This counter reflects the
+        // retain/release operations emitted for owning slots, not reclamation.
         $asm->label('rt_release_done');
         $asm->ret();
     }
