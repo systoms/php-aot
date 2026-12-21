@@ -460,6 +460,8 @@ SRC, 'H|blocked', 0],
         '2|7,2', 0
     ],
     'foreach_by_reference_unset_loop_variable_does_not_clear_bucket' => ['<?php $items = [1, 2, 3]; foreach ($items as &$value) { if ($value === 2) unset($value); } echo implode(",", $items);', '1,2,3', 0],
+    'array_pop_cow_preserves_reference_alias_in_other_copy' => ['<?php $items = [10, 20]; $alias =& $items[1]; $copy = $items; $popped = array_pop($items); $alias = 25; echo implode(",", $items) . "|" . implode(",", $copy) . "|" . $popped . "|" . $alias;', '10|10,25|20|25', 0],
+    'array_pop_reference_bucket_then_append_reuses_integer_key' => ['<?php $items = ["a", "b"]; $alias =& $items[1]; $popped = array_pop($items); $items[] = "c"; $alias = "B"; echo implode(",", array_keys($items)) . "|" . implode(",", $items) . "|" . $popped . "|" . $alias;', '0,1|a,c|b|B', 0],
     'unset_reference_bucket_keeps_box_alive_in_cow_copy' => ['<?php $items = ["drop" => 1, "keep" => 2]; $alias =& $items["drop"]; $copy = $items; unset($items["drop"]); $items["new"] = 3; $alias = 9; echo implode(",", $items) . "|" . implode(",", $copy) . "|" . $alias;', '2,3|9,2|9', 0],
     'reference_box_survives_cow_append_capacity_growth' => ['<?php $items = [1, 2, 3, 4]; $alias =& $items[1]; $copy = $items; for ($i = 0; $i < 8; $i++) $items[] = $i; $alias = 20; echo implode(",", $items) . "|" . implode(",", $copy) . "|" . $alias;', '1,20,3,4,0,1,2,3,4,5,6,7|1,20,3,4|20', 0],
     'unset_middle_reference_bucket_keeps_later_entries_and_alias' => ['<?php $items = [10, 20, 30, 40]; $alias =& $items[1]; unset($items[1]); $items[] = 50; $alias = 21; echo implode(",", $items) . "|" . $alias;', '10,30,40,50|21', 0],
