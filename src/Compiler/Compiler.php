@@ -9037,7 +9037,7 @@ final class Compiler
                 $accessError = $this->propertyAccessError([
                     'propVisibility' => [$propertyName => $meta['visibility'] ?? 'public'],
                     'propOwners' => [$propertyName => $meta['owner'] ?? $className],
-                ], $propertyName, $className);
+                ], $propertyName, null);
                 if ($accessError !== null) throw new \RuntimeException($accessError);
             }
         }
@@ -9083,7 +9083,7 @@ final class Compiler
                 $accessError = $this->propertyAccessError([
                     'propVisibility' => [$propertyName => $meta['visibility'] ?? 'public'],
                     'propOwners' => [$propertyName => $meta['owner'] ?? $className],
-                ], $propertyName, $className);
+                ], $propertyName, null);
                 if ($accessError !== null) throw new \RuntimeException($accessError);
             }
         }
