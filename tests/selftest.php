@@ -3653,7 +3653,7 @@ SRC, '11011111', 0],
     'object_array_bucket_replacement_preserves_external_alias' =>
         ['<?php class ArrayBucketObjectOwner { public $value = 1; } $object = new ArrayBucketObjectOwner(); $items = [$object]; $copy = $items; $alias = $items[0]; $items[0] = new ArrayBucketObjectOwner(); unset($copy); $alias->value = 9; echo $alias->value . "|" . $items[0]->value;', '9|1', 0],
     'object_owner_count_survives_array_cow_and_bucket_replacement' =>
-        ['<?php class ObjectCowOwnerProbe { public $value = 1; } $object = new ObjectCowOwnerProbe(); $items = ["a" => $object, "b" => $object]; $copy = $items; $items["a"] = new ObjectCowOwnerProbe(); unset($object); $copy["a"]->value = 9; echo $copy["a"]->value . "|" . $copy["b"]->value . "|" . $items["a"]->value . "|" . $items["b"]->value;', '9|1|1|1', 0],
+        ['<?php class ObjectCowOwnerProbe { public $value = 1; } $object = new ObjectCowOwnerProbe(); $items = ["a" => $object, "b" => $object]; $copy = $items; $items["a"] = new ObjectCowOwnerProbe(); unset($object); $copy["a"]->value = 9; echo $copy["a"]->value . "|" . $copy["b"]->value . "|" . $items["a"]->value . "|" . $items["b"]->value;', '9|9|1|9', 0],
     'object_owner_count_survives_nested_array_cow_and_unset_order' =>
         ['<?php class ObjectNestedCowOwnerProbe { public $value = 1; } $object = new ObjectNestedCowOwnerProbe(); $items = ["node" => ["left" => $object, "right" => $object]]; $copy = $items; unset($items["node"]["left"]); unset($object); $copy["node"]["right"]->value = 7; echo $copy["node"]["left"]->value . "|" . $copy["node"]["right"]->value . "|" . $items["node"]["right"]->value;', '1|7|7', 0],
     'object_clone_invokes_clone_hook_once' =>
