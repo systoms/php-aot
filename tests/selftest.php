@@ -4460,7 +4460,8 @@ function keyedThrowOuter($inner) {
 }
 $generator = keyedThrowOuter(keyedThrowInner());
 echo $generator->key() . ':' . $generator->current() . '|';
-echo $generator->next() . '|';
+$generator->next();
+echo $generator->key() . ':' . $generator->current() . '|';
 echo $generator->throw(new Exception('payload')) . '|';
 $generator->next();
 echo $generator->key() . ':' . $generator->current() . '|';
