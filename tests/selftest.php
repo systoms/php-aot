@@ -2141,6 +2141,32 @@ $second->value = 8;
 $current = $generator->current();
 echo $current->value . "|" . ($current === $second ? "same" : "copy") . "|" . $first->value;
 SRC, '8|same|7', 0],
+    'generator_throw_exception_object_preserves_identity' => [<<<'SRC'
+<?php
+function yieldCaughtExceptionObject() {
+    try { yield "ready"; }
+    catch (Exception $exception) { yield $exception; }
+}
+$generator = yieldCaughtExceptionObject();
+$generator->current();
+$exception = new Exception("identity");
+$returned = $generator->throw($exception);
+echo ($returned === $exception ? "same" : "copy") . "|" . $returned->getMessage();
+SRC, 'same|identity', 0],
+    'generator_nested_yield_from_throw_preserves_exception_identity' => [<<<'SRC'
+<?php
+function caughtExceptionLeaf() {
+    try { yield "ready"; }
+    catch (Exception $exception) { yield $exception; }
+}
+function caughtExceptionMiddle($inner) { yield from $inner; }
+function caughtExceptionOuter($inner) { yield from $inner; }
+$generator = caughtExceptionOuter(caughtExceptionMiddle(caughtExceptionLeaf()));
+$generator->current();
+$exception = new Exception("delegated");
+$returned = $generator->throw($exception);
+echo ($returned === $exception ? "same" : "copy") . "|" . $generator->current()->getMessage();
+SRC, 'same|delegated', 0],
     'generator_next_discards_pending_array_send_without_aliasing' => [<<<'SRC'
 <?php
 function discardPendingArraySend() {
