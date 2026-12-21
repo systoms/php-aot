@@ -4514,6 +4514,37 @@ echo $generator->getReturn() . '|' . $items[0];
 SRC
 , 'original|caller', 0],
 
+    // yield from must preserve a send() queued before the inner generator starts.
+    'generator_yield_from_preserves_preprimed_inner_send' => [<<<'SRC'
+<?php
+function preprimedSendInner() {
+    $received = yield 'first';
+    yield 'received:' . $received;
+}
+function preprimedSendOuter($inner) { yield from $inner; }
+$inner = preprimedSendInner();
+$inner->send('queued');
+foreach (preprimedSendOuter($inner) as $value) echo $value . '|';
+SRC
+, 'received:queued|', 0],
+
+    // yield from must preserve a throw() queued before the inner generator starts.
+    'generator_yield_from_preserves_preprimed_inner_throw' => [<<<'SRC'
+<?php
+function preprimedThrowInner() {
+    try {
+        yield 'first';
+    } catch (Exception $e) {
+        yield 'caught:' . $e->getMessage();
+    }
+}
+function preprimedThrowOuter($inner) { yield from $inner; }
+$inner = preprimedThrowInner();
+$inner->throw(new Exception('queued'));
+foreach (preprimedThrowOuter($inner) as $value) echo $value . '|';
+SRC
+, 'caught:queued|', 0],
+
     'generator_without_reachable_yield_stays_completed' => [<<<'SRC'
 <?php
 function noReachableYield() {
