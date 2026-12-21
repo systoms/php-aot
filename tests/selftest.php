@@ -4637,6 +4637,42 @@ foreach (catchingDelegatedOuter($inner) as $value) echo $value . '|';
 SRC
 , 'inner-pause|caught:delegated-failure|after|', 0],
 
+    // After an inner exception is caught by the outer generator, its barrier
+    // must still be restored correctly when the outer later throws on a new resume.
+    'generator_nested_exception_catch_then_outer_exception_restores_caller_handler' => [<<<'SRC'
+<?php
+function barrierInnerFailure() {
+    yield 'inner-pause';
+    throw new Exception('inner-failure');
+}
+function barrierOuterFailure($inner) {
+    try {
+        yield from $inner;
+    } catch (Exception $e) {
+        yield 'caught:' . $e->getMessage();
+    }
+    yield 'outer-pause';
+    throw new Exception('outer-failure');
+}
+$generator = barrierOuterFailure(barrierInnerFailure());
+echo $generator->current() . '|';
+try {
+    $generator->next();
+} catch (Exception $e) {
+    echo 'unexpected-inner:' . $e->getMessage() . '|';
+}
+echo $generator->current() . '|';
+$generator->next();
+echo $generator->current() . '|';
+try {
+    $generator->next();
+} catch (Exception $e) {
+    echo $e->getMessage() . '|';
+}
+echo ($generator->valid() ? 'Y' : 'N');
+SRC
+, 'inner-pause|caught:inner-failure|outer-pause|outer-failure|N', 0],
+
     // A failed inner generator must be rejected by yield from, not treated as returned.
     'generator_yield_from_failed_inner_is_aborted' => [<<<'SRC'
 <?php
