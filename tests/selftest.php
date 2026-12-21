@@ -4812,6 +4812,35 @@ foreach (middleCatchLeafOuter(middleCatchLeafInner()) as $value) {
 SRC
 , 'leaf-ready|middle-caught:leaf-failure|middle-after|outer-after|', 0],
 
+    // An intermediate catch may suspend, then throw a new exception that the outer delegate catches.
+    'generator_three_level_yield_from_middle_rethrows_after_catch_outer_recovers' => [<<<'SRC'
+<?php
+function middleRethrowLeafInner() {
+    yield 'leaf-ready';
+    throw new Exception('leaf-failure');
+}
+function middleRethrowLeafMiddle($inner) {
+    try {
+        yield from $inner;
+    } catch (Exception $exception) {
+        yield 'middle-caught:' . $exception->getMessage();
+        throw new Exception('middle-rethrow');
+    }
+}
+function middleRethrowLeafOuter($inner) {
+    try {
+        yield from middleRethrowLeafMiddle($inner);
+    } catch (Exception $exception) {
+        yield 'outer-caught:' . $exception->getMessage();
+    }
+    yield 'outer-after';
+}
+foreach (middleRethrowLeafOuter(middleRethrowLeafInner()) as $value) {
+    echo $value . '|';
+}
+SRC
+, 'leaf-ready|middle-caught:leaf-failure|outer-caught:middle-rethrow|outer-after|', 0],
+
     // An exception escaping the delegated generator must be catchable by the outer
     // generator, which must remain resumable after the yield-from expression unwinds.
     'generator_yield_from_inner_exception_caught_outer_can_continue' => [<<<'SRC'
