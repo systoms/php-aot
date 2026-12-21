@@ -6734,8 +6734,9 @@ final class Compiler
                     }
                 }
                 if (!$declaredProperty) {
-                    // Dynamic names and missing properties must share the
-                    // runtime dispatcher so __isset receives the resolved name.
+                    // Dynamic names on a known receiver must be resolved at
+                    // this call site so private/protected declarations cannot
+                    // be observed through the runtime helper without scope.
                     $tmp = $this->allocTemps(2);
                     $this->compileExpr($var->var);
                     $asm->movToBp($tmp[0], X64::RAX);
@@ -6746,13 +6747,55 @@ final class Compiler
                         $this->convertRaxToString($this->inferClass($var->name));
                         $asm->movToBp($tmp[1], X64::RAX);
                     }
-                    $asm->movRFromBp(X64::RCX, $tmp[0]);
-                    $asm->movRFromBp(X64::RDX, $tmp[1]);
-                    $asm->subImm(X64::RSP, 32);
-                    $asm->call('__aot_prop_isset_dyn');
-                    $asm->addImm(X64::RSP, 32);
+                    if ($knownClass && $pname === null) {
+                        $done = $s->label('isset_dyn_known_done');
+                        $pi = 0;
+                        foreach (($this->classes[$cls]['propIndex'] ?? []) as $name => $slot) {
+                            $next = $s->label('isset_dyn_known_next');
+                            $literal = $this->data->addCString($name, '__aot_isk_' . ($this->anonCounter++) . '_' . $pi);
+                            $asm->movRFromBp(X64::RCX, $tmp[1]);
+                            $asm->leaRip(X64::RDX, $literal);
+                            $asm->subImm(X64::RSP, 32);
+                            $asm->call('rt_str_eq_cstr');
+                            $asm->addImm(X64::RSP, 32);
+                            $asm->testRR(X64::RAX, X64::RAX);
+                            $asm->je($next);
+                            $accessError = $this->propertyAccessError($this->classes[$cls], $name, $cls);
+                            if ($accessError !== null) {
+                                if ($this->hasMethod($cls, '__isset')) {
+                                    $this->emitCallOnObjSlots('__isset', $tmp[0], [$tmp[1]]);
+                                    $this->compileToBool();
+                                } else {
+                                    $asm->movImm(X64::RAX, Value::FALSE_);
+                                }
+                            } else {
+                                $hookGet = $this->classes[$cls]['hooks'][$name]['get'] ?? null;
+                                if ($hookGet !== null && $this->hookBackingProp !== $name) {
+                                    $this->emitCallOnObjSlots($hookGet, $tmp[0], []);
+                                } else {
+                                    $asm->movRFromBp(X64::R10, $tmp[0]);
+                                    $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
+                                }
+                                $asm->cmpImm(X64::RAX, Value::NULL_);
+                                $asm->movImm(X64::RAX, Value::TRUE_);
+                                $asm->movImm(X64::R11, Value::FALSE_);
+                                $asm->raw(self::CMOVE_RAX_R11);
+                            }
+                            $asm->jmp($done);
+                            $asm->label($next);
+                            $pi++;
+                        }
+                        $asm->movImm(X64::RAX, Value::FALSE_);
+                        $asm->label($done);
+                    } else {
+                        $asm->movRFromBp(X64::RCX, $tmp[0]);
+                        $asm->movRFromBp(X64::RDX, $tmp[1]);
+                        $asm->subImm(X64::RSP, 32);
+                        $asm->call('__aot_prop_isset_dyn');
+                        $asm->addImm(X64::RSP, 32);
+                        $this->compileToBool();
+                    }
                     $this->freeTemps(2);
-                    $this->compileToBool();
                     $asm->cmpImm(X64::RAX, Value::TRUE_);
                     $asm->jne($falseLabel);
                     continue;
