@@ -2628,6 +2628,9 @@ function array_pad($array, $size, $value) {
     if (!is_array($array)) {
         throw new TypeError('array_pad(): Argument #1 ($array) must be of type array');
     }
+    if ($size > 1048576 || $size < -1048576) {
+        throw new ValueError('array_pad(): Argument #2 ($length) must not be greater than 1048576');
+    }
     $keys = array_keys($array);
     $n = count($keys);
     $target = $size;
