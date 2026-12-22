@@ -185,6 +185,32 @@ resurrection, exception propagation, and cycle behavior. Since the allocator
 does not reclaim object blocks, memory reclamation is a separate prerequisite
 rather than an implied consequence of a zero refcount.
 
+### Array-container release boundary (current implementation)
+
+Array ownership accounting is not recursive container finalization. The
+`rt_release` array branch decrements the header refcount and returns; even
+when the count reaches zero, it does not walk the entry buffer or release the
+stored keys and values. The array header and entry storage are arena/process-
+lifetime allocations, so this currently leaves nested managed payload counts
+unchanged when an entire array becomes unreachable.
+
+This differs from the implemented mutation paths. `rt_array_cow` copies
+active key/value pairs and calls `rt_share` for each copied key and value,
+then decrements the old array's owner count. `rt_array_unset` releases the
+removed key and value when a bucket is deleted from the mutated array. A
+`TYPE_REF` bucket is an important exception to ordinary payload counting:
+`rt_share` and `rt_release` deliberately do not change a reference
+cell's lifetime, because reference cells have no independent owner count.
+
+Therefore, the existence of release calls in `unset` or COW replacement
+paths must not be interpreted as support for releasing all contents at array
+refcount zero. Enabling recursive array finalization would require a complete
+owner-transfer audit for every array creation, copy, overwrite, pop/shift,
+unset, and nested-container path, plus a cycle policy. Until then, zero-count
+arrays are logically unowned for COW accounting but their entries and nested
+payload ownership are not recursively finalized; physical storage is not
+reclaimed.
+
 ### Required close/lifecycle regression matrix
 
 Before enabling the close continuation or object finalization, cover at least:
