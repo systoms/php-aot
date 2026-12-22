@@ -6962,6 +6962,22 @@ foreach ([0, -1] as $width) {
 }
 SRC
 , 'blocked|blocked|', 0],
+    'array_change_key_case_invalid_mode_throws_value_error' => [<<<'SRC'
+<?php
+foreach ([-1, 2] as $mode) {
+    try { array_change_key_case(['Ab' => 1], $mode); echo 'missed|'; }
+    catch (ValueError $exception) { echo 'blocked|'; }
+}
+SRC
+, 'blocked|blocked|', 0],
+
+    'array_is_list_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try { array_is_list('not-an-array'); echo 'missed'; }
+catch (TypeError $exception) { echo 'blocked'; }
+SRC
+, 'blocked', 0],
+
     'array_replace_non_array_base_throws_type_error' => [<<<'SRC'
 <?php
 try { array_replace('bad', ['x' => 1]); echo 'missed'; }
