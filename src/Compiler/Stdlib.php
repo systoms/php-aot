@@ -1684,7 +1684,9 @@ function printf($format, ...$args) {
 // Arrays
 // ---------------------------------------------------------------------------
 function in_array($needle, $haystack, $strict = false) {
-    if (!is_array($haystack)) return false;
+    if (!is_array($haystack)) {
+        throw new TypeError('in_array(): Argument #2 ($haystack) must be of type array');
+    }
     foreach ($haystack as $v) {
         if ($strict) {
             if ($v === $needle) return true;
@@ -1696,7 +1698,9 @@ function in_array($needle, $haystack, $strict = false) {
 }
 
 function array_search($needle, $haystack, $strict = false) {
-    if (!is_array($haystack)) return false;
+    if (!is_array($haystack)) {
+        throw new TypeError('array_search(): Argument #2 ($haystack) must be of type array');
+    }
     foreach ($haystack as $k => $v) {
         if ($strict) {
             if ($v === $needle) return $k;
@@ -2467,7 +2471,9 @@ function array_intersect_key($array, ...$arrays) {
 
 function array_count_values($array) {
     $out = [];
-    if (!is_array($array)) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_count_values(): Argument #1 ($array) must be of type array');
+    }
     foreach ($array as $v) {
         if (is_int($v) || is_string($v)) {
             if (isset($out[$v])) $out[$v] = $out[$v] + 1;
@@ -2479,7 +2485,9 @@ function array_count_values($array) {
 
 function array_column($array, $column_key, $index_key = null) {
     $out = [];
-    if (!is_array($array)) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_column(): Argument #1 ($array) must be of type array');
+    }
     foreach ($array as $row) {
         // PHP accepts both array rows and objects with accessible properties.
         // Keep the original row as the value when $column_key is null, while
