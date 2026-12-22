@@ -1128,4 +1128,4 @@ Regression tests cover accepted decimal/exponent forms and malformed values.
 
 ### Empty-needle string predicates and array boundary keys
 
-`str_contains()`, `str_starts_with()`, and `str_ends_with()` all return `true` for an empty needle, including when the haystack is empty. This is distinct from the empty-needle error raised by `strpos()` and its case-insensitive/reverse variants. Regression coverage now exercises all three predicates. `array_key_first()` and `array_key_last()` are also covered for sparse/mixed-key arrays, empty arrays (returning `null`), and non-array arguments (raising `TypeError`).
+`str_contains()`, `str_starts_with()`, and `str_ends_with()` all return `true` for an empty needle, including when the haystack is empty. This is distinct from the empty-needle error raised by `strpos()` and its case-insensitive/reverse variants. Regression coverage now exercises all three predicates. `array_key_first()` and `array_key_last()` are also covered for sparse/mixed-key arrays and empty arrays (returning `null`).
