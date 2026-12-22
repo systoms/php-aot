@@ -985,3 +985,20 @@ return-value behavior are unchanged by this validation change.
 `array_pop()` and `array_push()` now reject a non-array first argument with
 `TypeError`. `array_push()` also rejects calls that omit the value to append
 with `ArgumentCountError`. Regression coverage exercises these invalid calls.
+
+
+### `explode()` limits and empty separators
+
+`explode()` now raises `ValueError` for an empty separator instead of
+returning an empty array. Its optional limit is honored: zero is treated as
+one, a positive limit caps the number of returned elements while preserving
+the unsplit remainder in the final element, and a negative limit removes that
+many trailing elements from the unlimited split result. Regression tests cover
+positive, zero, and negative limits, including a negative limit that removes
+all elements.
+
+### `str_repeat()` negative counts
+
+`str_repeat()` now raises `ValueError` when the repetition count is
+negative rather than silently returning an empty string. Zero and positive
+counts retain the existing behavior.
