@@ -11209,7 +11209,7 @@ final class Compiler
         $invokeCls = $this->inferClass($cb);
         $isCallableExpr = $cb instanceof Expr\Closure || $cb instanceof Expr\ArrowFunction
             || $this->isFirstClassCallableExpr($cb)
-            || ($cb instanceof Expr\Variable && is_string($cb->name) && $this->scope->isClosureVar($cb->name))
+            || ($cb instanceof Expr\Variable && is_string($cb->name))
             || ($invokeCls !== null && isset($this->classes[$invokeCls]['methods']['__invoke']));
         if ($isCallableExpr) {
             $this->compileFuncCall(new Expr\FuncCall($cb, $callArgs));
