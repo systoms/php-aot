@@ -1605,6 +1605,7 @@ final class Runtime
         $asm->zero(X64::R10);
         $asm->movMem32FromR(X64::RAX, 24, X64::R10);
         $asm->addImm(X64::RAX, 32);
+        $asm->jmp('rt_alloc_header_done');
         $asm->label('rt_alloc_size_overflow');
         $asm->zero(X64::RAX);
         $asm->label('rt_alloc_header_done');
