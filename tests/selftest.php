@@ -3183,6 +3183,18 @@ $o .= flat(array_filter(['a' => 1, 'b' => 0, 'c' => 2], fn($k) => $k !== 'b', AR
 $o .= flat(array_filter(['a' => 1, 'b' => 0, 'c' => 2], fn($v, $k) => $v > 0 && $k !== 'a', ARRAY_FILTER_USE_BOTH));
 echo $o;
 SRC, 'a=1,c=2,|a=1,c=2,|c=2,', 0],
+    'array_user_comparison_ops' => [<<<'SRC'
+<?php
+function numericCompare($a, $b) { return intval($a) <=> intval($b); }
+function showKeys($a) { $s = ''; foreach ($a as $k => $v) $s .= $k . '=' . $v . ','; return $s; }
+$left = ['a' => 10, 'b' => 20, 'c' => 30, 'd' => 40];
+$right = [2, 30, 50];
+echo showKeys(array_udiff($left, $right, 'numericCompare')) . '|';
+echo showKeys(array_uintersect($left, $right, 'numericCompare')) . '|';
+echo showKeys(array_udiff(['x' => '02', 'y' => '3'], [2, 3], fn($a, $b) => intval($a) <=> intval($b)));
+SRC
+, 'a=10,b=20,d=40,|c=30,|', 0],
+
     'array_recursive_ops' => [<<<'SRC'
 <?php
 function fmt($v) {
