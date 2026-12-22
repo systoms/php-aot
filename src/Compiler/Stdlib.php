@@ -2480,7 +2480,7 @@ function array_udiff_uassoc($array, ...$args) {
         throw new TypeError('array_udiff_uassoc(): Argument #1 ($array) must be of type array');
     }
     if (count($args) < 3) {
-        throw new \\ArgumentCountError('array_udiff_uassoc() expects at least 4 arguments');
+        throw new \ArgumentCountError('array_udiff_uassoc() expects at least 4 arguments');
     }
     foreach ($args as $index => $other) {
         if ($index >= count($args) - 2) continue;
@@ -2516,7 +2516,7 @@ function array_uintersect_uassoc($array, ...$args) {
         throw new TypeError('array_uintersect_uassoc(): Argument #1 ($array) must be of type array');
     }
     if (count($args) < 3) {
-        throw new \\ArgumentCountError('array_uintersect_uassoc() expects at least 4 arguments');
+        throw new \ArgumentCountError('array_uintersect_uassoc() expects at least 4 arguments');
     }
     foreach ($args as $index => $other) {
         if ($index >= count($args) - 2) continue;
@@ -2556,7 +2556,7 @@ function array_udiff_assoc($array, ...$args) {
         throw new TypeError('array_udiff_assoc(): Argument #1 ($array) must be of type array');
     }
     if (count($args) < 2) {
-        throw new \\ArgumentCountError('array_udiff_assoc() expects at least 3 arguments');
+        throw new \ArgumentCountError('array_udiff_assoc() expects at least 3 arguments');
     }
     foreach ($args as $index => $other) {
         if ($index === count($args) - 1) continue;
@@ -2588,7 +2588,7 @@ function array_uintersect_assoc($array, ...$args) {
         throw new TypeError('array_uintersect_assoc(): Argument #1 ($array) must be of type array');
     }
     if (count($args) < 2) {
-        throw new \\ArgumentCountError('array_uintersect_assoc() expects at least 3 arguments');
+        throw new \ArgumentCountError('array_uintersect_assoc() expects at least 3 arguments');
     }
     foreach ($args as $index => $other) {
         if ($index === count($args) - 1) continue;
