@@ -2474,6 +2474,82 @@ function array_intersect_ukey($array, ...$args) {
     return $out;
 }
 
+function array_udiff_uassoc($array, ...$args) {
+    $out = [];
+    if (!is_array($array)) {
+        throw new TypeError('array_udiff_uassoc(): Argument #1 ($array) must be of type array');
+    }
+    if (count($args) < 3) {
+        throw new \\ArgumentCountError('array_udiff_uassoc() expects at least 4 arguments');
+    }
+    foreach ($args as $index => $other) {
+        if ($index >= count($args) - 2) continue;
+        if (!is_array($other)) {
+            throw new TypeError('array_udiff_uassoc(): Argument #' . ($index + 2) . ' must be of type array');
+        }
+    }
+    $keyCompare = array_pop($args);
+    $valueCompare = array_pop($args);
+    $keys = array_keys($array);
+    $n = count($keys);
+    for ($i = 0; $i < $n; $i = $i + 1) {
+        $k = $keys[$i];
+        $v = $array[$k];
+        $found = false;
+        foreach ($args as $other) {
+            foreach ($other as $ok => $ov) {
+                if ($keyCompare($k, $ok) === 0 && $valueCompare($v, $ov) === 0) {
+                    $found = true;
+                    break;
+                }
+            }
+            if ($found) break;
+        }
+        if (!$found) $out[$k] = __aot_array_raw_at($array, $i);
+    }
+    return $out;
+}
+
+function array_uintersect_uassoc($array, ...$args) {
+    $out = [];
+    if (!is_array($array)) {
+        throw new TypeError('array_uintersect_uassoc(): Argument #1 ($array) must be of type array');
+    }
+    if (count($args) < 3) {
+        throw new \\ArgumentCountError('array_uintersect_uassoc() expects at least 4 arguments');
+    }
+    foreach ($args as $index => $other) {
+        if ($index >= count($args) - 2) continue;
+        if (!is_array($other)) {
+            throw new TypeError('array_uintersect_uassoc(): Argument #' . ($index + 2) . ' must be of type array');
+        }
+    }
+    $keyCompare = array_pop($args);
+    $valueCompare = array_pop($args);
+    $keys = array_keys($array);
+    $n = count($keys);
+    for ($i = 0; $i < $n; $i = $i + 1) {
+        $k = $keys[$i];
+        $v = $array[$k];
+        $foundAll = true;
+        foreach ($args as $other) {
+            $found = false;
+            foreach ($other as $ok => $ov) {
+                if ($keyCompare($k, $ok) === 0 && $valueCompare($v, $ov) === 0) {
+                    $found = true;
+                    break;
+                }
+            }
+            if (!$found) {
+                $foundAll = false;
+                break;
+            }
+        }
+        if ($foundAll) $out[$k] = __aot_array_raw_at($array, $i);
+    }
+    return $out;
+}
+
 function array_udiff_assoc($array, ...$args) {
     $out = [];
     if (!is_array($array)) {
