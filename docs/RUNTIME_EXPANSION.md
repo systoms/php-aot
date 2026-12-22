@@ -1119,3 +1119,8 @@ fractional parts, and scientific-notation exponents. It accepts leading and
 trailing whitespace around an otherwise valid numeric string, while rejecting
 incomplete exponents, repeated decimal points, and trailing non-numeric text.
 Regression tests cover accepted decimal/exponent forms and malformed values.
+
+
+### `str_contains()` empty needles
+
+`str_contains()` now returns `true` when its needle is an empty string, including when the haystack is also empty. This follows the PHP 8 contract and is intentionally distinct from `strpos()`, which raises `ValueError` for an empty needle. Regression coverage checks empty/empty, non-empty/empty, present, and absent needles.
