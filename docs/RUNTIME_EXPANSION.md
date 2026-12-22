@@ -2221,3 +2221,25 @@ Required regression coverage before changing the ABI:
   exceptional completion.
 
 No runtime ownership code is changed by this audit.
+
+
+### By-reference return declaration guard
+
+The compiler's return-contract validation now rejects by-reference return
+declarations on functions, methods, and closures before code emission. The
+current routine ABI returns an ordinary tagged PHP value in RAX and does not
+carry a reference-box identity or aliasing contract. Accepting `function
+&name()` or `function &() {}` would therefore silently miscompile a
+reference-returning callable as a by-value callable. This guard is deliberately
+a compile-time error, not a partial implementation; support requires a
+separate reference-result ABI and caller-side alias binding. Self-tests cover
+function, method, and closure declarations.
+
+### Markdown-only CI filtering
+
+The Linux ELF and Windows PHP workflows ignore paths matching
+`**/*.md` for both push and pull-request events. A commit containing only
+Markdown changes therefore does not start either workflow. A commit that also
+changes PHP, tests, workflow files, or other non-Markdown paths still starts
+the workflows normally. Manual workflow dispatch, if added later, is not
+affected by these path filters.

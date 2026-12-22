@@ -160,6 +160,24 @@ foreach (['classes', 'rawClasses', 'functions', 'functionParamTypes', 'pendingCl
 }
 unset($cleanupAst, $cleanupCompiler, $cleanupReflection, $cleanupValue);
 
+// By-reference returns need a reference-result ABI; reject them before emission.
+foreach ([
+    '<?php function &unsupportedReferenceFunction() { $value = 1; return $value; }',
+    '<?php class UnsupportedReferenceMethod { function &value() { $value = 1; return $value; } }',
+    '<?php $callback = function &() { $value = 1; return $value; };',
+] as $referenceReturnSource) {
+    $referenceReturnRejected = false;
+    try {
+        $referenceReturnAst = (new ParserFactory())->createForNewestSupportedVersion()->parse($referenceReturnSource);
+        $referenceReturnCompiler = new Compiler(new X64(), new DataSection());
+        $referenceReturnCompiler->compileProgram($referenceReturnAst);
+    } catch (RuntimeException $exception) {
+        $referenceReturnRejected = strpos($exception->getMessage(), 'By-reference returns') !== false;
+    }
+    if (!$referenceReturnRejected) {
+        throw new RuntimeException('Compiler did not reject an unsupported by-reference return declaration');
+    }
+}
 
 function compileSource(string $source, ?string $baseDir = null, string $target = 'pe'): string
 {

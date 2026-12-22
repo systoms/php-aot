@@ -200,13 +200,18 @@ final class Compiler
 
             if ($node instanceof Stmt\Function_ || $node instanceof Stmt\ClassMethod
                 || $node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction) {
+                $label = $node instanceof Stmt\ClassMethod
+                    ? 'method ' . $node->name->toString()
+                    : ($node instanceof Stmt\Function_
+                        ? 'function ' . $node->name->toString() : 'closure');
+                if (!empty($node->byRef)) {
+                    throw new \RuntimeException(
+                        "By-reference returns on {$label} are not supported until the reference-result ABI is implemented"
+                    );
+                }
                 $type = $node->returnType;
                 if ($type instanceof Node\Identifier || $type instanceof Node\Name) {
                     $kind = strtolower($type->toString());
-                    $label = $node instanceof Stmt\ClassMethod
-                        ? 'method ' . $node->name->toString()
-                        : ($node instanceof Stmt\Function_
-                            ? 'function ' . $node->name->toString() : 'closure');
                     if ($kind === 'never') {
                         throw new \RuntimeException(
                             "Return type never on {$label} is not supported until all exit paths are verified"
