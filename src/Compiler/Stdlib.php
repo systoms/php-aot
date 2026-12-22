@@ -1813,6 +1813,28 @@ function array_all($array, $callback) {
     return true;
 }
 
+function array_first($array) {
+    if (!is_array($array)) {
+        throw new TypeError('array_first(): Argument #1 ($array) must be of type array');
+    }
+    foreach ($array as $value) return $value;
+    return null;
+}
+
+function array_last($array) {
+    if (!is_array($array)) {
+        throw new TypeError('array_last(): Argument #1 ($array) must be of type array');
+    }
+    $found = false;
+    $last = null;
+    foreach ($array as $value) {
+        $last = $value;
+        $found = true;
+    }
+    if (!$found) return null;
+    return $last;
+}
+
 function array_fill($start, $count, $value) {
     $out = [];
     for ($i = 0; $i < $count; $i = $i + 1) {
