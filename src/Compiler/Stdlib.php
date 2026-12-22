@@ -557,6 +557,9 @@ function str_decrement($string) {
 
 function str_repeat($s, $times) {
     if (!is_string($s)) $s = '' . $s;
+    if ($times < 0) {
+        throw new ValueError('str_repeat(): Argument #2 ($times) must be greater than or equal to 0');
+    }
     $out = '';
     for ($i = 0; $i < $times; $i = $i + 1) $out = $out . $s;
     return $out;
@@ -615,18 +618,31 @@ function str_replace($search, $replace, $subject) {
 function explode($separator, $string, $limit = null) {
     if (!is_string($separator)) $separator = '' . $separator;
     if (!is_string($string)) $string = '' . $string;
-    if ($separator === '') return [];
+    if ($separator === '') {
+        throw new ValueError('explode(): Argument #1 ($separator) must not be empty');
+    }
+    if ($limit === 0) $limit = 1;
     $parts = [];
     $pos = 0;
     $n = strlen($string);
+    $separatorLength = strlen($separator);
     while (true) {
+        if ($limit !== null && $limit > 0 && count($parts) >= $limit - 1) {
+            $parts[] = substr($string, $pos);
+            break;
+        }
         $p = strpos($string, $separator, $pos);
         if ($p === false) {
             $parts[] = substr($string, $pos);
             break;
         }
         $parts[] = substr($string, $pos, $p - $pos);
-        $pos = $p + strlen($separator);
+        $pos = $p + $separatorLength;
+    }
+    if ($limit !== null && $limit < 0) {
+        $keep = count($parts) + $limit;
+        if ($keep <= 0) return [];
+        return array_slice($parts, 0, $keep);
     }
     return $parts;
 }
