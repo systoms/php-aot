@@ -627,3 +627,13 @@ original fixed and variadic values, while the caller observes its mutations.
 This specifically exercises the static-method wrapper's mixed fixed/variadic
 stack capture boundary and remains focused snapshot/COW coverage, not a claim
 about complete generator lifecycle or GC support.
+
+### Static generator-method variadic register/stack boundary coverage
+
+A static generator-method fixture with a variadic-only signature now places
+variadic values across the four user-argument registers and the stack tail.
+It mutates an array from the register-resident portion and another from the
+stack-resident portion after generator creation but before the first resume.
+The body must observe both original values while the caller retains both
+mutations. This checks the variadic capture transition at the register/stack
+boundary; it is not a broader lifecycle or GC guarantee.
