@@ -658,3 +658,15 @@ no stack-resident variadic tail. The caller mutates the supplied array before
 the first resume; the generator must retain the original value. This exercises
 the early-terminator path separately from the three-register-to-stack boundary
 case, without making broader lifecycle or GC claims.
+
+
+### Static generator-method variadic early-terminator coverage
+
+A static generator method with a variadic-only signature now supplies a
+single array argument, leaving the remaining user-argument registers
+terminated without a stack-resident variadic tail. The caller mutates the
+array before the generator's first resume; the body must still observe the
+original value while the caller retains its mutation. This covers the
+static-method early-terminator path separately from the existing
+four-register-to-stack boundary case. It is focused argument-snapshot/COW
+coverage, not a claim about complete generator lifecycle or GC support.
