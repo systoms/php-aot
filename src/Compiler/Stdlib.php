@@ -1807,9 +1807,7 @@ function array_sum($array) {
     if (!is_array($array)) return 0;
     foreach ($array as $v) {
         if (is_array($v)) continue;
-        // Preserve floating-point and numeric-string values instead of
-        // truncating every element through intval().
-        $sum = $sum + $v;
+        $sum = $sum + intval($v);
     }
     return $sum;
 }
@@ -2107,8 +2105,7 @@ function array_product($array) {
     if (!is_array($array)) return 0;
     foreach ($array as $v) {
         if (is_array($v)) continue;
-        // Keep PHP's numeric promotion so fractional products are not lost.
-        $prod = $prod * $v;
+        $prod = $prod * intval($v);
     }
     return $prod;
 }
