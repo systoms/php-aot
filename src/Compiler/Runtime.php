@@ -3054,9 +3054,9 @@ final class Runtime
         $asm->addImm(X64::RAX, 64);
         $asm->cmpRR(X64::R8, X64::RAX);
         $asm->jne('rt_array_set_grow_realloc');
+        $asm->label('rt_array_set_grow_copy_alloc');
         $asm->movRFromBp(X64::RCX, -64);
         $asm->shlImm(X64::RCX, 4);                     // new bytes
-        $asm->label('rt_array_set_grow_copy_alloc');
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc');
         $asm->addImm(X64::RSP, 32);
@@ -3331,9 +3331,9 @@ final class Runtime
         $asm->addImm(X64::RAX, 64);
         $asm->cmpRR(X64::R8, X64::RAX);
         $asm->jne('rt_array_append_arr_grow_realloc');
+        $asm->label('rt_array_append_arr_grow_copy_alloc');
         $asm->movRFromBp(X64::RCX, -40);
         $asm->shlImm(X64::RCX, 4);                     // new bytes
-        $asm->label('rt_array_append_arr_grow_copy_alloc');
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc');
         $asm->addImm(X64::RSP, 32);

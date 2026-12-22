@@ -1172,8 +1172,8 @@ allocator now preserves the original request independently and writes that
 value to the Runtime header, so `rt_realloc` copies and records the correct
 allocation extent. Its nested OS-realloc call also reserves the required
 32-byte Win64 shadow area. These corrections address the Linux stage2
-self-hosting crash and make the nested-call ABI explicit; they still require
-the current Linux and Windows CI runs to confirm runtime behavior.
+self-hosting crash and make the nested-call ABI explicit. Linux ELF CI and
+Windows PHP CI both pass for the corrected metadata implementation.
 
 
 ### Array-entry realloc failure fallback
@@ -1184,5 +1184,7 @@ platform allocator cannot resize the existing block, the old allocation is
 left intact and the runtime retries growth through its existing allocate-and-
 copy path. The array header is updated only after a successful resize or copy
 allocation, rather than publishing a null entries pointer after realloc
-failure. Deterministic out-of-memory injection is not yet part of the
-self-test harness.
+failure. The fallback labels precede the destination-size reload, so both
+paths recompute RCX after the failed realloc call before invoking rt_alloc;
+the fallback also re-enters the stack-reservation sequence. Deterministic
+out-of-memory injection is not yet part of the self-test harness.
