@@ -4250,6 +4250,28 @@ echo $generator->send('payload');
 SRC
 , 'received:payload', 0],
 
+    // send() on a fresh generator advances beyond its first yield, so a
+    // subsequent rewind() must be rejected without changing the current yield.
+    'generator_rewind_after_fresh_send_throws_without_restart' => [<<<'SRC'
+<?php
+function freshSendThenRewind() {
+    $received = yield 'ready';
+    yield 'received:' . $received;
+    yield 'later';
+}
+$generator = freshSendThenRewind();
+echo $generator->send('payload') . '|';
+try {
+    $generator->rewind();
+    echo 'missed|';
+} catch (Throwable $exception) {
+    echo 'blocked|';
+}
+echo ($generator->valid() ? 'Y' : 'N') . '|';
+echo $generator->current();
+SRC
+, 'received:payload|blocked|Y|received:payload', 0],
+
     // A second send replaces the pending sent value and resumes exactly once.
     'generator_repeated_send_replaces_pending_value' => [<<<'SRC'
 <?php
