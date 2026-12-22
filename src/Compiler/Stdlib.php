@@ -201,7 +201,10 @@ function is_numeric($v) {
     return true;
 }
 
-function intval($v) {
+function intval($v, $base = 10) {
+    if ($base !== 0 && ($base < 2 || $base > 36)) {
+        throw new ValueError('intval(): Argument #2 ($base) must be between 2 and 36, or 0');
+    }
     if (is_int($v)) return $v;
     if (is_bool($v)) { if ($v) return 1; return 0; }
     if (is_array($v)) { if (count($v) > 0) return 1; return 0; }
@@ -211,19 +214,32 @@ function intval($v) {
     $n = strlen($s);
     $i = 0;
     $neg = false;
-    if ($i < $n) {
-        $c = $s[$i];
-        if ($c === '-' || $c === '+') {
-            if ($c === '-') $neg = true;
-            $i = $i + 1;
-        }
+    if ($i < $n && ($s[$i] === '-' || $s[$i] === '+')) {
+        if ($s[$i] === '-') $neg = true;
+        $i = $i + 1;
     }
+    if ($base === 0) {
+        $base = 10;
+        if ($i + 1 < $n && $s[$i] === '0') {
+            $prefix = $s[$i + 1];
+            if ($prefix === 'x' || $prefix === 'X') { $base = 16; $i = $i + 2; }
+            elseif ($prefix === 'b' || $prefix === 'B') { $base = 2; $i = $i + 2; }
+            elseif ($prefix === 'o' || $prefix === 'O') { $base = 8; $i = $i + 2; }
+            else $base = 8;
+        }
+    } elseif ($base === 16 && $i + 1 < $n && $s[$i] === '0' && ($s[$i + 1] === 'x' || $s[$i + 1] === 'X')) {
+        $i = $i + 2;
+    } elseif ($base === 2 && $i + 1 < $n && $s[$i] === '0' && ($s[$i + 1] === 'b' || $s[$i + 1] === 'B')) {
+        $i = $i + 2;
+    }
+    $digits = '0123456789abcdefghijklmnopqrstuvwxyz';
     $val = 0;
     $any = false;
     while ($i < $n) {
-        $o = ord($s[$i]);
-        if ($o < 48 || $o > 57) break;
-        $val = $val * 10 + ($o - 48);
+        $ch = strtolower($s[$i]);
+        $digit = strpos($digits, $ch);
+        if ($digit === false || $digit >= $base) break;
+        $val = $val * $base + $digit;
         $any = true;
         $i = $i + 1;
     }
