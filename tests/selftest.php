@@ -405,9 +405,13 @@ echo (json_validate('null') ? 'T' : 'F') . '|';
 echo (json_validate('false') ? 'T' : 'F') . '|';
 echo (json_validate('[1,2,3]') ? 'T' : 'F') . '|';
 echo (json_validate('{bad json}') ? 'T' : 'F') . '|';
-echo (json_validate('') ? 'T' : 'F');
+echo (json_validate('') ? 'T' : 'F') . '|';
+echo (json_validate('  {"x": [1, true]}  ') ? 'T' : 'F') . '|';
+echo (json_validate('{"x":1} trailing') ? 'T' : 'F') . '|';
+echo (json_validate('[1,]') ? 'T' : 'F') . '|';
+echo (json_validate('01') ? 'T' : 'F');
 SRC
-, 'T|T|T|T|F|F', 0],
+, 'T|T|T|T|F|F|T|F|F|F', 0],
 
     'array_list_and_key_boundary_helpers' => [<<<'SRC'
 <?php
