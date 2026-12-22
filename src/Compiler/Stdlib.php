@@ -2636,8 +2636,10 @@ function _aot_merge_recursive_two($a, $b) {
 
 function array_merge_recursive(...$arrays) {
     $out = [];
-    foreach ($arrays as $arr) {
-        if (!is_array($arr)) continue;
+    foreach ($arrays as $index => $arr) {
+        if (!is_array($arr)) {
+            throw new TypeError('array_merge_recursive(): Argument #' . ($index + 1) . ' must be of type array');
+        }
         $out = _aot_merge_recursive_two($out, $arr);
     }
     return $out;
@@ -2661,9 +2663,14 @@ function _aot_replace_recursive_two($base, $rep) {
 }
 
 function array_replace_recursive($array, ...$replacements) {
-    $out = is_array($array) ? $array : [];
-    foreach ($replacements as $rep) {
-        if (!is_array($rep)) continue;
+    if (!is_array($array)) {
+        throw new TypeError('array_replace_recursive(): Argument #1 ($array) must be of type array');
+    }
+    $out = $array;
+    foreach ($replacements as $index => $rep) {
+        if (!is_array($rep)) {
+            throw new TypeError('array_replace_recursive(): Argument #' . ($index + 2) . ' must be of type array');
+        }
         $out = _aot_replace_recursive_two($out, $rep);
     }
     return $out;
