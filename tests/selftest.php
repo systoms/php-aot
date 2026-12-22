@@ -411,9 +411,11 @@ echo (json_validate('') ? 'T' : 'F') . '|';
 echo (json_validate('  {"x": [1, true]}  ') ? 'T' : 'F') . '|';
 echo (json_validate('{"x":1} trailing') ? 'T' : 'F') . '|';
 echo (json_validate('[1,]') ? 'T' : 'F') . '|';
-echo (json_validate('01') ? 'T' : 'F');
+echo (json_validate('01') ? 'T' : 'F') . '|';
+echo (json_validate('-0') ? 'T' : 'F') . '|';
+echo (json_validate('-01') ? 'T' : 'F');
 SRC
-, 'T|T|T|T|F|F|T|F|F|F', 0],
+, 'T|T|T|T|F|F|T|F|F|F|T|F', 0],
 
     'array_walk_by_reference' => [<<<'SRC'
 <?php
