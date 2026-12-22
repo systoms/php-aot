@@ -1098,3 +1098,15 @@ when the padding mode is not `STR_PAD_LEFT`, `STR_PAD_RIGHT`, or
 `STR_PAD_BOTH`. `substr_count()` now raises `ValueError` for an empty
 needle instead of returning zero. Regression tests cover all three invalid
 argument cases.
+
+
+### Base-aware integer conversion
+
+`intval()` now accepts its optional base argument, validates bases from 2
+through 36 (or 0 for automatic detection), and parses signed strings using
+the selected radix. Automatic mode recognizes decimal, hexadecimal, binary,
+and octal prefixes; explicit hexadecimal and binary modes accept their
+standard prefixes. Parsing stops at the first character that is not a valid
+digit for the selected base. Invalid bases raise `ValueError`. Regression
+tests cover explicit and automatic bases, signs, prefixes, invalid digits,
+and invalid-base errors.
