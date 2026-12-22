@@ -451,6 +451,16 @@ try {
 SRC
 , 'blocked', 0],
 
+    'array_merge_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_merge([1], 'not-an-array');
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
     'array_key_exists_non_array_throws_type_error' => [<<<'SRC'
 <?php
 try {
