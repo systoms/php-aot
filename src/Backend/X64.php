@@ -401,7 +401,10 @@ final class X64
     /** cmp r64, imm32 */
     public function cmpImm(int $reg, int $imm32): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0x81)->byte(0xF8 | ($reg & 7))->i32($imm32);
+        // Group-1 opcode extension /7 occupies the ModRM reg field. REX.R
+        // must remain clear; only REX.B extends the r/m register operand.
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0x81)->byte(0xF8 | ($reg & 7))->i32($imm32);
         return $this;
     }
 
