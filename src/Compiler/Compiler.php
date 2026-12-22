@@ -2741,6 +2741,10 @@ final class Compiler
         // rt_throw already popped this handler and restored the live frame.
         $asm->label($frameExceptionLabel);
         $this->emitFrameSlotReleases($scope);
+        // rt_throw takes the pending exception in RCX; reload it because
+        // rt_release used RCX while dropping the frame's local owners.
+        $asm->leaRip(X64::R10, '__aot_exc');
+        $asm->movRFromMem0(X64::RCX, X64::R10);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_throw');
         $asm->addImm(X64::RSP, 32);
@@ -3744,6 +3748,10 @@ final class Compiler
 
         $asm->label($frameExceptionLabel);
         $this->emitFrameSlotReleases($scope);
+        // rt_throw takes the pending exception in RCX; reload it because
+        // rt_release used RCX while dropping the frame's local owners.
+        $asm->leaRip(X64::R10, '__aot_exc');
+        $asm->movRFromMem0(X64::RCX, X64::R10);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_throw');
         $asm->addImm(X64::RSP, 32);
