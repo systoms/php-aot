@@ -1531,14 +1531,17 @@ final class Compiler
         $asm->movToBp(-16, X64::RDX);           // name string
         $asm->movToBp(-24, X64::R8);            // value (return value)
         $asm->movToBp(-32, X64::R9);            // 1 when caller shared the incoming value
+        // This helper owns one incoming RHS owner (retained by the caller or
+        // transferred from a COW writeback). Every path must either publish it
+        // into a declared slot or consume it before returning/throwing.
         $asm->testRR(X64::RCX, X64::RCX);
-        $asm->je('__aot_ps_done');
+        $asm->je('__aot_ps_drop_value');
         $asm->movRR(X64::R10, X64::RCX);
         $asm->andImm(X64::R10, 0xF);
-        $asm->jne('__aot_ps_done');
+        $asm->jne('__aot_ps_drop_value');
         $asm->movRFromMem0(X64::R10, X64::RCX);
         $asm->cmpImm(X64::R10, Value::TYPE_OBJECT);
-        $asm->jne('__aot_ps_done');
+        $asm->jne('__aot_ps_drop_value');
         $asm->movRFromMem32(X64::R10, X64::RCX, Value::OBJECT_CLASS_ID_OFFSET); // tagged class id
         foreach ($byId as $id => $className) {
             $next = '__aot_ps_next_' . $id;
@@ -1547,7 +1550,7 @@ final class Compiler
             $asm->jmp('__aot_ps_class_' . $id);
             $asm->label($next);
         }
-        $asm->jmp('__aot_ps_done');
+        $asm->jmp('__aot_ps_drop_value');
         foreach ($byId as $id => $className) {
             $asm->label('__aot_ps_class_' . $id);
             $props = $this->classes[$className]['propIndex'] ?? [];
@@ -1576,13 +1579,39 @@ final class Compiler
                     $asm->subImm(X64::RSP, 32);
                     $asm->call('rt_dispatch');
                     $asm->addImm(X64::RSP, 32);
-                    $asm->movRR(X64::R11, X64::RAX);
+                    $asm->movToBp(-40, X64::RAX); // preserve dispatched setter across rt_try_push
+                    $hookException = '__aot_ps_hook_exception_' . $id . '_' . $pi;
+                    $asm->leaRip(X64::RCX, $hookException);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_try_push');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->movRFromBp(X64::R11, -40);
                     $asm->movRFromBp(X64::RCX, -8);
                     $asm->movRFromBp(X64::RDX, -24);
                     $asm->subImm(X64::RSP, 32);
                     $asm->callReg(X64::R11);
                     $asm->addImm(X64::RSP, 32);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_try_pop');
+                    $asm->addImm(X64::RSP, 32);
+                    // The setter parameter has its own frame owner; consume
+                    // the helper's independent incoming owner after the call.
+                    $asm->movRFromBp(X64::RCX, -24);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_release');
+                    $asm->addImm(X64::RSP, 32);
                     $asm->jmp('__aot_ps_done');
+                    $asm->label($hookException);
+                    $asm->movRFromBp(X64::RCX, -24);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_release');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->leaRip(X64::R10, '__aot_exc');
+                    $asm->movRFromMem0(X64::RCX, X64::R10);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_throw');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->int3();
                     $asm->label($skipHook);
                 }
                 // Nested writes through a value-returning getter are forbidden by PHP.
@@ -1600,7 +1629,12 @@ final class Compiler
                     $asm->subImm(X64::RSP, 32);
                     $asm->call('rt_new_string');
                     $asm->addImm(X64::RSP, 32);
-                    $asm->movRR(X64::RCX, X64::RAX);
+                    $asm->movToBp(-40, X64::RAX);
+                    $asm->movRFromBp(X64::RCX, -24);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_release');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->movRFromBp(X64::RCX, -40);
                     $asm->subImm(X64::RSP, 32);
                     $asm->call('rt_throw');
                     $asm->addImm(X64::RSP, 32);
@@ -1661,7 +1695,7 @@ final class Compiler
                 } else {
                     // Without __unset, an UNDEF write must remain a no-op;
                     // __set is only for ordinary dynamic-property assignment.
-                    $asm->je('__aot_ps_done');
+                    $asm->je('__aot_ps_drop_value');
                 }
                 $asm->label('__aot_ps_magic_set_' . $id);
                 if ($magicSet !== null) {
@@ -1671,17 +1705,49 @@ final class Compiler
                     $asm->subImm(X64::RSP, 32);
                     $asm->call('rt_dispatch');
                     $asm->addImm(X64::RSP, 32);
-                    $asm->movRR(X64::R11, X64::RAX);
+                    $asm->movToBp(-40, X64::RAX); // preserve dispatched __set across rt_try_push
+                    $magicException = '__aot_ps_magic_exception_' . $id;
+                    $asm->leaRip(X64::RCX, $magicException);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_try_push');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->movRFromBp(X64::R11, -40);
                     $asm->movRFromBp(X64::RCX, -8);
                     $asm->movRFromBp(X64::RDX, -16);
                     $asm->movRFromBp(X64::R8, -24);
                     $asm->subImm(X64::RSP, 32);
                     $asm->callReg(X64::R11);
                     $asm->addImm(X64::RSP, 32);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_try_pop');
+                    $asm->addImm(X64::RSP, 32);
+                    // __set's parameter binding retained its own owner.
+                    $asm->movRFromBp(X64::RCX, -24);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_release');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->jmp('__aot_ps_done');
+                    $asm->label($magicException);
+                    $asm->movRFromBp(X64::RCX, -24);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_release');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->leaRip(X64::R10, '__aot_exc');
+                    $asm->movRFromMem0(X64::RCX, X64::R10);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_throw');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->int3();
                 }
             }
-            $asm->jmp('__aot_ps_done');
+            $asm->jmp('__aot_ps_drop_value');
         }
+        // Missing-property writes without __set discard their incoming owner.
+        $asm->label('__aot_ps_drop_value');
+        $asm->movRFromBp(X64::RCX, -24);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
         $asm->label('__aot_ps_done');
         $asm->movRFromBp(X64::RAX, -24);
         $asm->movRR(X64::RSP, X64::RBP);
