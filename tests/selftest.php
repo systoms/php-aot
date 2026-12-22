@@ -7090,6 +7090,24 @@ catch (ValueError $exception) { echo 'blocked'; }
 SRC
 , 'blocked', 0],
 
+
+    'intval_base_decimal_prefix_and_sign' => [<<<'SRC'
+<?php
+echo intval('  -42tail ') . '|' . intval('0x2a', 0) . '|' . intval('0b1011', 0) . '|' . intval('077', 0) . '|' . intval('0x2a', 16);
+SRC
+, '-42|42|11|63|42', 0],
+    'intval_base_digits_stop_at_invalid_character' => [<<<'SRC'
+<?php
+echo intval('1fZ', 16) . '|' . intval('10102', 2) . '|' . intval('z!', 36) . '|' . intval('xyz', 10);
+SRC
+, '31|10|35|0', 0],
+    'intval_invalid_base_throws_value_error' => [<<<'SRC'
+<?php
+try { intval('10', 1); echo 'missed'; }
+catch (ValueError $exception) { echo 'blocked'; }
+SRC
+, 'blocked', 0],
+
 ];
 
 // Optional --target=linux runs the suite against the ELF64 backend (inside
