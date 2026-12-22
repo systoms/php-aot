@@ -365,6 +365,62 @@ try {
 SRC
 , 'blocked', 0],
 
+    'array_chunk_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_chunk('not-an-array', 2);
+    echo 'missed';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_chunk_zero_length_throws_value_error' => [<<<'SRC'
+<?php
+try {
+    array_chunk([1, 2], 0);
+    echo 'missed';
+} catch (ValueError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_chunk_negative_length_throws_value_error' => [<<<'SRC'
+<?php
+try {
+    array_chunk([1, 2], -1);
+    echo 'missed';
+} catch (ValueError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_change_key_case_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_change_key_case('not-an-array');
+    echo 'missed';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_splice_non_array_throws_type_error' => [<<<'SRC'
+<?php
+$value = 42;
+try {
+    array_splice($value, 0);
+    echo 'missed';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
     'array_keys_non_array_throws_type_error' => [<<<'SRC'
 <?php
 try {
