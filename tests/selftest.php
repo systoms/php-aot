@@ -358,6 +358,15 @@ foreach ($checks as $check) {
 SRC
 , 'blocked|blocked|blocked|blocked|', 0],
 
+    'str_contains_empty_needle_matches' => [<<<'SRC'
+<?php
+echo (str_contains('abc', '') ? 'T' : 'F') . '|';
+echo (str_contains('', '') ? 'T' : 'F') . '|';
+echo (str_contains('abc', 'b') ? 'T' : 'F') . '|';
+echo (str_contains('abc', 'z') ? 'T' : 'F');
+SRC
+, 'T|T|T|F', 0],
+
     'strrpos_positive_and_negative_offsets' => [<<<'SRC'
 <?php
 echo strrpos('ababa', 'a') . '|';
