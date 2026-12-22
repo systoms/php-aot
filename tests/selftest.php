@@ -4302,6 +4302,31 @@ echo $generator->throw(new Exception('fresh'));
 SRC
 , 'caught:fresh', 0],
 
+    // A fresh throw() that reaches a caught first yield advances the generator;
+    // rewind() must reject restarting it and preserve the caught yield.
+    'generator_rewind_after_fresh_throw_throws_without_restart' => [<<<'SRC'
+<?php
+function freshThrowThenRewind() {
+    try {
+        yield 'not-visible';
+    } catch (Exception $exception) {
+        yield 'caught:' . $exception->getMessage();
+    }
+    yield 'later';
+}
+$generator = freshThrowThenRewind();
+echo $generator->throw(new Exception('fresh')) . '|';
+try {
+    $generator->rewind();
+    echo 'missed|';
+} catch (Throwable $exception) {
+    echo 'blocked|';
+}
+echo ($generator->valid() ? 'Y' : 'N') . '|';
+echo $generator->current();
+SRC
+, 'caught:fresh|blocked|Y|caught:fresh', 0],
+
     // Once an exception escapes, later next()/valid() calls must not restart the body.
     'generator_uncaught_exception_terminal_next_is_noop' => [<<<'SRC'
 <?php
