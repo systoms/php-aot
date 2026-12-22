@@ -165,6 +165,16 @@ confused with complete object finalization:
 | Object property lifetime | Property slots contain ordinary tagged values. | There is no finalizer that walks properties, releases nested managed values, or invokes PHP destructors. |
 | Parameters, returns, closures, and generators | Specialized temporary, capture, and transfer paths call the generic ownership helpers in selected paths. | A complete slot-by-slot ownership matrix, including exceptional exits and generator edge cases, is still required before finalization. |
 
+The clone path copies the class-id slot and each declared property slot,
+calling `rt_share` on every copied value. For ordinary arrays, strings, and
+objects this creates the clone's corresponding payload owner. For a
+`TYPE_REF` property it intentionally copies the same box pointer because
+`rt_share` does not count reference cells. PHP's shallow-clone reference
+semantics therefore require the source and clone to observe the same cell.
+The `object_clone_preserves_reference_property_alias` fixture verifies both
+directions of mutation after cloning. It protects reference identity only;
+it does not establish reference-cell reclamation or object finalization.
+
 The object refs field is therefore active accounting metadata, not a complete
 lifecycle protocol. Adding finalization to the zero-count path now would be
 unsafe until all object-valued slot classes and transfer paths are audited.

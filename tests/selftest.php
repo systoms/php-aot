@@ -5238,6 +5238,9 @@ SRC, '11011111', 0],
         ['<?php class CloneNestedLeaf { public $value = 1; } class CloneNestedHolder { public $leaf; } $holder = new CloneNestedHolder(); $holder->leaf = new CloneNestedLeaf(); $copy = clone $holder; $copy->leaf->value = 9; echo $holder->leaf->value . "|" . $copy->leaf->value . "|" . ($holder->leaf === $copy->leaf ? "T" : "F");', '9|9|T', 0],
     'object_clone_array_property_remains_copy_on_write' =>
         ['<?php class CloneArrayHolder { public $items = [1, 2]; } $holder = new CloneArrayHolder(); $copy = clone $holder; $copy->items[] = 3; echo count($holder->items) . "|" . count($copy->items);', '2|3', 0],
+    // Cloning an object copies a reference property's box identity, not its payload value.
+    'object_clone_preserves_reference_property_alias' =>
+        ['<?php class CloneReferencePropertyBox { public $value; } $shared = 1; $source = new CloneReferencePropertyBox(); $source->value =& $shared; $copy = clone $source; $shared = 7; echo $source->value . "|" . $copy->value . "|"; $copy->value = 9; echo $shared . "|" . $source->value;', '7|7|9|9', 0],
     'object_clone_and_original_owners_release_independently' =>
         ['<?php class ObjectCloneOwnerProbe { public $value = 1; } $original = new ObjectCloneOwnerProbe(); $alias = $original; $clone = clone $original; unset($original); $alias->value = 8; $clone->value = 9; unset($alias); echo $clone->value;', '9', 0],
     'object_nested_array_replacement_preserves_external_alias' =>
