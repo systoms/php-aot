@@ -2032,3 +2032,37 @@ Regression coverage needed before changing these paths:
   missing finalizers make value-only tests insufficient.
 
 No runtime ownership code is changed by this audit.
+
+
+### Property concatenation writeback ownership audit
+
+The ordinary property assignment path and the raw COW writeback path have
+different ownership handling. `compilePropertyAssign()` is also used by
+compound concatenation assignment (`$object->property .= $suffix` and
+`Class::$property .= $suffix`): the concat result is already owned by the
+write and the caller passes `share=false`.
+
+For a statically resolved declared instance property, the normal
+`compilePropertyAssign()` branch releases the previous property value only
+inside `if ($share)`. The statically resolved dynamic-name branch has the
+same condition. `compileStaticPropertyAssign()` likewise releases the old
+static cell only when `$share` is true. Thus the concat transfer path writes
+the newly allocated result into the property but drops the old pointer without
+a matching `rt_release`. This leaks one old string/array/object owner per
+such overwrite. It is an owner-count leak, not evidence of a dangling pointer.
+
+The corresponding raw COW property writeback helper,
+`emitPropertyRawStoreFromSlot()`, already uses the correct transfer rule:
+compare old and new values, release the old owner only when they differ, then
+store the transferred result. The dynamic runtime setter also compares values
+and releases the previous slot on replacement even when the incoming value
+was transferred. The gap is specifically in the compiler's direct known-slot
+and static-cell compound-assignment paths.
+
+Existing selftests cover observable value semantics for object and static
+property concat assignment (including preserving an external alias and
+self-append), but do not assert reference-count balance. A regression test
+that checks only output will therefore pass despite this leak. A targeted
+owner-count assertion or runtime ownership diagnostic is needed to verify the
+fix, alongside the existing concat cases. No runtime ownership code is
+changed by this audit.
