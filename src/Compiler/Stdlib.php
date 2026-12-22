@@ -1759,7 +1759,9 @@ function array_push(&$array, ...$values) {
 function array_merge(...$arrays) {
     $out = [];
     foreach ($arrays as $arr) {
-        if (!is_array($arr)) continue;
+        if (!is_array($arr)) {
+            throw new TypeError('array_merge(): Argument must be of type array');
+        }
         $keys = array_keys($arr);
         $n = count($keys);
         for ($i = 0; $i < $n; $i = $i + 1) {
