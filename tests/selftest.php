@@ -6565,6 +6565,38 @@ var_export($generator->current());
 SRC
 , 'early-next|N|NULL', 0],
 
+    'explode_limit_semantics' => [<<<'SRC'
+<?php
+echo implode('|', explode(',', 'a,b,c,d')) . '|';
+echo implode('|', explode(',', 'a,b,c,d', 2)) . '|';
+echo implode('|', explode(',', 'a,b,c,d', 0)) . '|';
+echo implode('|', explode(',', 'a,b,c,d', -1)) . '|';
+echo implode('|', explode(',', 'a,b,c,d', -2)) . '|';
+echo count(explode(',', 'a,b,c,d', -4));
+SRC
+, 'a|b|c|d|a|b,c,d|a,b,c,d|a|b|c|a|b|0', 0],
+
+    'explode_empty_separator_throws_value_error' => [<<<'SRC'
+<?php
+try {
+    explode('', 'abc');
+    echo 'missed';
+} catch (ValueError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'str_repeat_negative_count_throws_value_error' => [<<<'SRC'
+<?php
+try {
+    str_repeat('x', -1);
+    echo 'missed';
+} catch (ValueError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
 
 ];
 
