@@ -484,6 +484,30 @@ try {
 }
 SRC
 , 'blocked', 0],
+    'array_shift_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    $items = 'not-an-array';
+    array_shift($items);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_unshift_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    $items = 'not-an-array';
+    array_unshift($items, 1);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
     'array_merge_non_array_throws_type_error' => [<<<'SRC'
 <?php
 try {
