@@ -3057,6 +3057,7 @@ final class Runtime
         $asm->movRFromBp(X64::RCX, -64);
         $asm->shlImm(X64::RCX, 4);                     // new bytes
         $asm->subImm(X64::RSP, 32);
+        $asm->label('rt_array_set_grow_copy_alloc');
         $asm->call('rt_alloc');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-72, X64::RAX);                  // new entries
@@ -3091,6 +3092,9 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_realloc');
         $asm->addImm(X64::RSP, 32);
+        // On failure, keep the old buffer and retry via allocate-and-copy.
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_array_set_grow_copy_alloc');
         $asm->movRFromBp(X64::R10, -8);
         $asm->movMem32FromR(X64::R10, 24, X64::RAX);   // update entries ptr
         $asm->movRFromBp(X64::R11, -64);
@@ -3330,6 +3334,7 @@ final class Runtime
         $asm->movRFromBp(X64::RCX, -40);
         $asm->shlImm(X64::RCX, 4);                     // new bytes
         $asm->subImm(X64::RSP, 32);
+        $asm->label('rt_array_append_arr_grow_copy_alloc');
         $asm->call('rt_alloc');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-72, X64::RAX);                  // new entries
@@ -3364,6 +3369,9 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_realloc');
         $asm->addImm(X64::RSP, 32);
+        // Keep the old buffer valid and fall back to allocate-and-copy.
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_array_append_arr_grow_copy_alloc');
         $asm->movRFromBp(X64::R10, -8);
         $asm->movMem32FromR(X64::R10, 24, X64::RAX);   // entries
         $asm->movRFromBp(X64::R11, -40);

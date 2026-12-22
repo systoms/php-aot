@@ -1174,3 +1174,15 @@ allocation extent. Its nested OS-realloc call also reserves the required
 32-byte Win64 shadow area. These corrections address the Linux stage2
 self-hosting crash and make the nested-call ABI explicit; they still require
 the current Linux and Windows CI runs to confirm runtime behavior.
+
+
+### Array-entry realloc failure fallback
+
+Both external-entry growth paths (`rt_array_set()` and
+`rt_array_append_arr()`) now check the result of `rt_realloc()`. If the
+platform allocator cannot resize the existing block, the old allocation is
+left intact and the runtime retries growth through its existing allocate-and-
+copy path. The array header is updated only after a successful resize or copy
+allocation, rather than publishing a null entries pointer after realloc
+failure. Deterministic out-of-memory injection is not yet part of the
+self-test harness.
