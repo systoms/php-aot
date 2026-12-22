@@ -451,6 +451,39 @@ try {
 SRC
 , 'blocked', 0],
 
+    'array_pop_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    $value = 7;
+    array_pop($value);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_push_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    $value = 7;
+    array_push($value, 1);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_push_requires_at_least_one_value' => [<<<'SRC'
+<?php
+try {
+    $items = [1];
+    array_push($items);
+    echo 'missing';
+} catch (Exception $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
     'array_merge_non_array_throws_type_error' => [<<<'SRC'
 <?php
 try {
