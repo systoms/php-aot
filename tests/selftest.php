@@ -7108,6 +7108,21 @@ catch (ValueError $exception) { echo 'blocked'; }
 SRC
 , 'blocked', 0],
 
+
+    'is_numeric_exponent_and_decimal_forms' => [<<<'SRC'
+<?php
+$values = ['1e3', '-2.5E-2', '.5', '5.', '+6.02e23', ' 12.5 '];
+foreach ($values as $value) echo is_numeric($value) ? '1' : '0';
+echo '|';
+SRC
+, '111111|', 0],
+    'is_numeric_rejects_incomplete_exponents_and_malformed_values' => [<<<'SRC'
+<?php
+$values = ['1e', '1e+', '.', '+', '1.2.3', '1e2x', '1 2', ''];
+foreach ($values as $value) echo is_numeric($value) ? '1' : '0';
+SRC
+, '00000000', 0],
+
 ];
 
 // Optional --target=linux runs the suite against the ELF64 backend (inside
