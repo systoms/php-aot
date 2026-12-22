@@ -1134,3 +1134,8 @@ Regression tests cover accepted decimal/exponent forms and malformed values.
 ### `trim()`, `ltrim()`, and `rtrim()` character ranges
 
 The optional character-list argument now recognizes ascending byte ranges written as `start..end` (for example, `a..z` and `0..9`) in addition to individual literal characters. The range parser is shared by all three trimming functions. Regression coverage checks left, right, and two-sided trimming while preserving characters outside the selected range.
+
+
+### Two-sided trim character-range handling
+
+`trim()` now applies the same character-list range matcher to both the left and right edges. Previously, the right-edge path treated range syntax such as `0..9` as literal characters, so trailing digits were not removed. Regression coverage checks numeric ranges on both edges and alphabetic ranges on both edges.
