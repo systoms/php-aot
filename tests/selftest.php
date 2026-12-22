@@ -371,7 +371,7 @@ var_export(array_key_last([]));
 echo '|';
 var_export(array_key_last(['only' => null]));
 SRC
-, 'first|last|NULL|NULL|only', 0],
+, 'first|last|NULL|NULL|\'only\'', 0],
     'array_first_last_php85' => [<<<'SRC'
 <?php
 $items = ['first' => 11, 8 => 22, 'last' => 33];
@@ -3229,9 +3229,11 @@ function showAssocPairs($a) { $s = ''; foreach ($a as $k => $v) $s .= $k . '=' .
 $left = ['Alpha' => 1, 'Beta' => 2, 'Gamma' => 3];
 $right = ['alpha' => 1, 'BETA' => 9, 'delta' => 3];
 echo showAssocPairs(array_diff_uassoc($left, $right, 'foldedAssocKeyCompare')) . '|';
-echo showAssocPairs(array_intersect_uassoc($left, $right, 'foldedAssocKeyCompare'));
+echo showAssocPairs(array_intersect_uassoc($left, $right, 'foldedAssocKeyCompare')) . '|';
+echo showAssocPairs(array_diff_uassoc(['x' => '01'], ['X' => 1], fn($a, $b) => 0)) . '|';
+echo showAssocPairs(array_intersect_uassoc(['x' => '01'], ['X' => 1], fn($a, $b) => 0));
 SRC
-, 'Beta=2,Gamma=3,|Alpha=1,', 0],
+, 'Beta=2,Gamma=3,|Alpha=1,|x=01,|', 0],
 
     'array_recursive_ops' => [<<<'SRC'
 <?php
