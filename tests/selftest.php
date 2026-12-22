@@ -5894,6 +5894,30 @@ SRC
 , 'after-return|N|NULL|29', 0],
 
 
+    // rewind() after normal completion must reject restarting the generator
+    // while preserving its terminal state and return value.
+    'generator_rewind_after_normal_completion_throws_without_restart' => [<<<'SRC'
+<?php
+function rewindAfterNormalCompletion() {
+    yield 'only';
+    return 31;
+}
+$generator = rewindAfterNormalCompletion();
+$generator->current();
+$generator->next();
+try {
+    $generator->rewind();
+    echo 'missed|';
+} catch (Throwable $exception) {
+    echo 'blocked|';
+}
+echo ($generator->valid() ? 'Y' : 'N') . '|';
+var_export($generator->current());
+echo '|' . $generator->getReturn();
+SRC
+, 'blocked|N|NULL|31', 0],
+
+
     // next() on a fresh generator must propagate an exception raised before
     // its first yield and leave the generator terminal rather than restartable.
     'generator_next_on_fresh_exception_before_first_yield_propagates' => [<<<'SRC'
