@@ -726,3 +726,15 @@ variadic tail. Mutation before the first resume must not alter the value
 observed by the generator body. This exercises the function wrapper's
 early-terminator path separately from the register/stack boundary case and
 does not imply complete lifecycle or GC support.
+
+
+### Instance generator-method mixed fixed/variadic stack snapshot coverage
+
+An instance generator method now combines three register-resident user
+parameters with a fixed array parameter and a variadic array tail on the
+captured stack. The receiver occupies the first physical argument register,
+so this fixture checks the instance-method layout where both the final fixed
+parameter and variadic tail are stack-resident. Mutations before the first
+resume must remain visible to the caller but not replace the generator's
+captured values. This is focused snapshot/COW regression coverage, not a
+claim about complete generator lifecycle or GC support.
