@@ -1799,3 +1799,128 @@ stack-argument snapshots, including mutation before first resume. They do not
 test closure final release, generator final release, or dropping a suspended
 generator closure while its frame is live. No runtime ownership code changed
 in this audit.
+
+
+### Unified heap-owner and storage-edge inventory (design baseline)
+
+This section consolidates the audited ownership behavior into one model. It is
+an inventory of the implementation at this commit, not a claim that the
+runtime already has recursive destruction. A counted owner, a storage edge, a
+final-release event, and physical reclamation are four different things:
+
+- A **counted owner** is a language/runtime slot whose retain and release
+  operations affect a payload counter.
+- A **storage edge** is a pointer/value stored by another live allocation or
+  runtime frame. The edge may be counted, borrowed, transferred, or currently
+  untracked.
+- **Logical final release** is the transition at which no counted owners remain.
+  It is safe to run only if every owning edge participates in the same model.
+- **Physical reclamation** returns memory to an allocator. The current bump
+  arena cannot individually reclaim its fixed-size allocations, even if a
+  future logical finalizer can release their children.
+
+#### Current heap-kind matrix
+
+| Kind | Layout / allocation | Generic owner accounting | Outgoing value edges | Current final-release behavior |
+| --- | --- | --- | --- | --- |
+| String | Header, length, bytes, trailing refs word; rt_alloc | Counted by rt_share / rt_release | No managed children | Counter decrements only; zero does not currently free the allocation |
+| Array | 64-byte bump header; separately allocated entry buffer; refs at +40 | Counted by rt_share / rt_release; COW creates a new header and shares copied managed values | Entry key/value words; TYPE_REF entries are aliases to boxes and are not retained by generic helpers | Counter decrements only; entries and their managed values are not recursively released |
+| Object | Bump allocation; [type, refs, classId, properties...] | Counted by rt_share / rt_release | Declared property slots; generator subclass uses the same property region for a mixed internal layout | Counter decrements only; no __destruct, property walk, or individual free |
+| Closure | Bump allocation; [type, codePtr, captures...] | Not counted: generic share/release ignore TYPE_CLOSURE | By-value capture owners; by-reference capture TYPE_REF pointers | No finalizer; capture owners and closure allocation remain retained |
+| Reference Box | Bump allocation; [type=TYPE_REF, value] | Box pointer itself is not counted; generic helpers treat TYPE_REF as a no-op | One payload value owner, plus aliases from variables, array entries, closure captures and call paths | No final-alias event; payload owner cannot be released safely today |
+| Generator | Ordinary counted Object with 23 injected properties; owns a separate 256 KiB stack and optional copied stack-argument buffer | Only the outer object count is generic; generator-internal fields have mixed raw/tagged semantics | Tagged argument snapshots, current/key/return/sent values, body closure pointer, suspended frame slots; also raw stack/buffer/barrier/state pointers | Object count decrement does not close it; suspended frame and owned resources are not finalized on last release |
+
+The matrix deliberately separates the outer generator object from its
+internal resource graph. OFF_STATE, saved stack pointers, body address,
+stack base, copied-argument-buffer pointer/count, handler heads, barrier,
+busy/primed flags and auto-key state are runtime metadata, not ordinary tagged
+value slots. In contrast, OFF_CUR, OFF_KEY, OFF_RET, OFF_SENT and captured
+argument words can represent managed tagged values. OFF_ARG0 may also be the
+generator closure pointer. A generic object-property walker would therefore
+misinterpret raw metadata as PHP values and would still miss the private
+suspended frame. Generator destruction must be type-aware.
+
+#### Storage-edge classes that a future implementation must represent
+
+| Edge class | Examples in this runtime | Required ownership rule |
+| --- | --- | --- |
+| Frame/local owner | Parameters, locals, temporaries, closure invocation captures | Acquire when a distinct slot owner is created; release on normal return and exception unwind; suspended generator frames remain live until explicit close/finish |
+| Container owner | Array entry values; object declared properties | Insertion/replacement must distinguish share from transfer; container finalization must visit exactly the values it owns |
+| Closure capture owner | By-value captures, including implicit $this | Closure retains each managed capture once; invocation-local shares are separate; closure finalization releases persistent captures once |
+| Reference alias edge | Boxed variables, array reference buckets, closure by-ref captures, by-ref arguments | Box lifetime must count every aliasing edge or use a separately safe arena/root policy; final box release drops its payload owner once |
+| Generator resource edge | Closure held before first resume, argument snapshots, suspended frame values, current/key/return/sent | Keep the body closure alive until capture binding/transfer is complete; release snapshots after binding; close/unwind suspended frames before releasing their locals; release tagged generator fields but never raw metadata as values |
+| Runtime temporary edge | COW snapshots, builders, sort/splice temporaries, dynamic-property helper arguments | Every exceptional exit and early return must balance the same owner transfer as the normal path |
+
+A storage edge must have one explicit mode: **borrowed** (no owner acquired),
+**shared** (new owner acquired), **transferred** (existing owner changes
+location), or **untracked** (known gap, not safe to finalize). Treating these
+modes as interchangeable is the source of both leaks and premature-release
+risks. In particular, an alias to a TYPE_REF box is not a counted edge merely
+because the box's payload is a counted string/array/object.
+
+#### Dependency order for a safe final-release design
+
+The following order is a dependency constraint, not an implementation claim
+that these finalizers already exist:
+
+1. Define a uniform heap-owner header/state contract and tagged-value
+   classification, including saturation/immortal behavior and a reentrancy
+   or finalizing state. Preserve existing public value layouts or migrate all
+   generated-code offsets atomically.
+2. Make every owning storage edge explicit: frame slots, global/static cells,
+   array buckets, object properties, closure captures, reference-box aliases,
+   generator argument snapshots and generator result/current fields. Audit
+   all share/transfer/replacement and exception paths against that inventory.
+3. Establish the reference-box lifetime model before releasing box payloads.
+   Its aliases cross arrays, COW copies, closures and call boundaries; a box
+   counter added without those edges can create a dangling alias.
+4. Add container finalization only after child edges are balanced. Array
+   teardown must account for separately allocated entry buffers and each
+   owned key/value representation; object teardown must account for declared
+   properties and must define destructor ordering/reentrancy.
+5. Add closure finalization after capture edges and cycles are defined. Release
+   each persistent by-value capture once; release by-reference edges through
+   the box model. A closure held by a not-yet-started generator must survive
+   until its captures have safely transferred to the generator frame.
+6. Add generator close/finalization after a resumable unwind protocol exists.
+   It must run pending cleanup/finally code on the private stack, release
+   suspended frame owners and delegated-generator edges, then release tagged
+   generator fields and raw resources (private stack and copied stack-argument
+   buffer). The bump-allocated reusable resume barrier is not individually
+   freed.
+7. Choose and document a cycle policy before enabling recursive finalizers.
+   Reference counting alone cannot reclaim object/array/closure cycles or
+   cycles routed through reference boxes. Options include explicit cycle
+   collection, cycle prevention/restrictions, or a documented arena-lifetime
+   policy; each has observable semantic and memory consequences.
+8. Only after logical final release is correct should physical reclamation be
+   introduced. Bump-arena blocks cannot be passed to HeapFree; separately
+   allocated buffers and arena blocks need allocator provenance and matching
+   reclamation rules.
+
+#### Design invariants and regression requirements
+
+- No finalizer may interpret an unclassified raw generator field as a tagged
+  PHP value.
+- No owner may be released merely because one variable slot is overwritten;
+  all aliases and container/capture edges must be represented first.
+- A transferred owner is released exactly once by its new owner, never by
+  both source and destination.
+- Normal return, exception unwind, generator completion, generator failure,
+  explicit generator close, and dropping a suspended generator must converge
+  on balanced cleanup paths.
+- Finalization must be reentrancy-safe: user destructors or cleanup code may
+  mutate graphs and release additional owners.
+- Saturated/immortal counters must never transition back to a reclaimable
+  state.
+- Tests must observe owner transitions or allocator/finalizer hooks, not only
+  value equality and alias survival. Required cross-product fixtures include
+  container-of-closure, closure-captures-container, reference-box-in-COW-array,
+  object-property cycles, generator-closure dropped before first resume,
+  suspended generator dropped with live frame locals, and exceptions during
+  close/finalization.
+- Until these invariants are implemented and tested, the confirmed findings
+  remain ownership gaps/retained allocations; do not describe them as proven
+  use-after-free defects.
+
+No runtime ownership code is changed by this inventory.
