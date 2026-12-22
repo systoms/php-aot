@@ -3368,6 +3368,15 @@ $o .= flat(array_filter(['a' => 1, 'b' => 0, 'c' => 2], fn($k) => $k !== 'b', AR
 $o .= flat(array_filter(['a' => 1, 'b' => 0, 'c' => 2], fn($v, $k) => $v > 0 && $k !== 'a', ARRAY_FILTER_USE_BOTH));
 echo $o;
 SRC, 'a=1,c=2,|a=1,c=2,|c=2,', 0],
+    'dynamic_string_function_call_case_insensitive' => [<<<'SRC'
+<?php
+function dynamicCallableTarget($a, $b) { return $a * 10 + $b; }
+$callback = 'DYNAMICCALLABLETARGET';
+echo $callback(4, 2) . '|';
+echo $callback(3, 5);
+SRC
+, '42|35', 0],
+
     'array_user_comparison_ops' => [<<<'SRC'
 <?php
 function numericCompare($a, $b) { return intval($a) <=> intval($b); }
