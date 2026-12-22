@@ -4024,35 +4024,49 @@ final class Compiler
             return false;
         }
 
-        $returns = 0;
-        $todo = $method['stmts'];
-        while (!empty($todo)) {
-            $node = array_pop($todo);
-            if (!($node instanceof Node)) continue;
-            if ($node instanceof Stmt\Function_ || $node instanceof Stmt\ClassMethod
-                || $node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction
-                || $node instanceof Stmt\Class_ || $node instanceof Stmt\Trait_
-                || $node instanceof Stmt\Interface_ || $node instanceof Stmt\Enum_) {
-                continue;
-            }
-            if ($node instanceof Stmt\Return_) {
-                $returns++;
-                if ($node->expr !== null && !$this->isBorrowedPendingReturnExpr($node->expr)) {
-                    return false;
-                }
-                continue;
-            }
-            foreach ($this->subNodeNames($node) as $subName) {
-                $child = $node->$subName;
-                if (is_array($child)) {
-                    foreach ($child as $item) if ($item instanceof Node) $todo[] = $item;
-                } elseif ($child instanceof Node) {
-                    $todo[] = $child;
-                }
-            }
-        }
+        // Analyze in the declaring method's class context, not the caller's
+        // scope. This is essential for resolving $this inside getter hooks,
+        // __get(), and ArrayAccess::offsetGet().
+        $oldScope = $this->scope;
+        $oldClass = $this->currentClass;
+        $this->scope = new Scope('borrowed_method_analysis');
+        $this->scope->setType('this', $class);
+        $this->currentClass = $class;
 
-        return $returns > 0;
+        try {
+            $returns = 0;
+            $todo = $method['stmts'];
+            while (!empty($todo)) {
+                $node = array_pop($todo);
+                if (!($node instanceof Node)) continue;
+                if ($node instanceof Stmt\Function_ || $node instanceof Stmt\ClassMethod
+                    || $node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction
+                    || $node instanceof Stmt\Class_ || $node instanceof Stmt\Trait_
+                    || $node instanceof Stmt\Interface_ || $node instanceof Stmt\Enum_) {
+                    continue;
+                }
+                if ($node instanceof Stmt\Return_) {
+                    $returns++;
+                    if ($node->expr !== null && !$this->isBorrowedPendingReturnExpr($node->expr)) {
+                        return false;
+                    }
+                    continue;
+                }
+                foreach ($this->subNodeNames($node) as $subName) {
+                    $child = $node->$subName;
+                    if (is_array($child)) {
+                        foreach ($child as $item) if ($item instanceof Node) $todo[] = $item;
+                    } elseif ($child instanceof Node) {
+                        $todo[] = $child;
+                    }
+                }
+            }
+
+            return $returns > 0;
+        } finally {
+            $this->scope = $oldScope;
+            $this->currentClass = $oldClass;
+        }
     }
 
     /**

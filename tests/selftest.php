@@ -635,6 +635,23 @@ $bag = new FinallyFreshOffsetBag();
 echo implode(',', $bag->snapshot());
 SRC
     , 'fresh', 0],
+    'finally_return_final_property_hook_borrowed_snapshot_external_caller' => [<<<'SRC'
+<?php
+final class ExternalBorrowedHookBox {
+    private array $storage = ['before'];
+    public array $items {
+        get { return $this->storage; }
+    }
+    public function mutate() { $this->storage[] = 'after'; }
+}
+function externalHookSnapshot(ExternalBorrowedHookBox $box) {
+    try { return $box->items; }
+    finally { $box->mutate(); }
+}
+$box = new ExternalBorrowedHookBox();
+echo implode(',', externalHookSnapshot($box));
+SRC
+    , 'before', 0],
     'finally_return_final_property_hook_borrowed_snapshot' => [<<<'SRC'
 <?php
 final class FinallyBorrowedHookBox {
