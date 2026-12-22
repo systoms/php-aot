@@ -617,6 +617,46 @@ try {
 }
 SRC
 , 'blocked', 0],
+    'array_diff_assoc_non_array_base_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_diff_assoc('not-an-array', ['x' => 1]);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_diff_assoc_non_array_comparison_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_diff_assoc(['x' => 1], 'not-an-array');
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_intersect_assoc_non_array_base_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_intersect_assoc('not-an-array', ['x' => 1]);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_intersect_assoc_non_array_comparison_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_intersect_assoc(['x' => 1], 'not-an-array');
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
     'array_merge_recursive_non_array_throws_type_error' => [<<<'SRC'
 <?php
 try {
