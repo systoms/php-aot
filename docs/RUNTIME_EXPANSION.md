@@ -1036,3 +1036,15 @@ silently skipped or converted into an empty result. Their existing value/key
 matching and raw-bucket preservation behavior is otherwise unchanged.
 Regression coverage checks invalid base and comparison arguments for all four
 functions.
+
+
+### User-comparator array operation argument validation
+
+The user-comparator variants `array_udiff()`, `array_uintersect()`,
+`array_diff_ukey()`, `array_intersect_ukey()`, `array_diff_uassoc()`, and
+`array_intersect_uassoc()` now reject a non-array base argument or any
+non-array comparison argument with `TypeError`. They also require at least
+one comparison array and a comparator, raising `ArgumentCountError` when the
+comparator argument is missing. Comparator invocation and comparison semantics
+remain unchanged. Regression tests cover invalid base arrays, invalid
+comparison arrays, and missing comparators for all six functions.
