@@ -170,6 +170,96 @@ function runExe(string $exePath, string $target = 'pe'): array
     return ['out' => $out, 'code' => $code];
 }
 
+/**
+ * Execute the PE-only standalone bump allocator/free path in a tiny native
+ * harness. This exercises the emitted Runtime helpers rather than only
+ * checking that their machine code can be linked.
+ */
+function runBumpAllocatorRuntimeProbe(string $dir): void
+{
+    $asm = new X64();
+    $data = new DataSection();
+    Runtime::emit($asm, $data, 'pe');
+
+    $asm->label('_start');
+    $asm->subImm(X64::RSP, 40); // Win64 alignment and shadow space.
+
+    // Null is always an unsupported pointer.
+    $asm->zero(X64::RCX);
+    $asm->call('rt_free_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->jne('bump_probe_fail_null');
+
+    // A small allocation and a just-below-threshold allocation share a bump
+    // chunk; neither may be individually returned to HeapFree.
+    $asm->movImm(X64::RCX, 8);
+    $asm->call('rt_alloc_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('bump_probe_fail_small_alloc');
+    $asm->movRR(X64::RCX, X64::RAX);
+    $asm->call('rt_free_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->jne('bump_probe_fail_chunk_free');
+
+    $asm->movImm(X64::RCX, 16368);
+    $asm->call('rt_alloc_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('bump_probe_fail_boundary_alloc');
+    $asm->movRR(X64::RCX, X64::RAX);
+    $asm->call('rt_free_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->jne('bump_probe_fail_chunk_free');
+
+    // The exact 16 KiB threshold uses a standalone descriptor and must free.
+    $asm->movImm(X64::RCX, 16384);
+    $asm->call('rt_alloc_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('bump_probe_fail_big_alloc');
+    $asm->movRR(X64::RCX, X64::RAX);
+    $asm->call('rt_free_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('bump_probe_fail_big_free');
+
+    $asm->movImm(X64::RCX, 0);
+    $asm->callIndirectRip('ExitProcess');
+    $asm->byte(0xCC);
+
+    $failures = [
+        'bump_probe_fail_null' => 1,
+        'bump_probe_fail_small_alloc' => 2,
+        'bump_probe_fail_chunk_free' => 3,
+        'bump_probe_fail_boundary_alloc' => 4,
+        'bump_probe_fail_big_alloc' => 5,
+        'bump_probe_fail_big_free' => 6,
+    ];
+    foreach ($failures as $label => $exitCode) {
+        $asm->label($label);
+        $asm->movImm(X64::RCX, $exitCode);
+        $asm->callIndirectRip('ExitProcess');
+        $asm->byte(0xCC);
+    }
+
+    $imports = Runtime::imports('pe');
+    $code = $asm->code();
+    $layout = PE::layout($imports, strlen($code));
+    $overrides = $layout['iatRvas'];
+    $dataBase = $layout['rdataRva'] + $layout['userDataOffset'];
+    foreach ($data->offsets() as $label => $offset) {
+        $overrides[$label] = $dataBase + $offset;
+    }
+    $asm->link(0x1000, $overrides);
+    $binary = PE::build($asm->code(), $imports, $data->blob(), $layout['iatRvas'], $asm->labels()['_start']);
+    $exe = $dir . '/bump_allocator_probe.exe';
+    if (file_put_contents($exe, $binary) !== strlen($binary)) {
+        throw new RuntimeException('could not write bump allocator probe executable');
+    }
+    $result = runExe($exe, 'pe');
+    @unlink($exe);
+    if ($result['code'] !== 0) {
+        throw new RuntimeException('bump allocator runtime probe failed with exit code ' . $result['code']);
+    }
+}
+
 $tests = [
     'arithmetic' => ["<?php echo 40+2;", "42", 0],
     'submuldiv'  => ["<?php echo 20-3; echo 6*7; echo 100/4; echo 17%5;", "1742252", 0],
