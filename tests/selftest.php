@@ -617,6 +617,89 @@ try {
 }
 SRC
 , 'blocked', 0],
+    'array_diff_non_array_base_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_diff('not-an-array', ['x' => 1]);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_diff_non_array_comparison_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_diff(['x' => 1], 'not-an-array');
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_intersect_non_array_base_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_intersect('not-an-array', ['x' => 1]);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_intersect_non_array_comparison_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_intersect(['x' => 1], 'not-an-array');
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_diff_key_non_array_base_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_diff_key('not-an-array', ['x' => 1]);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_diff_key_non_array_comparison_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_diff_key(['x' => 1], 'not-an-array');
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_intersect_key_non_array_base_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_intersect_key('not-an-array', ['x' => 1]);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_intersect_key_non_array_comparison_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_intersect_key(['x' => 1], 'not-an-array');
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
     'array_diff_assoc_non_array_base_throws_type_error' => [<<<'SRC'
 <?php
 try {
