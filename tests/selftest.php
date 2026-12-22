@@ -395,6 +395,46 @@ try {
 SRC
 , 'blocked', 0],
 
+    'array_udiff_assoc_compares_values_with_callback_and_keys' => [<<<'SRC'
+<?php
+$left = ['a' => 'ONE', 'b' => 'two'];
+$right = ['a' => 'one', 'b' => 'three'];
+$out = array_udiff_assoc($left, $right, function ($x, $y) { return strcasecmp($x, $y); });
+echo implode(',', array_keys($out));
+SRC
+, 'b', 0],
+
+    'array_uintersect_assoc_compares_values_with_callback_and_keys' => [<<<'SRC'
+<?php
+$left = ['a' => 'ONE', 'b' => 'two'];
+$right = ['a' => 'one', 'b' => 'three'];
+$out = array_uintersect_assoc($left, $right, function ($x, $y) { return strcasecmp($x, $y); });
+echo implode(',', array_keys($out));
+SRC
+, 'a', 0],
+
+    'array_udiff_assoc_requires_comparison_array_and_callback' => [<<<'SRC'
+<?php
+try {
+    array_udiff_assoc(['a' => 1], ['a' => 1]);
+    echo 'missed';
+} catch (ArgumentCountError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_uintersect_assoc_rejects_non_array_comparison' => [<<<'SRC'
+<?php
+try {
+    array_uintersect_assoc(['a' => 1], 'not-an-array', function ($x, $y) { return $x - $y; });
+    echo 'missed';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
     'array_chunk_non_array_throws_type_error' => [<<<'SRC'
 <?php
 try {
