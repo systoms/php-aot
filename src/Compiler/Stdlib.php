@@ -670,7 +670,9 @@ function join($glue = '', $pieces = null) {
 
 function str_split($s, $length = 1) {
     if (!is_string($s)) $s = '' . $s;
-    if ($length < 1) $length = 1;
+    if ($length < 1) {
+        throw new ValueError('str_split(): Argument #2 ($length) must be greater than 0');
+    }
     $out = [];
     $n = strlen($s);
     for ($i = 0; $i < $n; $i = $i + $length) {
@@ -1098,7 +1100,9 @@ function strtr($str, $from, $to = null) {
 
 function chunk_split($string, $length = 76, $separator = "\r\n") {
     if (!is_string($string)) $string = '' . $string;
-    if ($length < 1) $length = 1;
+    if ($length < 1) {
+        throw new ValueError('chunk_split(): Argument #2 ($length) must be greater than 0');
+    }
     if (!is_string($separator)) $separator = '' . $separator;
     $out = '';
     $n = strlen($string);
@@ -1425,7 +1429,9 @@ function _aot_wrap_line($line, $width, $break, $cut) {
 function wordwrap($string, $width = 75, $break = "\n", $cut = false) {
     if (!is_string($string)) $string = '' . $string;
     if (!is_string($break)) $break = '' . $break;
-    if ($width <= 0) $width = 1;
+    if ($width <= 0) {
+        throw new ValueError('wordwrap(): Argument #2 ($width) must be greater than 0');
+    }
     $n = strlen($string);
     $parts = [];
     $start = 0;
