@@ -373,6 +373,28 @@ allocated by nested try/catch statements, free boxes, finalize objects, or
 provide generator close semantics. Boxed storage and object/closure lifetime
 remain separate ownership workstreams.
 
+
+### Boxed parameter exception boundary
+
+Frame cleanup deliberately excludes slots marked as boxed. A TYPE_REF slot
+contains a pointer to a shared reference cell, not an ordinary tagged value.
+The cell may be owned or observed by the caller, other aliases, an array
+bucket, or a suspended generator. The current box representation has no
+independent reference count, so frame exit cannot infer that the current frame
+is the last user of the cell and must not release the cell's payload merely
+because the frame is unwinding. This remains true on both normal and
+exceptional exits.
+
+The fixture
+frame_cleanup_preserves_shared_reference_boxes_on_exception checks both
+failure before by-reference parameter boxing (a default expression throws)
+and failure from a closure body after the parameter is bound. In both cases,
+the caller can continue using the reference-backed array and its sibling COW
+snapshot remains separate. Existing generator by-reference exception fixtures
+cover the suspended-generator variant. These tests establish preservation, not
+box reclamation: safe box reclamation still requires explicit box ownership or
+reference counting and an audited transfer protocol.
+
 ### Generator sent-slot ownership status
 
 `OFF_SENT` is an owning generator slot for managed strings, arrays, and

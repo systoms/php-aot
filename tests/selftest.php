@@ -435,6 +435,25 @@ $tests = [
     // A closure returning a captured array must release its frame owner
     // without breaking the closure's persistent capture or caller-side COW.
     'closure_array_return_cow' => ["<?php \$base=['x'=>1]; \$f=function()use(\$base){return \$base;}; \$a=\$f(); \$a['x']=2; \$b=\$f(); echo \$a['x']; echo \$b['x']; echo \$base['x'];", "211", 0],
+    'frame_cleanup_preserves_shared_reference_boxes_on_exception' => [<<<'SRC'
+<?php
+function failReferenceDefault() { throw new Exception('default-failed'); }
+function failReferenceBinding(&$value, $fallback = failReferenceDefault()) { return $fallback; }
+$source = [1];
+$snapshot = $source;
+try { failReferenceBinding($source); }
+catch (Exception $exception) { echo $exception->getMessage() . '|'; }
+$source[] = 2;
+$callback = function (&$value) {
+    $value[] = 3;
+    throw new Exception('body-failed');
+};
+try { $callback($source); }
+catch (Exception $exception) { echo $exception->getMessage() . '|'; }
+$source[] = 4;
+echo implode(',', $source) . '|' . implode(',', $snapshot);
+SRC
+, 'default-failed|body-failed|1,2,3,4|1', 0],
     'byref_parameter_array_ownership_is_single_counted' => ['<?php function mutateByRefArray(&$value) { $value[] = 2; } $source = [1]; $snapshot = $source; mutateByRefArray($source); $source[] = 3; echo implode(",", $source) . "|" . implode(",", $snapshot);', '1,2,3|1', 0],
     'byref_same_object_property_reuses_reference_box' => ['<?php class ByRefSamePropertyBox { public $value = 0; } function updateSameProperty(&$left, &$right) { $left = 1; echo $right . "|"; $right = 2; echo $left; } $box = new ByRefSamePropertyBox(); updateSameProperty($box->value, $box->value); echo "|" . $box->value;', '1|2|2', 0],
     'byref_same_static_property_reuses_reference_box' => ['<?php class ByRefSameStaticBox { public static $value = 0; } function updateSameStaticProperty(&$left, &$right) { $left = 1; echo $right . "|"; $right = 2; echo $left; } updateSameStaticProperty(ByRefSameStaticBox::$value, ByRefSameStaticBox::$value); echo "|" . ByRefSameStaticBox::$value;', '1|2|2', 0],
