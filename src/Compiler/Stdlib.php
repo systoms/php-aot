@@ -2419,12 +2419,17 @@ function array_column($array, $column_key, $index_key = null) {
     $out = [];
     if (!is_array($array)) return $out;
     foreach ($array as $row) {
-        if (!is_array($row)) continue;
+        // PHP accepts both array rows and objects with accessible properties.
+        // Keep the original row as the value when $column_key is null, while
+        // using its public-property array for column and index lookup.
+        $fields = $row;
+        if (is_object($row)) $fields = get_object_vars($row);
+        if (!is_array($fields)) continue;
         if ($column_key === null) $val = $row;
-        elseif (array_key_exists($column_key, $row)) $val = $row[$column_key];
+        elseif (array_key_exists($column_key, $fields)) $val = $fields[$column_key];
         else continue;
-        if ($index_key !== null && array_key_exists($index_key, $row)) {
-            $out[$row[$index_key]] = $val;
+        if ($index_key !== null && array_key_exists($index_key, $fields)) {
+            $out[$fields[$index_key]] = $val;
         } else {
             $out[] = $val;
         }
