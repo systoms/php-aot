@@ -448,6 +448,102 @@ function rtrim($s, $chars = null) {
     return substr($s, 0, $r);
 }
 
+function _aot_validate_alphanumeric_ascii($s, $function) {
+    $n = strlen($s);
+    if ($n === 0) {
+        throw new ValueError($function . '(): Argument #1 ($string) must not be empty');
+    }
+    for ($i = 0; $i < $n; $i = $i + 1) {
+        $c = ord($s[$i]);
+        if (!(($c >= 48 && $c <= 57) || ($c >= 65 && $c <= 90) || ($c >= 97 && $c <= 122))) {
+            throw new ValueError($function . '(): Argument #1 ($string) must be alphanumeric ASCII');
+        }
+    }
+}
+
+function str_increment($string) {
+    if (!is_string($string)) $string = '' . $string;
+    _aot_validate_alphanumeric_ascii($string, 'str_increment');
+    $out = $string;
+    $i = strlen($out) - 1;
+    $carry = true;
+    while ($i >= 0) {
+        $c = ord($out[$i]);
+        if ($c >= 48 && $c <= 57) {
+            if ($c < 57) {
+                $out[$i] = chr($c + 1);
+                $carry = false;
+                break;
+            }
+            $out[$i] = '0';
+        } elseif ($c >= 65 && $c <= 90) {
+            if ($c < 90) {
+                $out[$i] = chr($c + 1);
+                $carry = false;
+                break;
+            }
+            $out[$i] = 'A';
+        } else {
+            if ($c < 122) {
+                $out[$i] = chr($c + 1);
+                $carry = false;
+                break;
+            }
+            $out[$i] = 'a';
+        }
+        $i = $i - 1;
+    }
+    if ($carry) {
+        $first = ord($string[0]);
+        if ($first >= 48 && $first <= 57) return '1' . $out;
+        if ($first >= 65 && $first <= 90) return 'A' . $out;
+        return 'a' . $out;
+    }
+    return $out;
+}
+
+function str_decrement($string) {
+    if (!is_string($string)) $string = '' . $string;
+    _aot_validate_alphanumeric_ascii($string, 'str_decrement');
+    $out = $string;
+    $i = strlen($out) - 1;
+    $carry = true;
+    while ($i >= 0) {
+        $c = ord($out[$i]);
+        if ($c >= 48 && $c <= 57) {
+            if ($c > 48) {
+                $out[$i] = chr($c - 1);
+                $carry = false;
+                break;
+            }
+            $out[$i] = '9';
+        } elseif ($c >= 65 && $c <= 90) {
+            if ($c > 65) {
+                $out[$i] = chr($c - 1);
+                $carry = false;
+                break;
+            }
+            $out[$i] = 'Z';
+        } else {
+            if ($c > 97) {
+                $out[$i] = chr($c - 1);
+                $carry = false;
+                break;
+            }
+            $out[$i] = 'z';
+        }
+        $i = $i - 1;
+    }
+    if ($carry) {
+        $first = ord($string[0]);
+        if (strlen($string) > 1 && ($first === 65 || $first === 97)) {
+            return substr($out, 1);
+        }
+        throw new ValueError('str_decrement(): Argument #1 ($string) cannot be decremented');
+    }
+    return $out;
+}
+
 function str_repeat($s, $times) {
     if (!is_string($s)) $s = '' . $s;
     $out = '';
