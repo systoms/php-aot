@@ -4527,6 +4527,26 @@ echo $items[0] . '|' . ($generator->valid() ? 'Y' : 'N');
 SRC
 , 'early|caller|N', 0],
 
+    // Static methods use all four user-argument registers; one variadic value
+    // leaves an early terminator in the remaining register slots and no stack tail.
+    'generator_static_method_variadic_early_terminator_snapshot_isolated_until_binding' => [<<<'SRC'
+<?php
+class GeneratorStaticVariadicEarlyTerminatorProbe {
+    static function values(...$items) {
+        yield 'pause';
+        return $items[0][0];
+    }
+}
+$items = ['original'];
+$generator = GeneratorStaticVariadicEarlyTerminatorProbe::values($items);
+$items[0] = 'caller';
+$generator->current();
+$generator->next();
+echo $generator->getReturn() . '|' . $items[0];
+SRC
+, 'original|caller', 0],
+
+
     // Variadic stack snapshots must also be safe when the body fails before yielding.
     'generator_exception_before_first_yield_variadic_snapshot_cleanup' => [<<<'SRC'
 <?php
