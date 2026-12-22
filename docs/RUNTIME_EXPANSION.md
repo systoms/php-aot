@@ -955,6 +955,12 @@ an object argument and verifies the exception path.
 array instead of silently skipping that argument. Regression coverage checks
 a mixed array/scalar call.
 
+### Array search and counting argument validation
+
+`in_array()` and `array_search()` now reject a non-array haystack with
+`TypeError`. `array_count_values()` and `array_column()` likewise reject a
+non-array first argument. Regression tests cover each invalid-argument path.
+
 ### `array_reduce()`, `array_pad()` and `array_slice()` argument validation
 
 These functions now raise `TypeError` when their first argument is not an
