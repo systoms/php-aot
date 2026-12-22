@@ -434,14 +434,18 @@ final class X64
     /** sar r64, imm8 (arithmetic right shift) */
     public function sarImm(int $reg, int $imm8): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0xC1)->byte(0xF8 | ($reg & 7))->byte($imm8 & 0xFF);
+        // Group-2 opcode extension /7 occupies ModRM.reg; REX.R must be clear.
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xC1)->byte(0xF8 | ($reg & 7))->byte($imm8 & 0xFF);
         return $this;
     }
 
     /** shl r64, imm8 */
     public function shlImm(int $reg, int $imm8): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0xC1)->byte(0xE0 | ($reg & 7))->byte($imm8 & 0xFF);
+        // Group-2 opcode extension /4 occupies ModRM.reg; REX.R must be clear.
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xC1)->byte(0xE0 | ($reg & 7))->byte($imm8 & 0xFF);
         return $this;
     }
 

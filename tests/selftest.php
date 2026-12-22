@@ -31,6 +31,20 @@ foreach ([
     }
 }
 
+// Group-2 immediate shifts also use ModRM.reg as an opcode extension.
+// REX.R must stay clear while REX.B selects R8-R15.
+foreach ([['sarImm', 0xF8], ['shlImm', 0xE0]] as [$shiftMethod, $shiftModrm]) {
+    for ($shiftReg = 0; $shiftReg < 16; $shiftReg++) {
+        $shiftAsm = new X64();
+        $shiftAsm->{$shiftMethod}($shiftReg, 3);
+        $shiftExpected = chr(0x48 | (($shiftReg >> 3) & 1)) . "\\xC1" .
+            chr($shiftModrm | ($shiftReg & 7)) . "\\x03";
+        if ($shiftAsm->code() !== $shiftExpected) {
+            throw new RuntimeException('X64 ' . $shiftMethod . ' immediate encoding mismatch for register ' . $shiftReg);
+        }
+    }
+}
+
 
 // Exercise X64's label hash across its growth threshold and duplicate-label
 // updates. A duplicate must update the existing offset without losing other
