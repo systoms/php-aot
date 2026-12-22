@@ -833,3 +833,44 @@ Required focused tests before enabling close dispatch:
 Until these tests pass on both PE/Windows and ELF/Linux AOT runs, the close
 continuation remains reserved metadata and generator destruction/finally
 unwinding must remain documented as unsupported.
+
+### Compiler lowering boundary for generator close (audited)
+
+The current Compiler::compileTryCatch() emits two ordinary control-flow
+labels for a try/finally region: finallyNormal for normal completion and
+finallyExc for exception propagation. The ordinary handler is installed with
+RCX = catchLabel when catches exist, or RCX = finallyExc when there is no
+catch; RDX is explicitly zero at both the try-body and catch-body handler
+install sites. Thus the handler node's reserved close field is not populated
+from the AST's finally block today.
+
+finallyExc is not a valid close continuation. It saves the active exception,
+executes the finally body, and then calls ordinary rt_throw with the saved
+exception. Routing generator close through this label would turn close into
+exception propagation and could escape into a caller handler rather than
+resume the generator's close-unwind cursor. finallyNormal is not sufficient
+either: it jumps to the lexical end label and has no return edge to a runtime
+unwind driver.
+
+The compiler's finallyByDepth table and emitUnwind() provide inline finally
+execution for compiler-known exits such as return and explicit control-flow
+unwinding. emitUnwind() first calls rt_try_pop, then emits the registered
+finally statements inline in descending handler-depth order. This is
+compile-time lowering for paths where the compiler is emitting the exit; it
+is not a runtime traversal mechanism for a generator whose native stack was
+suspended earlier and whose wrapper later loses its last reference.
+
+A future close-capable lowering therefore needs a third, close-specific
+continuation for each active try/finally handler. That continuation must enter
+the finally body under a close-unwind protocol and return to the runtime's
+saved unwind cursor, not to finallyNormal or finallyExc. The handler must be
+marked consumed before entering user finally code. The close continuation
+must be absent for try/catch regions without finally, and the generator resume
+barrier must remain a boundary rather than a user finally frame.
+
+This distinction also applies to try/catch/finally: the catch handler and the
+finally cleanup obligation are not interchangeable. Once a catch has been
+selected, the catch body's separate handler protects its exceptional exit so
+the same finally executes once. Close must bypass catch matching, execute the
+pending finally obligation once, and never manufacture a catchable exception
+merely to reach the cleanup body.
