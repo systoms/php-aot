@@ -594,3 +594,14 @@ the first stack-resident closure parameter, mutates the caller's array before
 the first resume, and verifies that the closure body observes the captured
 value. This complements fixed-function and variadic snapshot coverage; it is
 not evidence of complete closure lifecycle or GC support.
+
+
+### Generator-method stack argument snapshot coverage
+
+Non-static generator methods use a distinct argument-register layout because
+the receiver occupies the first register. A regression fixture now passes an
+array as the first stack-resident method parameter, mutates the caller's array
+before the first resume, and verifies that the method body observes the
+captured value. This complements the corresponding closure stack-argument
+case; it is focused argument-snapshot coverage, not evidence of complete
+generator lifecycle or GC support.
