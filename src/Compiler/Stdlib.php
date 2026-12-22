@@ -2219,7 +2219,6 @@ function array_udiff($array, ...$args) {
     $out = [];
     if (!is_array($array) || count($args) < 1) return $out;
     $valueCompare = array_pop($args);
-    if (!is_callable($valueCompare)) return $out;
     $keys = array_keys($array);
     $n = count($keys);
     for ($i = 0; $i < $n; $i = $i + 1) {
@@ -2242,7 +2241,6 @@ function array_uintersect($array, ...$args) {
     $out = [];
     if (!is_array($array) || count($args) < 1) return $out;
     $valueCompare = array_pop($args);
-    if (!is_callable($valueCompare)) return $out;
     $keys = array_keys($array);
     $n = count($keys);
     for ($i = 0; $i < $n; $i = $i + 1) {
@@ -2266,7 +2264,6 @@ function array_diff_ukey($array, ...$args) {
     $out = [];
     if (!is_array($array) || count($args) < 1) return $out;
     $keyCompare = array_pop($args);
-    if (!is_callable($keyCompare)) return $out;
     $keys = array_keys($array);
     $n = count($keys);
     for ($i = 0; $i < $n; $i = $i + 1) {
@@ -2288,7 +2285,6 @@ function array_intersect_ukey($array, ...$args) {
     $out = [];
     if (!is_array($array) || count($args) < 1) return $out;
     $keyCompare = array_pop($args);
-    if (!is_callable($keyCompare)) return $out;
     $keys = array_keys($array);
     $n = count($keys);
     for ($i = 0; $i < $n; $i = $i + 1) {
@@ -2311,7 +2307,6 @@ function array_diff_uassoc($array, ...$args) {
     $out = [];
     if (!is_array($array) || count($args) < 1) return $out;
     $keyCompare = array_pop($args);
-    if (!is_callable($keyCompare)) return $out;
     $keys = array_keys($array);
     $n = count($keys);
     for ($i = 0; $i < $n; $i = $i + 1) {
@@ -2321,7 +2316,7 @@ function array_diff_uassoc($array, ...$args) {
         foreach ($args as $other) {
             if (!is_array($other)) continue;
             foreach ($other as $ok => $ov) {
-                if ($keyCompare($k, $ok) === 0 && _aot_str_of($v) === _aot_str_of($ov)) { $found = true; break; }
+                if ($keyCompare($k, $ok) === 0 && $v == $ov) { $found = true; break; }
             }
             if ($found) break;
         }
@@ -2334,7 +2329,6 @@ function array_intersect_uassoc($array, ...$args) {
     $out = [];
     if (!is_array($array) || count($args) < 1) return $out;
     $keyCompare = array_pop($args);
-    if (!is_callable($keyCompare)) return $out;
     $keys = array_keys($array);
     $n = count($keys);
     for ($i = 0; $i < $n; $i = $i + 1) {
@@ -2345,7 +2339,7 @@ function array_intersect_uassoc($array, ...$args) {
             if (!is_array($other)) { $foundAll = false; break; }
             $found = false;
             foreach ($other as $ok => $ov) {
-                if ($keyCompare($k, $ok) === 0 && _aot_str_of($v) === _aot_str_of($ov)) { $found = true; break; }
+                if ($keyCompare($k, $ok) === 0 && $v == $ov) { $found = true; break; }
             }
             if (!$found) { $foundAll = false; break; }
         }
