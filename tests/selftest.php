@@ -5803,6 +5803,34 @@ SRC
 
 
 
+    // getReturn() is only valid after normal generator completion. It must
+    // reject both a never-started generator and one suspended at a yield.
+    'generator_getreturn_before_completion_throws' => [<<<'SRC'
+<?php
+function getReturnBeforeCompletionProbe() {
+    yield 'pause';
+    return 9;
+}
+$generator = getReturnBeforeCompletionProbe();
+try {
+    $generator->getReturn();
+    echo 'fresh-no-error|';
+} catch (Error $exception) {
+    echo 'fresh|';
+}
+$generator->current();
+try {
+    $generator->getReturn();
+    echo 'suspended-no-error|';
+} catch (Error $exception) {
+    echo 'suspended|';
+}
+$generator->next();
+echo $generator->getReturn();
+SRC
+, 'fresh|suspended|9', 0],
+
+
 ];
 
 // Optional --target=linux runs the suite against the ELF64 backend (inside
