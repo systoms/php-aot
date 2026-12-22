@@ -372,6 +372,14 @@ echo '|';
 var_export(array_key_last(['only' => null]));
 SRC
 , 'first|last|NULL|NULL|\'only\'', 0],
+    'array_sum_product_preserve_fractions' => [<<<'SRC'
+<?php
+echo sprintf('%.2f', array_sum([1.5, '2.25', true])) . '|';
+echo sprintf('%.2f', array_product([1.5, '2', true])) . '|';
+echo array_sum([1, 2, 3]) . '|' . array_product([2, 3, 4]);
+SRC
+, '4.75|3.00|6|24', 0],
+
     'array_column_object_rows' => [<<<'SRC'
 <?php
 class ArrayColumnRow {
