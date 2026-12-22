@@ -9512,17 +9512,24 @@ final class Compiler
         } else {
             $asm->movImm(X64::RAX, Value::NULL_);
         }
-        if ($share) {
-            $asm->subImm(X64::RSP, 48);
-            $asm->movToRsp32(32, X64::RAX);
-            $asm->leaRip(X64::R10, $label);
-            $asm->movRFromMem0(X64::RCX, X64::R10);
-            $asm->subImm(X64::RSP, 32);
-            $asm->call('rt_release');
-            $asm->addImm(X64::RSP, 32);
-            $asm->movRFromRsp32(X64::RAX, 32);
-            $asm->addImm(X64::RSP, 48);
+        // Preserve the incoming value across release. Transfer writes also
+        // drop the old cell owner, unless the pointers are identical.
+        $asm->subImm(X64::RSP, 48);
+        $asm->movToRsp32(32, X64::RAX);
+        $asm->leaRip(X64::R10, $label);
+        $asm->movRFromMem0(X64::RCX, X64::R10);
+        if (!$share) {
+            $same = $this->scope->label('static_prop_transfer_same');
+            $asm->movRFromRsp32(X64::R11, 32);
+            $asm->cmpRR(X64::RCX, X64::R11);
+            $asm->je($same);
         }
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        if (!$share) $asm->label($same);
+        $asm->movRFromRsp32(X64::RAX, 32);
+        $asm->addImm(X64::RSP, 48);
         // The static property cell becomes an owner of a heap value
         // unless the value already belongs to this write (ownership transfer).
         if ($share) $this->emitShareRax();
@@ -9834,6 +9841,18 @@ final class Compiler
                                 $asm->subImm(X64::RSP, 32);
                                 $asm->call('rt_release');
                                 $asm->addImm(X64::RSP, 32);
+                            } else {
+                                // Transfer writes also replace the old property owner.
+                                $same = $this->scope->label('dyn_prop_transfer_same');
+                                $asm->movRFromBp(X64::R10, $objSlot);
+                                $asm->movRFromMem32(X64::RCX, X64::R10, $off);
+                                $asm->movRFromBp(X64::R11, $valSlot);
+                                $asm->cmpRR(X64::RCX, X64::R11);
+                                $asm->je($same);
+                                $asm->subImm(X64::RSP, 32);
+                                $asm->call('rt_release');
+                                $asm->addImm(X64::RSP, 32);
+                                $asm->label($same);
                             }
                             $asm->movRFromBp(X64::R10, $objSlot);
                             $asm->movRFromBp(X64::R11, $valSlot);
@@ -9901,6 +9920,18 @@ final class Compiler
                     $asm->subImm(X64::RSP, 32);
                     $asm->call('rt_release');
                     $asm->addImm(X64::RSP, 32);
+                } else {
+                    // Transfer writes must release the replaced owner too.
+                    $same = $this->scope->label('prop_transfer_same');
+                    $asm->movRFromBp(X64::R10, $objSlot);
+                    $asm->movRFromMem32(X64::RCX, X64::R10, $off);
+                    $asm->movRFromBp(X64::R11, $valSlot);
+                    $asm->cmpRR(X64::RCX, X64::R11);
+                    $asm->je($same);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_release');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->label($same);
                 }
                 $asm->movRFromBp(X64::R10, $objSlot);
                 $asm->movRFromBp(X64::R11, $valSlot);
