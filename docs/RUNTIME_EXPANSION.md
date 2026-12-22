@@ -1129,3 +1129,8 @@ Regression tests cover accepted decimal/exponent forms and malformed values.
 ### Empty-needle string predicates and array boundary keys
 
 `str_contains()`, `str_starts_with()`, and `str_ends_with()` all return `true` for an empty needle, including when the haystack is empty. This is distinct from the empty-needle error raised by `strpos()` and its case-insensitive/reverse variants. Regression coverage now exercises all three predicates. `array_key_first()` and `array_key_last()` are also covered for sparse/mixed-key arrays and empty arrays (returning `null`).
+
+
+### `trim()`, `ltrim()`, and `rtrim()` character ranges
+
+The optional character-list argument now recognizes ascending byte ranges written as `start..end` (for example, `a..z` and `0..9`) in addition to individual literal characters. The range parser is shared by all three trimming functions. Regression coverage checks left, right, and two-sided trimming while preserving characters outside the selected range.
