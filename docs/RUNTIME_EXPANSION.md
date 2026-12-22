@@ -954,3 +954,9 @@ an object argument and verifies the exception path.
 `array_merge()` now raises `TypeError` if any supplied argument is not an
 array instead of silently skipping that argument. Regression coverage checks
 a mixed array/scalar call.
+
+### `array_pop()` and `array_push()` argument validation
+
+`array_pop()` and `array_push()` now reject a non-array first argument with
+`TypeError`. `array_push()` also rejects calls that omit the value to append
+with `ArgumentCountError`. Regression coverage exercises these invalid calls.
