@@ -2016,6 +2016,9 @@ function array_fill($start, $count, $value) {
     if ($count < 0) {
         throw new ValueError('array_fill(): Argument #2 ($count) must be greater than or equal to 0');
     }
+    if ($count > 1048576) {
+        throw new ValueError('array_fill(): Argument #2 ($count) must not be greater than 1048576');
+    }
     $out = [];
     for ($i = 0; $i < $count; $i = $i + 1) {
         $out[$start + $i] = $value;
