@@ -948,3 +948,9 @@ checks all four entry points.
 `array_key_exists()` now raises `TypeError` when its second argument is not an
 array, rather than silently returning `false`. Regression coverage exercises
 an object argument and verifies the exception path.
+
+### `array_merge()` argument validation
+
+`array_merge()` now raises `TypeError` if any supplied argument is not an
+array instead of silently skipping that argument. Regression coverage checks
+a mixed array/scalar call.
