@@ -1110,3 +1110,12 @@ standard prefixes. Parsing stops at the first character that is not a valid
 digit for the selected base. Invalid bases raise `ValueError`. Regression
 tests cover explicit and automatic bases, signs, prefixes, invalid digits,
 and invalid-base errors.
+
+
+### Numeric string recognition
+
+`is_numeric()` now recognizes decimal strings with optional signs,
+fractional parts, and scientific-notation exponents. It accepts leading and
+trailing whitespace around an otherwise valid numeric string, while rejecting
+incomplete exponents, repeated decimal points, and trailing non-numeric text.
+Regression tests cover accepted decimal/exponent forms and malformed values.
