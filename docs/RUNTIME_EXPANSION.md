@@ -955,6 +955,12 @@ an object argument and verifies the exception path.
 array instead of silently skipping that argument. Regression coverage checks
 a mixed array/scalar call.
 
+### `array_sum()` and `array_product()` argument validation
+
+Both functions now raise `TypeError` for a non-array first argument instead of
+silently returning zero. This change covers argument validation only; numeric
+coercion and floating-point accumulation are not expanded by this patch.
+
 ### `array_shift()` and `array_unshift()` argument validation
 
 Both functions now raise `TypeError` when their first argument is not an
