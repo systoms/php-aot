@@ -1483,3 +1483,52 @@ also define what happens if allocation fails partway through the rebuild;
 today there is no deterministic OOM injection or rollback protocol for these
 multi-step operations. No recursive release or rollback behavior is implied
 by the existing alias regressions.
+
+
+### Array chunking, combining, uniqueness, and sort snapshots (audited implementation)
+
+The next builder group uses the same borrowed-read versus destination-owner
+boundary, but its intermediate-container shapes differ:
+
+| Builder | Source access and destination path | Reference / COW behavior |
+| --- | --- | --- |
+| `array_chunk()` | Enumerates source keys, reads each value with `rt_array_raw_at`, and assigns it into a chunk. Completed chunks are appended to the outer result. | Raw reads preserve reference-box identity; ordinary insertion shares managed payloads. Both packed and preserved-key forms are covered by alias/COW fixtures. |
+| `array_combine()` | Creates `array_values()` snapshots for keys and values, then reads each value snapshot bucket raw and calls `__aot_array_replace_raw` for the result. | The helper lowers to `rt_array_bind_ref`, which shares the incoming payload before storing it. Value reference boxes therefore remain shared. Duplicate result keys replace the prior result bucket; this is replacement, not assignment through a prior reference bucket. |
+| `array_unique()` | Reads each candidate normally for comparison and stores it in a `$seen` array; when retained, it separately reads the original bucket raw into the result. | Comparison values and output storage are distinct. The output preserves a retained reference box; ordinary nested values are shared through normal insertion and remain COW-separated. |
+| `sort()` / `rsort()` / `asort()` / `arsort()` / key sorts | Build key and `array_values()` snapshots, reorder snapshot values using raw bucket reads for swaps, then unset and rebuild the source array from raw snapshot reads. | Reference-box identity follows moved values; ordinary payloads are shared into the snapshot and rebuilt destination. The rebuild happens after comparison/sorting is complete. |
+| `usort()` / `uasort()` | Use the same snapshot-and-rebuild shape, but invoke the user comparator while sorting the snapshots. | A comparator exception occurs before the original array is unset, so the source array has not yet entered the rebuild phase. Temporary snapshots still lack scope cleanup. |
+| `array_splice()` | Builds key/value snapshots, replacement snapshots, new key/value staging arrays, and a removed-result array; only then unsets the original buckets and rebuilds the source. | Raw reads preserve aliases in both surviving and removed values, and replacement-array reference values are preserved. This is a staged rebuild, not an allocation-failure-atomic transaction. |
+
+The runtime binding path is significant here. The compiler maps
+`__aot_array_replace_raw` to `rt_array_bind_ref`; that entry point sets
+bind-reference mode and enters the common array-set implementation. The
+implementation calls `rt_share` on the incoming value before searching or
+publishing the destination. In ordinary replacement mode, an existing
+reference bucket is updated through its box; bind-reference mode deliberately
+replaces the bucket pointer instead. The ordinary insertion path also shares
+new string keys and stores the already-shared value. Thus these builders do
+not hand a borrowed raw value to the transfer-only `rt_array_set_raw`
+primitive.
+
+Existing regressions cover `array_chunk()` reference preservation in packed
+and preserved-key modes, nested-value COW, `array_combine()` value-reference
+preservation and duplicate-key replacement, and `array_unique()` retained
+reference preservation. Existing sort and splice fixtures cover moved and
+surviving aliases. These are targeted semantic checks; they do not establish
+that every intermediate owner is reclaimed.
+
+Several paths create more than one temporary container: `array_combine()`
+creates key/value snapshots; `array_unique()` creates `$seen`; sort
+operations create key/value snapshots; and `array_splice()` stages several
+arrays before rebuilding. The current array final-release path only decrements
+the array header reference count; it does not recursively release bucket
+payloads or reclaim entry storage. Consequently, normal scope exit and
+exception exit do not prove balanced nested payload ownership. User-comparator
+sorts preserve the original source until sorting completes, but their
+snapshots still lack exception cleanup. The mutation/rebuild phase of
+`array_splice()` and the sort family also has no deterministic OOM injection
+or rollback protocol, so partial rebuild failure is not established as safe.
+
+This audit does not enable recursive array finalization. That remains gated on
+complete temporary-owner cleanup, exception and allocation-failure unwinding,
+and an explicit policy for cycles and reference-box lifetime.
