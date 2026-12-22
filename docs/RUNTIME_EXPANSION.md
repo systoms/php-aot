@@ -567,3 +567,12 @@ supplied exception is propagated to the caller as the exact same object, not
 merely as an exception with an equivalent message. This supplements the
 existing terminal send/throw behavior checks with an object-identity assertion;
 it does not imply generator finalization or complete object-lifecycle support.
+
+### Argument snapshot cleanup on pre-yield exceptional exit
+
+Two fixtures exercise an exception thrown before the generator reaches its
+first yield, once with a fifth fixed argument and once with variadic arguments
+that occupy the stack snapshot. After catching the exception, each fixture
+mutates the caller's original array and checks that the generator remains
+closed. This covers the exceptional cleanup path for both snapshot layouts;
+it is not a proof of exact destructor timing or complete generator GC support.
