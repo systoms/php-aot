@@ -625,6 +625,38 @@ $bag = new FinallyFreshOffsetBag();
 echo implode(',', $bag->snapshot());
 SRC
     , 'fresh', 0],
+    'finally_return_final_magic_get_borrowed_snapshot' => [<<<'SRC'
+<?php
+final class FinallyBorrowedMagicBox {
+    private $value = ['before'];
+    public function __get($name) { return $this->value; }
+    public function mutate() { $this->value[] = 'after'; }
+}
+$box = new FinallyBorrowedMagicBox();
+try {
+    $snapshot = $box->missing;
+} finally {
+    $box->mutate();
+}
+echo implode(',', $snapshot);
+SRC
+    , 'before', 0],
+    'finally_return_final_magic_get_fresh_result' => [<<<'SRC'
+<?php
+final class FinallyFreshMagicBox {
+    private $value = ['before'];
+    public function __get($name) { return ['fresh']; }
+    public function mutate() { $this->value[] = 'after'; }
+}
+$box = new FinallyFreshMagicBox();
+try {
+    $snapshot = $box->missing;
+} finally {
+    $box->mutate();
+}
+echo implode(',', $snapshot);
+SRC
+    , 'fresh', 0],
     'finally_return_match_property_snapshot_with_throw_arm' => [<<<'SRC'
 <?php
 class FinallyMatchPropertySnapshot {

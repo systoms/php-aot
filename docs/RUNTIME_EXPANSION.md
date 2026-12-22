@@ -2280,3 +2280,8 @@ Regression tests cover a final ArrayAccess implementation returning an
 internal array while finally mutates that array, and a final implementation
 returning a fresh array. The former must preserve the pre-finally snapshot;
 the latter must preserve its fresh result.
+
+
+### Finally pending-return ownership: magic property reads
+
+Magic property access can invoke `__get()` rather than reading an object slot. Its return value may be a borrowed internal property or a newly constructed value. The pending-return classifier now handles only the narrow provable case: a statically inferred final class, a literal property name that is missing or inaccessible from the current scope, and a resolved instance `__get()` method whose explicit return expressions are all borrowed. Visible declared properties remain on the existing direct-slot/getter-hook path; dynamic property names, non-final or unknown receiver classes, and mixed/unknown `__get()` returns remain conservative. Regression tests cover borrowed and fresh `__get()` results across a `finally` mutation.

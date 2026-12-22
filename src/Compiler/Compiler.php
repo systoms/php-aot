@@ -3964,16 +3964,15 @@ final class Compiler
      * offset read only when its exact runtime class is final and every
      * explicit offsetGet() return expression is itself a borrowed read.
      */
-    private function isBorrowedArrayAccessRead(Expr\ArrayDimFetch $expr): bool
+    /**
+     * Prove that every explicit return from a resolved instance method is a
+     * borrowed result. Nested declarations are deliberately not part of the
+     * enclosing method's return contract.
+     */
+    private function isBorrowedMethodResult(string $class, string $methodName): bool
     {
-        $class = $this->inferClass($expr->var);
-        if ($class === null || empty($this->classes[$class]['final'])
-            || !$this->implementsInterface($class, 'ArrayAccess')) {
-            return false;
-        }
-
-        $method = $this->classes[$class]['methods']['offsetget'] ?? null;
-        if (!is_array($method) || !empty($method['abstract'])
+        $method = $this->classes[$class]['methods'][strtolower($methodName)] ?? null;
+        if (!is_array($method) || !empty($method['abstract']) || !empty($method['static'])
             || !isset($method['stmts']) || !is_array($method['stmts'])) {
             return false;
         }
@@ -4010,6 +4009,50 @@ final class Compiler
     }
 
     /**
+     * ArrayAccess dispatch is borrowed only when the receiver's exact class
+     * cannot be subclassed and its resolved offsetGet() result is borrowed.
+     */
+    private function isBorrowedArrayAccessRead(Expr\ArrayDimFetch $expr): bool
+    {
+        $class = $this->inferClass($expr->var);
+        return $class !== null
+            && !empty($this->classes[$class]['final'])
+            && $this->implementsInterface($class, 'ArrayAccess')
+            && $this->isBorrowedMethodResult($class, 'offsetGet');
+    }
+
+    /**
+     * A magic property read can be classified only for a final, statically
+     * known class and a literal property name. Declared accessible properties
+     * are handled by the direct-read classifier (including getter hooks).
+     */
+    private function isBorrowedMagicPropertyRead(Node $expr): bool
+    {
+        if (!($expr instanceof Expr\PropertyFetch)
+            && !($expr instanceof Expr\NullsafePropertyFetch)) {
+            return false;
+        }
+        if (!($expr->name instanceof Node\Identifier)) return false;
+
+        $class = $this->inferClass($expr->var);
+        if ($class === null || !isset($this->classes[$class])
+            || empty($this->classes[$class]['final'])) {
+            return false;
+        }
+
+        $propertyName = $expr->name->toString();
+        $info = $this->classes[$class];
+        if (isset($info['propIndex'][$propertyName])
+            && $this->propertyAccessError($info, $propertyName, $class) === null) {
+            // A visible property is either a direct slot read or a getter hook;
+            // neither path invokes __get().
+            return false;
+        }
+
+        return $this->isBorrowedMethodResult($class, '__get');
+    }
+
+    /**
      * Conservatively recognize return expressions whose selected result is a
      * borrowed storage read. Every possible value-producing branch must be
      * borrowed; calls, magic getters and mixed owned/borrowed joins stay out.
@@ -4021,7 +4064,8 @@ final class Compiler
 
         if ($expr instanceof Expr\Variable
             || $expr instanceof Expr\StaticPropertyFetch
-            || $this->isDirectBorrowedPropertyRead($expr)) {
+            || $this->isDirectBorrowedPropertyRead($expr)
+            || $this->isBorrowedMagicPropertyRead($expr)) {
             return true;
         }
 
