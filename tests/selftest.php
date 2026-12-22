@@ -37,8 +37,8 @@ foreach ([['sarImm', 0xF8], ['shlImm', 0xE0]] as [$shiftMethod, $shiftModrm]) {
     for ($shiftReg = 0; $shiftReg < 16; $shiftReg++) {
         $shiftAsm = new X64();
         $shiftAsm->{$shiftMethod}($shiftReg, 3);
-        $shiftExpected = chr(0x48 | (($shiftReg >> 3) & 1)) . "\\xC1" .
-            chr($shiftModrm | ($shiftReg & 7)) . "\\x03";
+        $shiftExpected = chr(0x48 | (($shiftReg >> 3) & 1)) . "\xC1" .
+            chr($shiftModrm | ($shiftReg & 7)) . "\x03";
         if ($shiftAsm->code() !== $shiftExpected) {
             throw new RuntimeException('X64 ' . $shiftMethod . ' immediate encoding mismatch for register ' . $shiftReg);
         }
