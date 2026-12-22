@@ -738,3 +738,13 @@ parameter and variadic tail are stack-resident. Mutations before the first
 resume must remain visible to the caller but not replace the generator's
 captured values. This is focused snapshot/COW regression coverage, not a
 claim about complete generator lifecycle or GC support.
+
+### Static generator-method mixed fixed/variadic stack snapshot coverage
+
+A static generator method now combines three register-resident user arguments,
+a fixed array parameter in the fifth position, and a variadic array tail in
+the sixth position. Both the fixed parameter and variadic tail therefore cross
+the four-register user-argument boundary into the captured stack area. Mutating
+both caller arrays before the first resume must leave the generator observing
+their original values. This is focused static-method argument snapshot/COW
+coverage, not a claim about complete generator lifecycle or GC support.
