@@ -179,6 +179,10 @@ function runBumpAllocatorRuntimeProbe(string $dir): void
 {
     $asm = new X64();
     $data = new DataSection();
+    // Runtime dispatch helpers reference these compiler-owned tables even
+    // though this focused allocator probe never performs class dispatch.
+    $data->add(str_repeat("\0", 8), '__aot_class_table');
+    $data->add(str_repeat("\0", 8), '__aot_class_props');
     Runtime::emit($asm, $data, 'pe');
 
     $asm->label('_start');
