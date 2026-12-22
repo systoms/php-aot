@@ -6962,6 +6962,13 @@ foreach ([0, -1] as $width) {
 }
 SRC
 , 'blocked|blocked|', 0],
+    'array_fill_count_above_limit_throws_value_error' => [<<<'SRC'
+<?php
+try { array_fill(0, 1048577, 'x'); echo 'missed'; }
+catch (ValueError $exception) { echo 'blocked'; }
+SRC
+, 'blocked', 0],
+
     'array_pad_size_above_limit_throws_value_error' => [<<<'SRC'
 <?php
 foreach ([1048577, -1048577] as $size) {
