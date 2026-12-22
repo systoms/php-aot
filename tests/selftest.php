@@ -31,16 +31,27 @@ foreach ([
     }
 }
 
-// Group-2 immediate shifts also use ModRM.reg as an opcode extension.
-// REX.R must stay clear while REX.B selects R8-R15.
-foreach ([['sarImm', 0xF8], ['shlImm', 0xE0]] as [$shiftMethod, $shiftModrm]) {
-    for ($shiftReg = 0; $shiftReg < 16; $shiftReg++) {
-        $shiftAsm = new X64();
-        $shiftAsm->{$shiftMethod}($shiftReg, 3);
-        $shiftExpected = chr(0x48 | (($shiftReg >> 3) & 1)) . "\xC1" .
-            chr($shiftModrm | ($shiftReg & 7)) . "\x03";
-        if ($shiftAsm->code() !== $shiftExpected) {
-            throw new RuntimeException('X64 ' . $shiftMethod . ' immediate encoding mismatch for register ' . $shiftReg);
+// Group-2 shifts and unary operations use ModRM.reg as an opcode
+// extension. REX.R must stay clear for every register, including R8-R15.
+foreach ([
+    ['shlCL', 0xD3, 0xE0, false], ['sarCL', 0xD3, 0xF8, false],
+    ['shrCL', 0xD3, 0xE8, false], ['shlImm', 0xC1, 0xE0, true],
+    ['sarImm', 0xC1, 0xF8, true], ['dec', 0xFF, 0xC8, false],
+    ['neg', 0xF7, 0xD8, false], ['not', 0xF7, 0xD0, false],
+    ['idiv', 0xF7, 0xF8, false],
+] as [$group2Method, $group2Opcode, $group2Modrm, $group2Immediate]) {
+    for ($group2Reg = 0; $group2Reg < 16; $group2Reg++) {
+        $group2Asm = new X64();
+        if ($group2Immediate) {
+            $group2Asm->{$group2Method}($group2Reg, 3);
+        } else {
+            $group2Asm->{$group2Method}($group2Reg);
+        }
+        $group2Expected = chr(0x48 | (($group2Reg >> 3) & 1)) .
+            chr($group2Opcode) . chr($group2Modrm | ($group2Reg & 7));
+        if ($group2Immediate) $group2Expected .= "\x03";
+        if ($group2Asm->code() !== $group2Expected) {
+            throw new RuntimeException('X64 ' . $group2Method . ' encoding mismatch for register ' . $group2Reg);
         }
     }
 }

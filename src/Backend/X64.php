@@ -413,21 +413,24 @@ final class X64
     /** shl r64, cl */
     public function shlCL(int $reg): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0xD3)->byte(0xE0 | ($reg & 7));
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xD3)->byte(0xE0 | ($reg & 7));
         return $this;
     }
 
     /** sar r64, cl (arithmetic right shift, sign-preserving) */
     public function sarCL(int $reg): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0xD3)->byte(0xF8 | ($reg & 7));
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xD3)->byte(0xF8 | ($reg & 7));
         return $this;
     }
 
     /** shr r64, cl (logical right shift) */
     public function shrCL(int $reg): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0xD3)->byte(0xE8 | ($reg & 7));
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xD3)->byte(0xE8 | ($reg & 7));
         return $this;
     }
 
@@ -500,7 +503,9 @@ final class X64
     /** dec r64 (FF /1) */
     public function dec(int $reg): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0xFF)->byte(0xC8 | ($reg & 7));
+        // FF /1 uses ModRM.reg as an opcode extension; REX.R must be clear.
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xFF)->byte(0xC8 | ($reg & 7));
         return $this;
     }
 
@@ -525,14 +530,18 @@ final class X64
     /** neg r64 */
     public function neg(int $reg): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0xF7)->byte(0xD8 | ($reg & 7));
+        // F7 /3 uses ModRM.reg as an opcode extension; REX.R must be clear.
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xF7)->byte(0xD8 | ($reg & 7));
         return $this;
     }
 
     /** not r64 */
     public function not(int $reg): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0xF7)->byte(0xD0 | ($reg & 7));
+        // F7 /2 uses ModRM.reg as an opcode extension; REX.R must be clear.
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xF7)->byte(0xD0 | ($reg & 7));
         return $this;
     }
 
@@ -550,7 +559,9 @@ final class X64
     /** idiv r64 (signed divide RDX:RAX by reg) */
     public function idiv(int $reg): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0xF7)->byte(0xF8 | ($reg & 7));
+        // F7 /7 uses ModRM.reg as an opcode extension; REX.R must be clear.
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xF7)->byte(0xF8 | ($reg & 7));
         return $this;
     }
 
