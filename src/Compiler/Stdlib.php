@@ -180,25 +180,41 @@ function strval($v) { return '' . $v; }
 function is_numeric($v) {
     if (is_int($v)) return true;
     if (!is_string($v)) return false;
-    $n = strlen($v);
+    $s = trim($v);
+    $n = strlen($s);
     if ($n === 0) return false;
     $i = 0;
-    $c = $v[0];
-    if ($c === '-' || $c === '+') $i = 1;
-    if ($i >= $n) return false;
-    $dot = 0;
+    if ($s[$i] === '-' || $s[$i] === '+') $i = $i + 1;
+    $digits = 0;
     while ($i < $n) {
-        $ch = $v[$i];
-        if ($ch === '.') {
-            if ($dot) return false;
-            $dot = 1;
-        } else {
-            $o = ord($ch);
-            if ($o < 48 || $o > 57) return false;
-        }
+        $o = ord($s[$i]);
+        if ($o < 48 || $o > 57) break;
+        $digits = $digits + 1;
         $i = $i + 1;
     }
-    return true;
+    if ($i < $n && $s[$i] === '.') {
+        $i = $i + 1;
+        while ($i < $n) {
+            $o = ord($s[$i]);
+            if ($o < 48 || $o > 57) break;
+            $digits = $digits + 1;
+            $i = $i + 1;
+        }
+    }
+    if ($digits === 0) return false;
+    if ($i < $n && ($s[$i] === 'e' || $s[$i] === 'E')) {
+        $i = $i + 1;
+        if ($i < $n && ($s[$i] === '-' || $s[$i] === '+')) $i = $i + 1;
+        $expDigits = 0;
+        while ($i < $n) {
+            $o = ord($s[$i]);
+            if ($o < 48 || $o > 57) break;
+            $expDigits = $expDigits + 1;
+            $i = $i + 1;
+        }
+        if ($expDigits === 0) return false;
+    }
+    return $i === $n;
 }
 
 function intval($v, $base = 10) {
