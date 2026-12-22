@@ -465,7 +465,7 @@ function trim($s, $chars = null) {
             if ($o === 32 || $o === 9 || $o === 10 || $o === 13 || $o === 0 || $o === 11) $r = $r - 1;
             else break;
         } else {
-            if (strpos($chars, $s[$r - 1]) !== false) $r = $r - 1;
+            if (_aot_trim_charlist_contains($chars, $s[$r - 1])) $r = $r - 1;
             else break;
         }
     }
