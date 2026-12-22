@@ -1743,3 +1743,59 @@ for closures that capture containers or objects which refer back to them.
 Releasing captures when a single variable is overwritten would be incorrect
 because other aliases may still invoke the same closure. No runtime ownership
 code was changed in this audit.
+
+
+### Generator and closure capture cross-lifetime (audited implementation)
+
+A generator closure uses the ordinary closure capture payload plus the generator
+wrapper; these are two distinct storage lifetimes. emitClosureBody() emits a
+generator wrapper with three user-argument registers because RCX carries the
+closure pointer. The wrapper stores all four incoming registers in
+OFF_ARG0..OFF_ARG3 and calls rt_share() for each. For a generator closure,
+OFF_ARG0 is therefore the closure pointer; the generic helper currently
+ignores TYPE_CLOSURE, so this does not establish a counted generator-to-closure
+ownership edge. The closure allocation remains valid only because closure
+storage is bump-allocated and not reclaimed today.
+
+Before the first resume, the generator object retains the register arguments
+and any fixed/variadic stack-argument snapshots. The capture helpers call
+rt_share() for copied managed values; rt_gen_release_args() releases those
+holds and clears the fields after parameter binding (also at first yield and
+terminal cleanup). The generator exception barrier also calls
+rt_gen_release_args() when the body escapes exceptionally. These are
+temporary argument-snapshot holds, not ownership of the closure's persistent
+capture slots and not a finalizer for the generator's suspended frame.
+
+When the generator closure body starts, it reads the closure capture slots into
+its own frame. Ordinary by-value captures (other than $this) acquire another
+owner for the frame slot. Those frame owners are released by the closure body's
+normal epilogue or frame exception handler. While the generator is suspended,
+however, those frame slots remain live on its private stack. Dropping the last
+user-visible generator reference does not currently re-enter that stack,
+execute its pending finally blocks, or release those suspended frame owners.
+A completed or failed generator does pass through the body cleanup path; the
+unclosed suspended-generator case is the distinct gap.
+
+The generator object is an ordinary object with a counted object owner, but
+rt_release() only decrements that count; it does not invoke __destruct().
+Thus last-owner release does not currently trigger generator close. The
+generator's private stack and copied stack-argument buffer are allocated
+separately, while its resume barrier is bump-allocated and intentionally
+reused. A future finalizer must release only resources with proven generator
+ownership and must never individually free the arena-owned barrier.
+
+This creates a required ownership edge for any future closure finalization:
+a live generator whose body has not yet copied its captures must keep its
+closure object and capture payload alive. A safe design must either retain that
+closure explicitly in the generator object until the body has safely bound its
+captures, or define an equivalent transfer protocol. It must then coordinate
+that edge with suspended-frame cleanup, by-reference capture-box edges,
+delegated generators, and the close-unwind protocol. The current bump-allocation
+policy masks premature closure reclamation; it is not proof that this edge is
+correctly counted.
+
+Existing generator-closure tests exercise fixed, variadic, and mixed
+stack-argument snapshots, including mutation before first resume. They do not
+test closure final release, generator final release, or dropping a suspended
+generator closure while its frame is live. No runtime ownership code changed
+in this audit.
