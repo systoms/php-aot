@@ -3195,6 +3195,18 @@ echo showKeys(array_udiff(['x' => '02', 'y' => '3'], [2, 3], fn($a, $b) => intva
 SRC
 , 'a=10,b=20,d=40,|c=30,|', 0],
 
+    'array_user_key_comparison_ops' => [<<<'SRC'
+<?php
+function foldedKeyCompare($a, $b) { return strcmp(strtolower((string)$a), strtolower((string)$b)); }
+function showPairs($a) { $s = ''; foreach ($a as $k => $v) $s .= $k . '=' . $v . ','; return $s; }
+$left = ['Alpha' => 1, 'Beta' => 2, 'Gamma' => 3];
+$right = ['alpha' => 8, 'DELTA' => 4];
+echo showPairs(array_diff_ukey($left, $right, 'foldedKeyCompare')) . '|';
+echo showPairs(array_intersect_ukey($left, $right, 'foldedKeyCompare')) . '|';
+echo showPairs(array_intersect_ukey(['A' => 5, 'b' => 6], ['a' => 9, 'B' => 10], fn($a, $b) => strcmp(strtolower((string)$a), strtolower((string)$b))));
+SRC
+, 'Beta=2,Gamma=3,|Alpha=1,|A=5,b=6,', 0],
+
     'array_recursive_ops' => [<<<'SRC'
 <?php
 function fmt($v) {
