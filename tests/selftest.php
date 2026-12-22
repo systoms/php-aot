@@ -4373,6 +4373,25 @@ SRC
     // generator throws before its first yield.
     // Generator closures use three user-argument registers (RCX holds the
     // closure object), so their first stack argument follows a distinct ABI path.
+    'generator_instance_method_variadic_register_to_stack_snapshot_isolated_until_binding' => [<<<'SRC'
+<?php
+class GeneratorInstanceVariadicSnapshotProbe {
+    function values(...$items) {
+        yield 'pause';
+        return $items[0][0] . ':' . $items[3][0];
+    }
+}
+$register = ['register-original'];
+$stack = ['stack-original'];
+$generator = (new GeneratorInstanceVariadicSnapshotProbe())->values($register, 2, 3, $stack);
+$generator->current();
+$register[0] = 'register-caller';
+$stack[0] = 'stack-caller';
+$generator->next();
+echo $generator->getReturn() . '|' . $register[0] . ':' . $stack[0];
+SRC
+, 'register-original:stack-original|register-caller:stack-caller', 0],
+
     'generator_static_method_variadic_register_to_stack_snapshot_isolated_until_binding' => [<<<'SRC'
 <?php
 class GeneratorStaticVariadicSnapshotProbe {
