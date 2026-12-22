@@ -398,6 +398,17 @@ try {
 SRC
 , 'ABD|EA|AAA|aaA0|10aA|ABB|YZ|Z|9|zZ8|invalid|invalid|blocked', 0],
 
+    'json_validate_php83' => [<<<'SRC'
+<?php
+echo (json_validate('{"ok":true}') ? 'T' : 'F') . '|';
+echo (json_validate('null') ? 'T' : 'F') . '|';
+echo (json_validate('false') ? 'T' : 'F') . '|';
+echo (json_validate('[1,2,3]') ? 'T' : 'F') . '|';
+echo (json_validate('{bad json}') ? 'T' : 'F') . '|';
+echo (json_validate('') ? 'T' : 'F');
+SRC
+, 'T|T|T|T|F|F', 0],
+
     'arrayautokey' => ["<?php \$a=[\"x\"=>1,\"y\"=>2,3,4]; echo implode(\",\", array_keys(\$a)) . \"|\" . implode(\",\", array_values(\$a)) . \"|\"; \$b=[5=>\"a\",\"b\"]; echo implode(\",\", array_keys(\$b)) . \"=\" . implode(\",\", array_values(\$b));", "x,y,0,1|1,2,3,4|5,6=a,b", 0],
     'array_cow_nested_assignment' => ['<?php $a = [1, [2, 3]]; $b = $a; $b[0] = 9; $b[1][0] = 8; echo $a[0], ",", $a[1][0], "|", $b[0], ",", $b[1][0];', '1,2|9,8', 0],
 
