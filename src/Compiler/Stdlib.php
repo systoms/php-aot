@@ -485,7 +485,7 @@ function str_increment($string) {
             $out = substr($out, 0, $i) . 'A' . substr($out, $i + 1);
         } else {
             if ($c < 122) {
-                $out[$i] = chr($c + 1);
+                $out = substr($out, 0, $i) . chr($c + 1) . substr($out, $i + 1);
                 $carry = false;
                 break;
             }
