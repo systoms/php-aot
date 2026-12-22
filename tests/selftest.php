@@ -4368,6 +4368,36 @@ echo ($generator->valid() ? 'Y' : 'N');
 SRC
 , 'body|later|N', 0],
 
+    // Exceptional exit before the first yield must release stack-argument snapshots safely.
+    'generator_exception_before_first_yield_stack_argument_snapshot_cleanup' => [<<<'SRC'
+<?php
+function failBeforeFirstYieldWithStackArgument($a, $b, $c, $d, $items) {
+    throw new Exception('early');
+    yield 'unreachable';
+}
+$items = ['original'];
+$generator = failBeforeFirstYieldWithStackArgument(1, 2, 3, 4, $items);
+try { $generator->current(); } catch (Exception $e) { echo $e->getMessage() . '|'; }
+$items[0] = 'caller';
+echo $items[0] . '|' . ($generator->valid() ? 'Y' : 'N');
+SRC
+, 'early|caller|N', 0],
+
+    // Variadic stack snapshots must also be safe when the body fails before yielding.
+    'generator_exception_before_first_yield_variadic_snapshot_cleanup' => [<<<'SRC'
+<?php
+function failBeforeFirstYieldWithVariadic(...$items) {
+    throw new Exception('variadic-early');
+    yield 'unreachable';
+}
+$items = ['original'];
+$generator = failBeforeFirstYieldWithVariadic(1, 2, 3, 4, $items);
+try { $generator->current(); } catch (Exception $e) { echo $e->getMessage() . '|'; }
+$items[0] = 'caller';
+echo $items[0] . '|' . ($generator->valid() ? 'Y' : 'N');
+SRC
+, 'variadic-early|caller|N', 0],
+
     // throw() after exceptional termination propagates the exact supplied exception object.
     'generator_throw_after_uncaught_exception_preserves_new_exception_identity' => [<<<'SRC'
 <?php
