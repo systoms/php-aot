@@ -367,6 +367,32 @@ echo (str_contains('abc', 'z') ? 'T' : 'F');
 SRC
 , 'T|T|T|F', 0],
 
+    'str_starts_and_ends_with_empty_needle' => [<<<'SRC'
+<?php
+echo (str_starts_with('abc', '') ? 'T' : 'F') . '|';
+echo (str_ends_with('abc', '') ? 'T' : 'F') . '|';
+echo (str_starts_with('', '') ? 'T' : 'F') . '|';
+echo (str_ends_with('', '') ? 'T' : 'F');
+SRC
+, 'T|T|T|T', 0],
+
+    'array_key_first_last_preserve_actual_keys' => [<<<'SRC'
+<?php
+$values = [7 => 'a', 'named' => 'b', 12 => 'c'];
+echo array_key_first($values) . '|' . array_key_last($values) . '|';
+echo (array_key_first([]) === null ? 'N' : 'Y') . '|' . (array_key_last([]) === null ? 'N' : 'Y');
+SRC
+, '7|12|N|N', 0],
+
+    'array_key_first_last_reject_non_arrays' => [<<<'SRC'
+<?php
+foreach (['first', 'last'] as $which) {
+    try { if ($which === 'first') array_key_first('bad'); else array_key_last('bad'); echo 'missed|'; }
+    catch (TypeError $exception) { echo 'blocked|'; }
+}
+SRC
+, 'blocked|blocked|', 0],
+
     'strrpos_positive_and_negative_offsets' => [<<<'SRC'
 <?php
 echo strrpos('ababa', 'a') . '|';
