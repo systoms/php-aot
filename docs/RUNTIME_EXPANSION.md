@@ -648,3 +648,13 @@ both sides of that boundary before the first resume and verifies that the
 generator sees the original snapshots while the caller retains its mutations.
 This covers the instance-method variadic capture layout specifically; it does
 not imply complete generator lifecycle or GC support.
+
+
+### Instance generator-method variadic early-terminator coverage
+
+A second instance-method variadic fixture supplies only one argument, so the
+remaining register argument slots contain the variadic terminator and there is
+no stack-resident variadic tail. The caller mutates the supplied array before
+the first resume; the generator must retain the original value. This exercises
+the early-terminator path separately from the three-register-to-stack boundary
+case, without making broader lifecycle or GC claims.
