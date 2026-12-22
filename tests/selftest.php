@@ -376,11 +376,13 @@ echo str_increment('DZ') . '|';
 echo str_increment('ZZ') . '|';
 echo str_increment('zZ9') . '|';
 echo str_increment('9zZ') . '|';
+echo str_increment('az') . '|';
 echo str_decrement('ABC') . '|';
 echo str_decrement('ZA') . '|';
 echo str_decrement('AA') . '|';
 echo str_decrement('A0') . '|';
 echo str_decrement('zZ9') . '|';
+echo str_decrement('az') . '|';
 foreach (['', 'a-b'] as $invalid) {
     try {
         str_increment($invalid);
@@ -396,7 +398,7 @@ try {
     echo 'blocked';
 }
 SRC
-, 'ABD|EA|AAA|aaA0|10aA|ABB|YZ|Z|9|zZ8|invalid|invalid|blocked', 0],
+, 'ABD|EA|AAA|aaA0|10aA|ba|ABB|YZ|Z|9|zZ8|ay|invalid|invalid|blocked', 0],
 
     'json_validate_php83' => [<<<'SRC'
 <?php
