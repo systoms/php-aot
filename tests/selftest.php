@@ -484,6 +484,50 @@ try {
 }
 SRC
 , 'blocked', 0],
+    'in_array_non_array_haystack_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    in_array(1, 'not-an-array');
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_search_non_array_haystack_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_search(1, 'not-an-array');
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_count_values_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_count_values('not-an-array');
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_column_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_column('not-an-array', 'name');
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
     'array_reduce_non_array_throws_type_error' => [<<<'SRC'
 <?php
 try {
