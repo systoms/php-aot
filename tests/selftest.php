@@ -5419,6 +5419,28 @@ SRC
 
     // Argument snapshots must remain isolated until the body has bound them,
     // then be released when the generator returns.
+    'generator_alias_keeps_suspended_context_reachable_after_unset' => [<<<'SRC'
+<?php
+class GeneratorAliasLifetimePayload { public $value = 1; }
+function generatorAliasLifetime($payload) {
+    yield 'pause';
+    yield $payload;
+    return 'done';
+}
+$payload = new GeneratorAliasLifetimePayload();
+$first = generatorAliasLifetime($payload);
+$second = $first;
+$first->current();
+unset($first);
+$second->next();
+$yielded = $second->current();
+$payload = new GeneratorAliasLifetimePayload();
+$payload->value = 4;
+$yielded->value = 9;
+$second->next();
+echo $yielded->value . '|' . $payload->value . '|' . $second->getReturn();
+SRC
+, '9|4|done', 0],
     'generator_argument_snapshot_released_after_normal_return' => [<<<'SRC'
 <?php
 function snapshotThenReturn($items) {
