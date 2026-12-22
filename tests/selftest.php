@@ -479,7 +479,7 @@ try {
     $items = [1];
     array_push($items);
     echo 'missing';
-} catch (Exception $exception) {
+} catch (Throwable $exception) {
     echo 'blocked';
 }
 SRC
