@@ -1873,7 +1873,7 @@ function array_find($array, $callback) {
     if (!is_array($array)) {
         throw new TypeError('array_find(): Argument #1 ($array) must be of type array');
     }
-    foreach ($array as $value) {
+    foreach ($array as $key => $value) {
         if ($callback($value, $key)) return $value;
     }
     return null;
@@ -1893,7 +1893,7 @@ function array_any($array, $callback) {
     if (!is_array($array)) {
         throw new TypeError('array_any(): Argument #1 ($array) must be of type array');
     }
-    foreach ($array as $value) {
+    foreach ($array as $key => $value) {
         if ($callback($value, $key)) return true;
     }
     return false;
@@ -1903,10 +1903,32 @@ function array_all($array, $callback) {
     if (!is_array($array)) {
         throw new TypeError('array_all(): Argument #1 ($array) must be of type array');
     }
-    foreach ($array as $value) {
+    foreach ($array as $key => $value) {
         if (!$callback($value, $key)) return false;
     }
     return true;
+}
+
+function array_key_first($array) {
+    if (!is_array($array)) {
+        throw new TypeError('array_key_first(): Argument #1 ($array) must be of type array');
+    }
+    foreach ($array as $key => $value) return $key;
+    return null;
+}
+
+function array_key_last($array) {
+    if (!is_array($array)) {
+        throw new TypeError('array_key_last(): Argument #1 ($array) must be of type array');
+    }
+    $found = false;
+    $last = null;
+    foreach ($array as $key => $value) {
+        $last = $key;
+        $found = true;
+    }
+    if (!$found) return null;
+    return $last;
 }
 
 function array_first($array) {
