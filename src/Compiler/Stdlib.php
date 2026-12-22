@@ -1738,7 +1738,9 @@ function array_key_exists($key, $array) {
 }
 
 function array_pop(&$array) {
-    if (!is_array($array)) return null;
+    if (!is_array($array)) {
+        throw new TypeError('array_pop(): Argument #1 ($array) must be of type array');
+    }
     if (count($array) === 0) return null;
     $k = __aot_array_last_key($array);
     $v = $array[$k];
@@ -1750,6 +1752,12 @@ function array_pop(&$array) {
 }
 
 function array_push(&$array, ...$values) {
+    if (!is_array($array)) {
+        throw new TypeError('array_push(): Argument #1 ($array) must be of type array');
+    }
+    if (count($values) === 0) {
+        throw new \ArgumentCountError('array_push() expects at least 2 arguments, 1 given');
+    }
     foreach ($values as $value) {
         $array[] = $value;
     }
