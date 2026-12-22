@@ -219,6 +219,22 @@ function runBumpAllocatorRuntimeProbe(string $dir): void
     $asm->call('rt_alloc_bump');
     $asm->testRR(X64::RAX, X64::RAX);
     $asm->je('bump_probe_fail_big_alloc');
+    // Verify the standalone descriptor before asking the runtime to free it.
+    $asm->movRR(X64::R10, X64::RAX);
+    $asm->subImm(X64::R10, 32);
+    $asm->movRFromMem0(X64::R11, X64::R10);
+    $asm->cmpImm(X64::R11, 0x42554D50);
+    $asm->jne('bump_probe_fail_big_magic');
+    $asm->movRFromMem32(X64::R11, X64::R10, 8);
+    $asm->cmpImm(X64::R11, 16384);
+    $asm->jne('bump_probe_fail_big_size');
+    $asm->movRFromMem32(X64::R11, X64::R10, 16);
+    $asm->cmpImm(X64::R11, 2);
+    $asm->jne('bump_probe_fail_big_kind');
+    $asm->movRFromMem32(X64::R11, X64::R10, 24);
+    $asm->testRR(X64::R11, X64::R11);
+    $asm->je('bump_probe_fail_big_owner');
+
     $asm->movRR(X64::RCX, X64::RAX);
     $asm->call('rt_free_bump');
     $asm->testRR(X64::RAX, X64::RAX);
@@ -235,6 +251,10 @@ function runBumpAllocatorRuntimeProbe(string $dir): void
         'bump_probe_fail_boundary_alloc' => 4,
         'bump_probe_fail_big_alloc' => 5,
         'bump_probe_fail_big_free' => 6,
+        'bump_probe_fail_big_magic' => 7,
+        'bump_probe_fail_big_size' => 8,
+        'bump_probe_fail_big_kind' => 9,
+        'bump_probe_fail_big_owner' => 10,
     ];
     foreach ($failures as $label => $exitCode) {
         $asm->label($label);
