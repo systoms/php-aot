@@ -616,3 +616,14 @@ stack-resident parameter), mutates the caller's array before the first resume,
 and verifies that the generator body observes the captured value. Together
 with the instance-method and closure fixtures, this distinguishes the three
 wrapper layouts without claiming broader lifecycle or GC guarantees.
+
+### Static generator-method mixed fixed/variadic stack snapshot coverage
+
+A static generator-method fixture now combines a fixed parameter beyond the
+four register-resident user arguments with a variadic tail. Both values are
+arrays passed on the stack; the caller mutates each after generator creation
+but before the first resume. The generator body must still observe the
+original fixed and variadic values, while the caller observes its mutations.
+This specifically exercises the static-method wrapper's mixed fixed/variadic
+stack capture boundary and remains focused snapshot/COW coverage, not a claim
+about complete generator lifecycle or GC support.
