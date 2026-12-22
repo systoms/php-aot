@@ -6623,6 +6623,19 @@ foreach ([0, -1] as $width) {
 }
 SRC
 , 'blocked|blocked|', 0],
+    'array_replace_non_array_base_throws_type_error' => [<<<'SRC'
+<?php
+try { array_replace('bad', ['x' => 1]); echo 'missed'; }
+catch (TypeError $exception) { echo 'blocked'; }
+SRC
+, 'blocked', 0],
+
+    'array_replace_non_array_replacement_throws_type_error' => [<<<'SRC'
+<?php
+try { array_replace(['x' => 1], 'bad'); echo 'missed'; }
+catch (TypeError $exception) { echo 'blocked'; }
+SRC
+, 'blocked', 0],
 
 ];
 
