@@ -2161,7 +2161,9 @@ function _aot_str_of($v) {
 }
 
 function array_shift(&$array) {
-    if (!is_array($array)) return null;
+    if (!is_array($array)) {
+        throw new TypeError('array_shift(): Argument #1 ($array) must be of type array');
+    }
     $keys = array_keys($array);
     $n = count($keys);
     if ($n === 0) return null;
@@ -2182,7 +2184,9 @@ function array_shift(&$array) {
 }
 
 function array_unshift(&$array, ...$values) {
-    if (!is_array($array)) return 0;
+    if (!is_array($array)) {
+        throw new TypeError('array_unshift(): Argument #1 ($array) must be of type array');
+    }
     $keys = array_keys($array);
     $vals = array_values($array);
     foreach ($keys as $k) unset($array[$k]);
