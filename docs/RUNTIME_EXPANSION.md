@@ -2174,57 +2174,36 @@ pending array return. This is a targeted pending-return lifetime fix; it does
 not establish a general borrowed/owned/transferred expression-result ABI.
 
 
-By-reference function/method/closure returns are another unclosed contract.
-The compiler currently does not consume the callable declaration's return
-\`byRef\` flag when emitting the routine epilogue or call sites, and return
-lowering does not return a reference-box identity as a distinct ABI result.
-These declarations must be explicitly rejected until reference-return
-semantics are implemented; treating them as ordinary by-value RAX returns is
-not PHP-compatible.
+By-reference function/method/closure returns remain unsupported,
+but the compiler now rejects these declarations during validation before
+emitting a by-value RAX result. A reference-returning callable needs a distinct
+reference-box result contract and caller-side alias binding.
 
-A safe design needs an explicit expression-result ownership state (at minimum
-borrowed, owned, and transferred), propagated through expression lowering,
-branch joins, call results, property/array reads, and temporary slots. The
-routine return boundary must consume that state exactly once and expose one
-documented caller contract. \`finally\` needs a separately tracked pending
-return owner with cleanup on normal completion, overriding return, exception,
-and nested finally paths. By-reference returns need a separate reference
-result contract rather than being folded into the by-value state.
+The remaining return-value ownership work is broader than pending returns.
+The compiler still needs an explicit expression-result ownership state (at
+minimum borrowed, owned, and transferred), propagated through expression
+lowering, branch joins, call results, property/array reads, and temporary
+slots. The routine return boundary must consume that state exactly once and
+expose one documented caller contract. The pending-return owner across
+finally is now separately tracked in frame-owned scratch slots, with normal
+transfer and frame-cleanup handling for overriding returns and exceptions.
 
-Required regression coverage before changing the ABI:
-
-- Return a local array and mutate that local in \`finally\`; assert the caller
-  receives the pre-finally array.
-- Return a local string/object/array while \`finally\` reassigns the source slot;
-  verify the returned snapshot and identity semantics.
+Remaining regression coverage includes:
 - Return a fresh array/string/object and compare refcount/COW behavior with a
   borrowed local/property/global result.
 - Return a parameter and a local alias, including two locals that own the same
   array, then mutate both the caller's result and the surviving outer alias.
 - Exercise ordinary functions, instance/static methods, closures, arrow
-  functions, getter hooks, magic \`__get\`, and exceptions from \`finally\`.
-- Exercise a \`finally\` that returns or throws while another return is pending,
-  including nested \`try/finally\` blocks.
-- Reject by-reference return declarations until their box/alias ABI is
-  implemented and tested.
+  functions, getter hooks, magic __get, and exceptions from finally.
+- Exercise a finally that returns or throws while another return is pending,
+  including nested try/finally blocks.
 - Keep generator wrapper ownership separate from generator-body return
-  (\`Generator::getReturn\`) ownership, and test both normal completion and
+  (Generator::getReturn) ownership, and test both normal completion and
   exceptional completion.
 
-No runtime ownership code is changed by this audit.
+No general expression-result ownership ABI or runtime reclamation protocol is
+implemented by this targeted fix.
 
-
-### By-reference return declaration guard
-
-The compiler's return-contract validation now rejects by-reference return
-declarations on functions, methods, and closures before code emission. The
-current routine ABI returns an ordinary tagged PHP value in RAX and does not
-carry a reference-box identity or aliasing contract. Accepting `function
-&name()` or `function &() {}` would therefore silently miscompile a
-reference-returning callable as a by-value callable. This guard is deliberately
-a compile-time error, not a partial implementation; support requires a
-separate reference-result ABI and caller-side alias binding. Self-tests cover
-function, method, and closure declarations.
 
 ### Markdown-only CI filtering
 
