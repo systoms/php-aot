@@ -271,8 +271,8 @@ final class Compiler
         while ($todo) {
             $node = array_pop($todo);
             if (!($node instanceof Node)) continue;
-            if ($node instanceof Scalar\\String_) {
-                $name = strtolower(ltrim($node->value, '\\\\'));
+            if ($node instanceof Scalar\String_) {
+                $name = strtolower(ltrim($node->value, '\\'));
                 if ($name !== '') $names[$name] = true;
             }
             foreach ($this->subNodeNames($node) as $subName) {
