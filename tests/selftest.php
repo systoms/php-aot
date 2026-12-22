@@ -354,9 +354,13 @@ echo (array_any($items, fn($value) => $value > 9) ? 'T' : 'F') . '|';
 echo (array_all($items, fn($value) => $value > 2) ? 'T' : 'F') . '|';
 echo (array_any([], fn($value) => true) ? 'T' : 'F') . '|';
 echo (array_all([], fn($value) => false) ? 'T' : 'F') . '|';
+echo array_find($items, fn($value, $key) => $key === 'third') . '|';
+echo array_find_key($items, fn($value, $key) => $key === 9) . '|';
+echo (array_any($items, fn($value, $key) => $key === 'second' && $value === 4) ? 'T' : 'F') . '|';
+echo (array_all(['x' => 1, 'y' => 2], fn($value, $key) => is_string($key)) ? 'T' : 'F') . '|';
 var_export(array_find(['a' => 1], fn($value) => $value === 9));
 SRC
-, '5|third|T|T|F|F|F|T|NULL', 0],
+, '5|third|T|T|F|F|F|T|5|9|T|T|NULL', 0],
     'array_first_last_php85' => [<<<'SRC'
 <?php
 $items = ['first' => 11, 8 => 22, 'last' => 33];
