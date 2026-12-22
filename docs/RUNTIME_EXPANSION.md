@@ -758,3 +758,78 @@ This verifies the supported alias/reachability behavior across an ordinary
 reference release. It does **not** verify final-release destruction, stack
 reclamation, destructor execution, or complete GC support; those remain
 separate lifecycle gaps.
+### Generator close-unwind design contract (not yet implemented)
+
+The reserved handler close-continuation field is not sufficient by itself to
+close a suspended generator. Close must be a separate control-flow operation
+with its own entry point and unwind cursor; it must not be implemented by
+calling the ordinary exception dispatcher with a synthetic exception.
+
+The first safe implementation should be scoped to a suspended generator and
+must define explicit lifecycle transitions before changing the handler ABI:
+
+| Current state | Close request | Required outcome |
+| --- | --- | --- |
+| CREATED | close | Mark CLOSED without entering the body; release owned captures through the common finalizer. |
+| SUSPENDED | close | Enter close-unwind, run pending finally blocks, then mark CLOSED. |
+| RUNNING | re-entrant close | Reject or defer according to the PHP compatibility contract; never recursively switch into the same stack. |
+| COMPLETED / FAILED / CLOSED | close | Idempotent no-op; do not execute finally twice. |
+
+The close operation needs a generator-local unwind context containing at least
+the saved handler-chain head, current handler cursor, pending close status,
+and any pending exception/throw state required by the chosen compatibility
+policy. The implementation must save the caller's runtime context, install
+the target generator's suspended stack and handler chain, and restore the
+caller context on every exit path. A close barrier must prevent an outer
+caller handler from being mistaken for a handler belonging to the generator.
+
+For each handler in the generator's chain, close-unwind must inspect the close
+continuation independently of the ordinary exception continuation. A missing
+close continuation means that handler has no close-time finally action and may
+be skipped. Before transferring control to a finally block, unlink or mark the
+handler as consumed so that a throw or re-entry from that finally cannot run
+the same block twice. After the finally block returns, continue from the
+saved unwind cursor rather than restarting at the handler-chain head. The
+ordinary exception path must continue to use only the ordinary continuation.
+
+Delegation adds an ordering constraint. When an outer generator is suspended
+inside yield-from, its delegated inner generator must be closed first; only
+after the inner close has completed may the outer generator continue its own
+handler unwind. This must work recursively for multiple delegation levels and
+must not confuse a delegated generator's handler chain with the outer
+generator's chain. The outer generator must retain enough delegation state to
+resume its close cursor even if an inner finally block throws.
+
+Exception behavior during close is a compatibility gate, not an implementation
+detail to guess. The runtime must define and test what happens when a finally
+block throws while close is already unwinding, including whether the new
+exception replaces, chains with, or is reported alongside an earlier pending
+exception. The rule must match the intended PHP version and must preserve
+caller-context restoration. No exception may jump into a handler belonging to
+a different suspended generator.
+
+The common finalizer should be idempotent and separate logical close from
+physical reclamation. It may release generator-owned captured arguments and
+managed sent values only after proving those slots are still owned by that
+generator. It must not individually free the arena-owned resume barrier. Reclaim
+of the private stack and capture buffers remains blocked until target-specific
+allocation metadata and matching free operations exist. Reaching an object
+reference count of zero must not be treated as proof that __destruct() ran.
+
+Required focused tests before enabling close dispatch:
+
+- Closing a never-started generator does not execute its body or finally.
+- Closing a suspended generator executes each pending finally exactly once,
+  in LIFO order, and does not resume statements after the suspended yield.
+- A finally block that throws follows the documented close-exception policy;
+  the caller's handler context remains intact.
+- Closing nested yield-from chains closes leaf-to-root and executes every
+  pending finally once, including a throw in an inner finally.
+- Repeated close, close after completion/failure, and attempted re-entrant
+  close have deterministic outcomes.
+- Ordinary throw() and uncaught generator exceptions still use the ordinary
+  exception continuation and never enter close-only dispatch.
+
+Until these tests pass on both PE/Windows and ELF/Linux AOT runs, the close
+continuation remains reserved metadata and generator destruction/finally
+unwinding must remain documented as unsupported.
