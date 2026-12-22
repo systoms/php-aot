@@ -395,6 +395,48 @@ cover the suspended-generator variant. These tests establish preservation, not
 box reclamation: safe box reclamation still requires explicit box ownership or
 reference counting and an audited transfer protocol.
 
+
+### Reference-box ownership audit (implementation boundary)
+
+The current reference cell is deliberately not an independently counted
+managed object. Its pointer is copied as an identity token, while ownership of
+the value stored inside the cell is handled separately. The audited paths have
+the following contracts:
+
+| Path | Box-pointer behavior | Payload behavior |
+| --- | --- | --- |
+| `rt_box_arg` on an existing `TYPE_REF` | Reuses the exact pointer; no box retain occurs. | No payload change. |
+| `rt_box_arg` on an ordinary value | Allocates a fresh cell. | Calls `rt_share` before storing the value, acquiring a cell payload owner. |
+| `rt_box_ensure` on an existing `TYPE_REF` | Returns the same pointer. | No payload change. |
+| `rt_box_ensure` on an ordinary slot | Allocates a cell and replaces the slot with its pointer. | Moves the slot's existing value ownership into the cell; it does not call `rt_share`. |
+| Variable reference assignment and by-reference closure capture | Copies the same box pointer into the alias/capture slot. | Does not duplicate the payload owner. |
+| Array reference binding and COW copy | Stores/copies the same box pointer in bucket entries. Calls to `rt_share` on a `TYPE_REF` pointer are currently no-ops. | The cell remains the single indirection point observed by all copied buckets. |
+| Generator argument capture | Copies raw argument qwords; `rt_share` on a box pointer is a no-op. | The generator capture hold applies to ordinary managed values, not to a box lifetime. |
+| Boxed slot frame cleanup | Skips the slot. | Does not release the cell payload during frame exit. |
+| Reference-bucket value replacement | Keeps the box pointer and updates its payload. | Releases the previous payload and stores the new payload owner. |
+
+This audit confirms that box identity and payload ownership are separate
+concerns. In particular, a by-reference parameter that receives an existing
+box does not create a new box owner, and array COW can create additional bucket
+aliases without changing the box's lifetime. Temporary boxes used for
+non-variable by-reference lvalues also remain allocated after writeback.
+
+A box reference count cannot be added safely in isolation. It would need to
+account for every pointer-producing or pointer-copying path above, including
+array COW copies and generator/closure capture. It would also need matching
+decrements when owners are replaced or reclaimed. Today arrays are not
+physically reclaimed and their element payloads are not recursively released
+at array refcount zero, so array-bucket box decrements cannot yet be tied to a
+real final-owner event. The bump allocator also keeps box storage process-lived.
+Consequently, this audit does not authorize box frees or payload release from
+frame cleanup.
+
+The next implementation prerequisite is a unified owner-transfer design for
+reference cells and their containing storage: explicit cell ownership,
+well-defined transfer versus alias operations, and recursive container
+finalization. Until those pieces exist together, preserving box identity and
+payload validity is the required behavior.
+
 ### Generator sent-slot ownership status
 
 `OFF_SENT` is an owning generator slot for managed strings, arrays, and
