@@ -3959,6 +3959,42 @@ final class Compiler
         return $getter === null || $this->hookBackingProp === $propertyName;
     }
 
+    /**
+     * Conservatively recognize return expressions whose selected result is a
+     * borrowed storage read. Every possible value-producing branch must be
+     * borrowed; calls, magic getters and mixed owned/borrowed joins stay out.
+     */
+    private function isBorrowedPendingReturnExpr(?Node $expr): bool
+    {
+        if ($expr instanceof Expr\Variable
+            || $expr instanceof Expr\ArrayDimFetch
+            || $expr instanceof Expr\StaticPropertyFetch
+            || $this->isDirectBorrowedPropertyRead($expr)) {
+            return true;
+        }
+
+        if ($expr instanceof Expr\Ternary) {
+            $ifExpr = $expr->if ?? $expr->cond;
+            return $this->isBorrowedPendingReturnExpr($ifExpr)
+                && $this->isBorrowedPendingReturnExpr($expr->else);
+        }
+
+        if ($expr instanceof Expr\BinaryOp\Coalesce) {
+            return $this->isBorrowedPendingReturnExpr($expr->left)
+                && $this->isBorrowedPendingReturnExpr($expr->right);
+        }
+
+        if ($expr instanceof Expr\Match_) {
+            if (empty($expr->arms)) return false;
+            foreach ($expr->arms as $arm) {
+                if (!$this->isBorrowedPendingReturnExpr($arm->body)) return false;
+            }
+            return true;
+        }
+
+        return false;
+    }
+
     private function compileStatements(array $stmts): void
     {
         foreach ($stmts as $stmt) $this->compileStatement($stmt);
@@ -3988,10 +4024,7 @@ final class Compiler
         if ($node instanceof Stmt\Return_) {
             if ($node->expr !== null) $this->compileExpr($node->expr);
             else $asm->movImm(X64::RAX, Value::NULL_);
-            $sharePendingReturn = $node->expr instanceof Expr\Variable
-                || $node->expr instanceof Expr\ArrayDimFetch
-                || $node->expr instanceof Expr\StaticPropertyFetch
-                || $this->isDirectBorrowedPropertyRead($node->expr);
+            $sharePendingReturn = $this->isBorrowedPendingReturnExpr($node->expr);
             $this->emitUnwind(0, true, $sharePendingReturn);
             $asm->jmp($this->currentReturnLabel);
             return;

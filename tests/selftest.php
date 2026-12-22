@@ -563,6 +563,32 @@ $result = $box->snapshot();
 echo implode(',', $result);
 SRC
     , 'before', 0],
+    'finally_return_ternary_property_snapshot' => [<<<'SRC'
+<?php
+class FinallyTernaryPropertySnapshot {
+    public $value = ['before'];
+    public function snapshot() {
+        try { return true ? $this->value : ['fallback']; }
+        finally { $this->value[] = 'after'; }
+    }
+}
+$box = new FinallyTernaryPropertySnapshot();
+echo implode(',', $box->snapshot());
+SRC
+    , 'before', 0],
+    'finally_return_coalesce_property_snapshot' => [<<<'SRC'
+<?php
+class FinallyCoalescePropertySnapshot {
+    public $value = ['before'];
+    public function snapshot() {
+        try { return $this->value ?? ['fallback']; }
+        finally { $this->value[] = 'after'; }
+    }
+}
+$box = new FinallyCoalescePropertySnapshot();
+echo implode(',', $box->snapshot());
+SRC
+    , 'before', 0],
     'finally_return_array_snapshot_nested' => [<<<'SRC'
 <?php
 function nestedSnapshotBeforeFinally() {

@@ -2234,3 +2234,19 @@ borrowed, and blindly sharing them can over-retain. They remain part of the
 larger expression-result ownership protocol. A regression test returns an
 array-valued instance property while finally appends to that property; the
 returned value must retain its pre-finally snapshot.
+
+
+### Finally pending-return ownership: conditional expression branches
+
+Pending-return classification now recurses through ternary expressions, null-coalescing
+expressions, and match expressions. A conditional join is treated as borrowed only
+when every value-producing branch is independently classified as a borrowed
+storage read. This preserves the existing exclusions for calls, magic getters,
+getter hooks, and mixed owned/borrowed branches; it does not guess the ownership
+of an arbitrary call result.
+
+Regression tests cover ternary and null-coalescing returns of a declared
+instance property while an inline finally mutates that property. The returned
+array must retain its pre-finally snapshot. Match-arm classification follows
+the same all-branches rule; no broader expression-result ownership ABI is
+introduced by this change.
