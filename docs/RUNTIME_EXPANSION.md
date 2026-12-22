@@ -706,3 +706,23 @@ before the first resume must leave the closure body observing their original
 values. This covers the closure-specific mixed fixed/variadic capture layout;
 it is focused snapshot/COW coverage, not a claim about complete generator or
 closure lifecycle/GC support.
+
+
+### Generator-function variadic register/stack boundary coverage
+
+A generator function with a variadic-only signature now supplies values across
+all four user-argument registers and the captured stack tail. The fixture
+mutates array arguments from both regions before the first resume and verifies
+that the generator body sees the original snapshots while the caller retains
+its mutations. This checks the plain-function variadic layout independently
+from closure and method wrappers; it is focused snapshot/COW coverage, not a
+claim about complete generator lifecycle or GC support.
+
+### Generator-function variadic early-terminator coverage
+
+A second plain-function variadic fixture supplies a single array argument,
+leaving the remaining argument registers terminated and no stack-resident
+variadic tail. Mutation before the first resume must not alter the value
+observed by the generator body. This exercises the function wrapper's
+early-terminator path separately from the register/stack boundary case and
+does not imply complete lifecycle or GC support.
