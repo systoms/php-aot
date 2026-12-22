@@ -425,6 +425,24 @@ function strtoupper($s) {
     return $out;
 }
 
+function _aot_trim_charlist_contains($chars, $char) {
+    $needle = ord($char);
+    $n = strlen($chars);
+    $i = 0;
+    while ($i < $n) {
+        if ($i + 3 < $n && $chars[$i + 1] === '.' && $chars[$i + 2] === '.') {
+            $start = ord($chars[$i]);
+            $end = ord($chars[$i + 3]);
+            if ($start <= $end && $needle >= $start && $needle <= $end) return true;
+            $i = $i + 4;
+        } else {
+            if ($chars[$i] === $char) return true;
+            $i = $i + 1;
+        }
+    }
+    return false;
+}
+
 function trim($s, $chars = null) {
     if (!is_string($s)) $s = '' . $s;
     $n = strlen($s);
@@ -436,7 +454,7 @@ function trim($s, $chars = null) {
             if ($o === 32 || $o === 9 || $o === 10 || $o === 13 || $o === 0 || $o === 11) $l = $l + 1;
             else break;
         } else {
-            if (strpos($chars, $s[$l]) !== false) $l = $l + 1;
+            if (_aot_trim_charlist_contains($chars, $s[$l])) $l = $l + 1;
             else break;
         }
     }
@@ -466,7 +484,7 @@ function ltrim($s, $chars = null) {
             if ($o === 32 || $o === 9 || $o === 10 || $o === 13 || $o === 0 || $o === 11) $l = $l + 1;
             else break;
         } else {
-            if (strpos($chars, $ch) !== false) $l = $l + 1;
+            if (_aot_trim_charlist_contains($chars, $ch)) $l = $l + 1;
             else break;
         }
     }
@@ -486,7 +504,7 @@ function rtrim($s, $chars = null) {
             if ($o === 32 || $o === 9 || $o === 10 || $o === 13 || $o === 0 || $o === 11) $r = $r - 1;
             else break;
         } else {
-            if (strpos($chars, $ch) !== false) $r = $r - 1;
+            if (_aot_trim_charlist_contains($chars, $ch)) $r = $r - 1;
             else break;
         }
     }
