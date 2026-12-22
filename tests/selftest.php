@@ -4584,6 +4584,25 @@ echo $generator->getReturn() . '|' . $register[0] . ':' . $stack[0];
 SRC
 , 'register-original:stack-original|register-caller:stack-caller', 0],
 
+    
+    // A closure can combine a fixed stack parameter with a variadic stack tail.
+    // Its closure object occupies the first physical argument register.
+    'generator_closure_mixed_fixed_and_variadic_stack_snapshot_isolated_until_binding' => [<<<'SRC'
+<?php
+$factory = function ($a, $b, $c, $fixed, ...$rest) {
+    yield 'pause';
+    return $fixed[0] . ':' . $rest[0][0];
+};
+$fixed = ['fixed-original'];
+$tail = ['tail-original'];
+$generator = $factory(1, 2, 3, $fixed, $tail);
+$generator->current();
+$fixed[0] = 'fixed-caller';
+$tail[0] = 'tail-caller';
+$generator->next();
+echo $generator->getReturn() . '|' . $fixed[0] . ':' . $tail[0];
+SRC
+, 'fixed-original:tail-original|fixed-caller:tail-caller', 0],
 
     // Variadic stack snapshots must also be safe when the body fails before yielding.
     'generator_exception_before_first_yield_variadic_snapshot_cleanup' => [<<<'SRC'
