@@ -1874,7 +1874,7 @@ function array_find($array, $callback) {
         throw new TypeError('array_find(): Argument #1 ($array) must be of type array');
     }
     foreach ($array as $value) {
-        if ($callback($value)) return $value;
+        if ($callback($value, $key)) return $value;
     }
     return null;
 }
@@ -1884,7 +1884,7 @@ function array_find_key($array, $callback) {
         throw new TypeError('array_find_key(): Argument #1 ($array) must be of type array');
     }
     foreach ($array as $key => $value) {
-        if ($callback($value)) return $key;
+        if ($callback($value, $key)) return $key;
     }
     return null;
 }
@@ -1894,7 +1894,7 @@ function array_any($array, $callback) {
         throw new TypeError('array_any(): Argument #1 ($array) must be of type array');
     }
     foreach ($array as $value) {
-        if ($callback($value)) return true;
+        if ($callback($value, $key)) return true;
     }
     return false;
 }
@@ -1904,7 +1904,7 @@ function array_all($array, $callback) {
         throw new TypeError('array_all(): Argument #1 ($array) must be of type array');
     }
     foreach ($array as $value) {
-        if (!$callback($value)) return false;
+        if (!$callback($value, $key)) return false;
     }
     return true;
 }
