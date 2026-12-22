@@ -309,6 +309,7 @@ function substr($s, $start, $len = null) {
 function strpos($haystack, $needle, $offset = 0) {
     if (!is_string($haystack)) $haystack = '' . $haystack;
     if (!is_string($needle)) $needle = '' . $needle;
+    if ($needle === '') throw new ValueError('strpos(): Empty needle');
     $n = strlen($haystack);
     if ($offset < 0) $offset = 0;
     if ($offset > $n) return false;
