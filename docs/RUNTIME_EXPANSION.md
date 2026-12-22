@@ -1567,6 +1567,48 @@ survival, not box reclamation. A box whose final language-level alias goes
 away remains allocated, and its managed payload is not released through a
 box finalizer; the bump allocator currently keeps box storage for process
 lifetime.
+ 
+The compiler's frame epilogue confirms the same boundary: `Scope::releaseSlots()`
+marks boxed storage, and `emitFrameSlotReleases()` skips those slots on both
+normal return and exception unwind. This is necessary while a box may have
+escaped through another alias, but there is no box reference count or
+last-alias notification that could decide when its payload becomes releasable.
+
+The box-creation paths establish distinct initial payload ownership:
+
+- `rt_box_ensure()` installs the variable's existing raw value directly into
+  a new box. This transfers the slot's current owner into the box; it does not
+  call `rt_share()`.
+- `rt_box_arg()` creates a fresh parameter box for a non-boxed incoming value
+  and calls `rt_share()` for the payload, because the caller's ordinary
+  argument owner remains independent. If the argument is already a
+  `TYPE_REF`, the existing box pointer is reused without another retain.
+
+Overwriting a boxed variable is handled separately: `emitReleaseVarOld()`
+releases its current payload before publishing a replacement. But that does
+not handle the final disappearance of the alias group. `emitResetBoxedVar()`
+switches the current variable to a fresh null box so older aliases remain
+valid; the detached box still has no finalizer when its remaining aliases
+eventually disappear.
+
+By-reference closure capture copies the existing box pointer into the closure
+capture area. Array reference insertion similarly stores the pointer, and
+`rt_share()`/`rt_release()` intentionally do nothing for `TYPE_REF`. These
+operations preserve alias identity under the current process-lifetime storage
+policy, but provide no counted edge from which a future box reclaimer could
+infer liveness. The same limitation applies to a fresh box created for a
+by-reference call lvalue and retained by its temporary/writeback path.
+
+Accordingly, the confirmed issue is retained memory and payload ownership,
+not a demonstrated dangling-box/use-after-free: the bump allocator keeps box
+storage valid, while the payload's counted owner is never dropped when the
+last language-level alias disappears. Existing alias and exception fixtures
+validate that escaped boxes remain usable; they do not test final-alias
+reclamation or payload refcount balance. A safe fix requires box ownership
+across every storage edge (including closure and array edges), plus cleanup
+for closure/array final release and cycles; adding a box counter without those
+edges would risk reclaiming a still-referenced box.
+
 
 Ordinary object-property owner replacement follows a different path. For a
 known declared instance property, `compilePropertyAssign()` shares the new
