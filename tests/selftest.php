@@ -5831,6 +5831,27 @@ SRC
 , 'fresh|suspended|9', 0],
 
 
+    // Repeated next() calls after normal completion are inert and keep the
+    // terminal current/key pair empty while preserving the return value.
+    'generator_repeated_next_after_normal_completion_is_noop' => [<<<'SRC'
+<?php
+function repeatedNextAfterReturn() {
+    yield 'only';
+    return 17;
+}
+$generator = repeatedNextAfterReturn();
+$generator->current();
+$generator->next();
+$generator->next();
+echo ($generator->valid() ? 'Y' : 'N') . '|';
+var_export($generator->current());
+echo '|';
+var_export($generator->key());
+echo '|' . $generator->getReturn();
+SRC
+, 'N|NULL|NULL|17', 0],
+
+
     // next() on a fresh generator must propagate an exception raised before
     // its first yield and leave the generator terminal rather than restartable.
     'generator_next_on_fresh_exception_before_first_yield_propagates' => [<<<'SRC'
