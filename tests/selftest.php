@@ -372,6 +372,21 @@ echo '|';
 var_export(array_key_last(['only' => null]));
 SRC
 , 'first|last|NULL|NULL|\'only\'', 0],
+    'array_column_object_rows' => [<<<'SRC'
+<?php
+class ArrayColumnRow {
+    public $id;
+    public $name;
+    public function __construct($id, $name) { $this->id = $id; $this->name = $name; }
+}
+$rows = [new ArrayColumnRow(10, 'Ada'), new ArrayColumnRow(20, 'Lin')];
+$names = array_column($rows, 'name', 'id');
+echo $names[10] . '|' . $names[20] . '|';
+$whole = array_column($rows, null, 'id');
+echo gettype($whole[10]) . '|' . $whole[20]->name;
+SRC
+, 'Ada|Lin|object|Lin', 0],
+
     'array_first_last_php85' => [<<<'SRC'
 <?php
 $items = ['first' => 11, 8 => 22, 'last' => 33];
