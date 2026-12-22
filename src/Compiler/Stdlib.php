@@ -2341,7 +2341,18 @@ function array_intersect($array, ...$arrays) {
 
 function array_udiff($array, ...$args) {
     $out = [];
-    if (!is_array($array) || count($args) < 1) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_udiff(): Argument #1 ($array) must be of type array');
+    }
+    if (count($args) < 2) {
+        throw new \\ArgumentCountError('array_udiff() expects at least 3 arguments');
+    }
+    foreach ($args as $index => $other) {
+        if ($index === count($args) - 1) continue;
+        if (!is_array($other)) {
+            throw new TypeError('array_udiff(): Argument #' . ($index + 2) . ' must be of type array');
+        }
+    }
     $valueCompare = array_pop($args);
     $keys = array_keys($array);
     $n = count($keys);
@@ -2363,7 +2374,18 @@ function array_udiff($array, ...$args) {
 
 function array_uintersect($array, ...$args) {
     $out = [];
-    if (!is_array($array) || count($args) < 1) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_uintersect(): Argument #1 ($array) must be of type array');
+    }
+    if (count($args) < 2) {
+        throw new \\ArgumentCountError('array_uintersect() expects at least 3 arguments');
+    }
+    foreach ($args as $index => $other) {
+        if ($index === count($args) - 1) continue;
+        if (!is_array($other)) {
+            throw new TypeError('array_uintersect(): Argument #' . ($index + 2) . ' must be of type array');
+        }
+    }
     $valueCompare = array_pop($args);
     $keys = array_keys($array);
     $n = count($keys);
@@ -2386,7 +2408,18 @@ function array_uintersect($array, ...$args) {
 
 function array_diff_ukey($array, ...$args) {
     $out = [];
-    if (!is_array($array) || count($args) < 1) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_diff_ukey(): Argument #1 ($array) must be of type array');
+    }
+    if (count($args) < 2) {
+        throw new \\ArgumentCountError('array_diff_ukey() expects at least 3 arguments');
+    }
+    foreach ($args as $index => $other) {
+        if ($index === count($args) - 1) continue;
+        if (!is_array($other)) {
+            throw new TypeError('array_diff_ukey(): Argument #' . ($index + 2) . ' must be of type array');
+        }
+    }
     $keyCompare = array_pop($args);
     $keys = array_keys($array);
     $n = count($keys);
@@ -2407,7 +2440,18 @@ function array_diff_ukey($array, ...$args) {
 
 function array_intersect_ukey($array, ...$args) {
     $out = [];
-    if (!is_array($array) || count($args) < 1) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_intersect_ukey(): Argument #1 ($array) must be of type array');
+    }
+    if (count($args) < 2) {
+        throw new \\ArgumentCountError('array_intersect_ukey() expects at least 3 arguments');
+    }
+    foreach ($args as $index => $other) {
+        if ($index === count($args) - 1) continue;
+        if (!is_array($other)) {
+            throw new TypeError('array_intersect_ukey(): Argument #' . ($index + 2) . ' must be of type array');
+        }
+    }
     $keyCompare = array_pop($args);
     $keys = array_keys($array);
     $n = count($keys);
@@ -2429,7 +2473,18 @@ function array_intersect_ukey($array, ...$args) {
 
 function array_diff_uassoc($array, ...$args) {
     $out = [];
-    if (!is_array($array) || count($args) < 1) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_diff_uassoc(): Argument #1 ($array) must be of type array');
+    }
+    if (count($args) < 2) {
+        throw new \\ArgumentCountError('array_diff_uassoc() expects at least 3 arguments');
+    }
+    foreach ($args as $index => $other) {
+        if ($index === count($args) - 1) continue;
+        if (!is_array($other)) {
+            throw new TypeError('array_diff_uassoc(): Argument #' . ($index + 2) . ' must be of type array');
+        }
+    }
     $keyCompare = array_pop($args);
     $keys = array_keys($array);
     $n = count($keys);
@@ -2451,7 +2506,18 @@ function array_diff_uassoc($array, ...$args) {
 
 function array_intersect_uassoc($array, ...$args) {
     $out = [];
-    if (!is_array($array) || count($args) < 1) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_intersect_uassoc(): Argument #1 ($array) must be of type array');
+    }
+    if (count($args) < 2) {
+        throw new \\ArgumentCountError('array_intersect_uassoc() expects at least 3 arguments');
+    }
+    foreach ($args as $index => $other) {
+        if ($index === count($args) - 1) continue;
+        if (!is_array($other)) {
+            throw new TypeError('array_intersect_uassoc(): Argument #' . ($index + 2) . ' must be of type array');
+        }
+    }
     $keyCompare = array_pop($args);
     $keys = array_keys($array);
     $n = count($keys);
