@@ -211,6 +211,31 @@ arrays are logically unowned for COW accounting but their entries and nested
 payload ownership are not recursively finalized; physical storage is not
 reclaimed.
 
+### Array mutation ownership matrix (audited implementation)
+
+The array mutation helpers have narrower, operation-specific ownership
+transitions. Their current behavior is summarized below; none of these paths
+implements recursive release when an array header itself reaches zero.
+
+| Operation | Current ownership transition | Remaining boundary |
+| --- | --- | --- |
+| COW detach (rt_array_cow) | Copies active key/value pairs and calls rt_share for each copied key and value; initializes the new header with one owner and decrements the old header count. | The old entry buffer and its now-unowned nested payloads are not recursively reclaimed. |
+| Append (rt_array_append_arr) | Calls rt_share for the inserted value before storing it in a new bucket; COW detach happens first. | The key is an immediate auto-index; this does not provide a generic owner protocol for all container builders. |
+| Existing-key raw overwrite (rt_array_set_raw) | For an ordinary bucket, releases the previous value unless the tagged value is identical, then transfers the incoming owner. For a reference bucket, it updates the box payload and releases the previous payload unless unchanged. | The raw helper intentionally does not create an incoming owner; its callers must supply a transferred owner. Missing-key insertion takes a separate sharing path. |
+| Unset (rt_array_unset) | Releases both key and value for the removed bucket, then compacts active entries. | The array entry buffer remains allocated; removing one bucket is not array finalization. |
+| Pop (Stdlib::array_pop) | Reads the last key/value, then delegates removal to unset; the returned value has its own read/return ownership. Integer next-key state is repaired separately. | Correctness depends on the value read retaining its own owner before the bucket owner is released. |
+| Shift / unshift (Stdlib) | Snapshot keys and values, unset the old buckets, then rebuild the array through ordinary assignments. | This is a multi-step rebuild, not an atomic container transfer; exceptional exits and temporary snapshot lifetimes remain part of the ownership audit. |
+| Last array owner release (rt_release) | Decrements only the array header refcount. | Does not walk entries, release nested values, free the header, or free the entries buffer. |
+
+The distinction between a raw bucket transfer and a value read is important.
+rt_array_set_raw documents that it receives an already-owned value and
+therefore must not retain it again. Conversely, the array_pop() wrapper first
+obtains the value through normal array access, then removes the bucket; that
+read must establish the return value's independent ownership before unset()
+releases the bucket's owner. A future recursive-finalization design must
+preserve this transfer ordering and handle exceptions during the multi-step
+array_shift() / array_unshift() rebuilds.
+
 ### Required close/lifecycle regression matrix
 
 Before enabling the close continuation or object finalization, cover at least:
