@@ -924,3 +924,13 @@ Implementation order is constrained by these facts:
 
 Until these pieces exist and pass PE and ELF AOT regressions, generator
 destruction must not be described as running finally blocks.
+
+### String search offsets: `strrpos()` and `strripos()`
+
+`strrpos($haystack, $needle, $offset = 0)` now searches from a positive offset
+or from the corresponding position counted from the end for a negative offset.
+Offsets that resolve before the beginning or beyond the string return `false`.
+`strripos()` delegates to the same offset handling after ASCII case folding.
+Regression coverage checks default, positive, negative, exact-boundary, and
+out-of-range offsets. This remains byte-oriented search; it does not add
+multibyte-string semantics.
