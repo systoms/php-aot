@@ -2705,6 +2705,10 @@ final class Compiler
             $asm->movToBp($slot, X64::RAX);
         }
 
+        // Protect parameter binding and the body with a stack-local cleanup boundary.
+        $frameExceptionLabel = $scope->label('frame_exception');
+        $this->emitFrameHandlerPush($scope, $frameExceptionLabel);
+
         if ($thisSlot !== null) {
             $asm->movToBp($scope->slot($thisSlot), X64::RCX);
         }
@@ -2727,31 +2731,85 @@ final class Compiler
         $asm->label($fallLabel);
         $asm->movImm(X64::RAX, Value::NULL_);
         $asm->label($retLabel);
-        // Drop this frame's refcounts on heap values held by its locals.
-        $relSlots = $scope->releaseSlots();
-        if (!empty($relSlots)) {
-            $asm->subImm(X64::RSP, 48);
-            $asm->movToRsp32(32, X64::RAX);
-            foreach ($relSlots as $relEntry) {
-                if ($relEntry[1]) continue;   // boxed: box contents owned elsewhere
-                $relSlot = $relEntry[0];
-                $asm->movRFromBp(X64::RCX, $relSlot);
-                $asm->subImm(X64::RSP, 32);
-                $asm->call('rt_release');
-                $asm->addImm(X64::RSP, 32);
-            }
-            $asm->movRFromRsp32(X64::RAX, 32);
-            $asm->addImm(X64::RSP, 48);
-        }
+        // Remove the frame handler, then release this frame's managed slots.
+        $this->emitFrameHandlerPop();
+        $this->emitFrameSlotReleases($scope);
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
+
+        // rt_throw already popped this handler and restored the live frame.
+        $asm->label($frameExceptionLabel);
+        $this->emitFrameSlotReleases($scope);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_throw');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
 
         $this->currentReturnLabel = $oldReturn;
         $this->tryDepth = $oldTryDepth;
         $this->gotoLabels = $oldGoto;
         $this->scope = $oldScope;
         $this->inGeneratorBody = $oldGenBody;
+    }
+
+    /** Link a handler node stored in this frame, without an arena allocation. */
+    private function emitFrameHandlerPush(Scope $scope, string $target): void
+    {
+        $asm = $this->asm;
+        $asm->movRR(X64::R10, X64::RBP);
+        $asm->addImm(X64::R10, $scope->frameHandlerOffset());
+        $asm->leaRip(X64::R11, '__aot_handler_head');
+        $asm->movRFromMem0(X64::RAX, X64::R11);
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_PREV_OFFSET, X64::RAX);
+        $asm->leaRip(X64::RAX, $target);
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_TARGET_OFFSET, X64::RAX);
+        $asm->movRR(X64::RAX, X64::RSP);
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_SAVED_RSP_OFFSET, X64::RAX);
+        $asm->movRR(X64::RAX, X64::RBP);
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_SAVED_RBP_OFFSET, X64::RAX);
+        foreach ([
+            Value::HANDLER_SAVED_R12_OFFSET => X64::R12,
+            Value::HANDLER_SAVED_R13_OFFSET => X64::R13,
+            Value::HANDLER_SAVED_R14_OFFSET => X64::R14,
+            Value::HANDLER_SAVED_R15_OFFSET => X64::R15,
+            Value::HANDLER_SAVED_RBX_OFFSET => X64::RBX,
+            Value::HANDLER_SAVED_RSI_OFFSET => X64::RSI,
+            Value::HANDLER_SAVED_RDI_OFFSET => X64::RDI,
+        ] as $offset => $register) {
+            $asm->movMem32FromR(X64::R10, $offset, $register);
+        }
+        $asm->zero(X64::RAX);
+        $asm->movMem32FromR(X64::R10, Value::HANDLER_CLOSE_OFFSET, X64::RAX);
+        $asm->movMem0FromR(X64::R11, X64::R10);
+    }
+
+    /** Pop the current frame handler while preserving RAX. */
+    private function emitFrameHandlerPop(): void
+    {
+        $asm = $this->asm;
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_try_pop');
+        $asm->addImm(X64::RSP, 32);
+    }
+
+    /** Release non-boxed managed values owned by a compiler frame, in LIFO order. */
+    private function emitFrameSlotReleases(Scope $scope): void
+    {
+        $asm = $this->asm;
+        $slots = array_reverse($scope->releaseSlots());
+        if (empty($slots)) return;
+        $asm->subImm(X64::RSP, 48);
+        $asm->movToRsp32(32, X64::RAX);
+        foreach ($slots as $entry) {
+            if ($entry[1]) continue;
+            $asm->movRFromBp(X64::RCX, $entry[0]);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_release');
+            $asm->addImm(X64::RSP, 32);
+        }
+        $asm->movRFromRsp32(X64::RAX, 32);
+        $asm->addImm(X64::RSP, 48);
     }
 
     /**
@@ -3644,8 +3702,10 @@ final class Compiler
             $asm->movToBp($slot, X64::RAX);
         }
 
-        // RCX = closure object. Save it, then load captures into named slots.
+        // Save the closure object and protect capture/parameter binding.
         $asm->movToBp($scope->slot('__closure'), X64::RCX);
+        $frameExceptionLabel = $scope->label('frame_exception');
+        $this->emitFrameHandlerPush($scope, $frameExceptionLabel);
         foreach ($clo['captures'] as $i => $capName) {
             $asm->movRFromBp(X64::R10, $scope->slot('__closure'));
             $asm->movRFromMem32(X64::R10, X64::R10, Value::CLOSURE_CAPTURES_OFFSET + $i * 8);
@@ -3675,26 +3735,19 @@ final class Compiler
         $asm->label($fallLabel);
         $asm->movImm(X64::RAX, Value::NULL_);
         $asm->label($retLabel);
-        // Closures own their parameter, capture, and local slots just like
-        // ordinary functions. Preserve the expression result while dropping
-        // those frame owners so repeated closure calls do not leak refcounts.
-        $relSlots = $scope->releaseSlots();
-        if (!empty($relSlots)) {
-            $asm->subImm(X64::RSP, 48);
-            $asm->movToRsp32(32, X64::RAX);
-            foreach ($relSlots as $relEntry) {
-                if ($relEntry[1]) continue;   // boxed: box contents owned elsewhere
-                $asm->movRFromBp(X64::RCX, $relEntry[0]);
-                $asm->subImm(X64::RSP, 32);
-                $asm->call('rt_release');
-                $asm->addImm(X64::RSP, 32);
-            }
-            $asm->movRFromRsp32(X64::RAX, 32);
-            $asm->addImm(X64::RSP, 48);
-        }
+        // Remove the frame handler and release parameter/capture/local owners.
+        $this->emitFrameHandlerPop();
+        $this->emitFrameSlotReleases($scope);
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
+
+        $asm->label($frameExceptionLabel);
+        $this->emitFrameSlotReleases($scope);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_throw');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
 
         $this->currentReturnLabel = $oldReturn;
         $this->tryDepth = $oldTryDepth;

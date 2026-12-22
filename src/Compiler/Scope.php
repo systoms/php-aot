@@ -71,6 +71,9 @@ final class Scope
     /** @var int next stack slot offset (starts at -8) */
     private $nextSlot = -8;
 
+    /** @var int base offset of the 96-byte stack-resident exception handler node */
+    private $frameHandlerOffset;
+
     /** @var int label counter */
     private $labelCounter = 0;
 
@@ -89,6 +92,9 @@ final class Scope
             $this->vars['__scratch' . $i] = $this->nextSlot;
             $this->nextSlot -= 8;
         }
+        // Keep a private handler node outside the compiler's expression scratch area.
+        $this->frameHandlerOffset = $this->nextSlot - 96;
+        $this->nextSlot -= 96;
     }
 
     public function declare(string $name): int
@@ -107,6 +113,12 @@ final class Scope
             return $this->declare($name);
         }
         return $this->vars[$name];
+    }
+
+    /** Base RBP-relative offset of this frame's private handler node. */
+    public function frameHandlerOffset(): int
+    {
+        return $this->frameHandlerOffset;
     }
 
     public function scratch(int $index): int

@@ -1731,6 +1731,27 @@ SRC, 'H|blocked', 0],
     'staticprops' => ["<?php class Base { public static \$n = 2; public static \$name = \"b\"; public static \$empty; static function inc(\$d = 1) { self::\$n += \$d; return self::\$n; } static function make(): Base { return new self(); } } class Child extends Base {} class Re extends Base { public static \$n = 100; } echo \"\" . Base::\$n . \"|\" . (Base::\$empty === null ? \"N\" : \"X\") . \"|\" . (Base::make() instanceof Base ? \"Y\" : \"N\") . \"|\"; Base::\$n += 3; Base::\$n++; echo \"\" . Base::\$n . \"|\" . Child::\$n . \"|\"; Child::\$n = 20; echo \"\" . Base::\$n . \"|\" . Re::\$n . \"|\" . (++Re::\$n) . \"|\" . Base::\$n . \"|\"; Base::\$name .= \"x\"; Child::\$name = Child::\$name . \"y\"; echo Base::\$name . \"|\" . Child::\$name . \"|\"; Base::\$empty ??= \"E\"; echo Base::\$empty . \"|\"; Base::\$empty = null; Base::\$empty ??= \"F\"; echo Base::\$empty . \"|\" . Base::inc(2);", "2|N|Y|6|6|20|100|101|20|bxy|bxy|E|F|22", 0],
     'constsclass' => ["<?php interface I { const K = 10; const NAME = 'iface'; const B = self::K + 1; } interface J extends I { const J = 20; } class C implements J { const C = self::K + 5; function who() { return self::class; } } class D extends C { function p() { return parent::class; } } echo \"\" . I::K . \"|\" . J::J . \"|\" . I::B . \"|\" . C::C . \"|\" . C::NAME . \"|\" . C::class . \"|\" . I::class . \"|\" . J::class . \"|\" . (new C())->who() . \"|\" . (new D())->p();", "10|20|11|15|iface|C|I|J|C|C", 0],
     'cloneobj' => ["<?php class P { public \$x; public \$child; function __construct(\$x, \$c) { \$this->x = \$x; \$this->child = \$c; } function __clone() { \$this->x = \$this->x + 100; } } class NoClone { public \$v; function __construct(\$v) { \$this->v = \$v; } } \$c = new P(5, null); \$d = clone \$c; \$d->x = 9; echo \"\" . \$c->x . \"|\" . \$d->x . \"|\"; \$n = new NoClone(3); \$m = clone \$n; echo \"\" . \$n->v . \"|\" . \$m->v . \"|\"; \$m->v = 8; echo \"\" . \$n->v . \"|\" . \$m->v . \"|\"; \$e = clone new P(1, null); echo \"\" . \$e->x . \"|\";", "5|9|3|3|3|8|101|", 0],
+    'frame_cleanup_rethrows_parameter_binding_exceptions' => [<<<'SRC'
+<?php
+function failFrameDefault() { throw new Exception('binding-failed'); }
+function failFrameFunction($owned, $fallback = failFrameDefault()) { return $fallback; }
+try { failFrameFunction([1]); }
+catch (Exception $exception) { echo 'function:' . $exception->getMessage() . '|'; }
+$closure = function ($owned, $fallback = failFrameDefault()) { return $fallback; };
+try { $closure([2]); }
+catch (Exception $exception) { echo 'closure:' . $exception->getMessage() . '|'; }
+function failFrameGenerator($owned, $fallback = failFrameDefault()) { yield $fallback; }
+$generator = failFrameGenerator([3]);
+try {
+    try { $generator->current(); }
+    finally { echo 'finally|'; }
+} catch (Exception $exception) {
+    echo 'generator:' . $exception->getMessage() . '|';
+}
+echo $generator->valid() ? 'Y' : 'N';
+SRC
+, 'function:binding-failed|closure:binding-failed|finally|generator:binding-failed|N', 0],
+
     'object_parameter_return_alias_survives_local_overwrite' => ['<?php class ObjectTransferBox { public $value = 1; } function passObjectThrough($value) { $alias = $value; $value = new ObjectTransferBox(); $value->value = 2; return $alias; } $source = new ObjectTransferBox(); $returned = passObjectThrough($source); $source = new ObjectTransferBox(); $returned->value = 9; echo $source->value . "|" . $returned->value;', '1|9', 0],
     'generator_object_parameter_yield_preserves_identity' => ['<?php class GeneratorObjectTransferBox { public $value = 1; } function yieldObjectTransfer($object) { yield $object; } $source = new GeneratorObjectTransferBox(); $generator = yieldObjectTransfer($source); $source = new GeneratorObjectTransferBox(); $source->value = 4; $returned = $generator->current(); $returned->value = 9; echo $source->value . "|" . $returned->value;', '4|9', 0],
     'generator_send_object_preserves_identity_across_resume' => ['<?php class GeneratorSentObjectBox { public $value = 1; } function receiveSentObject() { $received = yield "ready"; yield $received; } $source = new GeneratorSentObjectBox(); $generator = receiveSentObject(); $generator->current(); $returned = $generator->send($source); $source = new GeneratorSentObjectBox(); $source->value = 4; $returned->value = 9; echo $source->value . "|" . $returned->value;', '4|9', 0],

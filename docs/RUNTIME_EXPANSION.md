@@ -350,6 +350,29 @@ distinguish generator-owned allocations from arena-owned barrier nodes and be
 idempotent across normal completion, exception escape, delegation, and close.
 
 
+### Stack-frame exception cleanup (implemented)
+
+Ordinary functions, methods, closure bodies, and generator bodies now install
+an exception-handler record in a private 96-byte area reserved in their own
+stack frame. The record is linked into the existing handler chain without a
+bump-arena allocation, and is removed on normal return. If an exception escapes
+the frame, rt_throw restores the frame's saved stack/register state and selects
+the frame-local cleanup continuation; that continuation releases non-boxed
+managed local slots in reverse slot order before rethrowing the same pending
+exception to the caller. A suspended generator keeps its handler record on its
+private stack, so the record remains valid across yield/resume and composes
+with the existing generator resume barrier.
+
+The regression fixture
+frame_cleanup_rethrows_parameter_binding_exceptions exercises exceptions
+raised while evaluating default parameters for an ordinary function, a closure,
+and a generator. It also checks that a surrounding finally executes and that
+the failed generator remains terminal. This establishes stack-frame cleanup
+for the currently tracked non-boxed slots; it does not reclaim handler nodes
+allocated by nested try/catch statements, free boxes, finalize objects, or
+provide generator close semantics. Boxed storage and object/closure lifetime
+remain separate ownership workstreams.
+
 ### Generator sent-slot ownership status
 
 `OFF_SENT` is an owning generator slot for managed strings, arrays, and
