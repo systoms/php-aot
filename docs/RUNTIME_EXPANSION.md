@@ -1021,3 +1021,7 @@ inputs. Regression tests cover both positions.
 ### Recursive array operation argument validation
 
 `array_merge_recursive()` now rejects every non-array input with `TypeError` instead of silently skipping invalid arguments. `array_replace_recursive()` validates its base array and every replacement array, rather than substituting an empty base or ignoring invalid replacements. Existing recursive algorithms and raw-bucket replacement behavior are unchanged. Regression coverage checks invalid arguments for both operations.
+
+### Associative array comparison argument validation
+
+`array_diff_assoc()` and `array_intersect_assoc()` now raise `TypeError` when the base value or any comparison argument is not an array. They no longer return an empty result or silently skip invalid comparison inputs. Existing key/value comparison behavior is unchanged. Regression coverage checks invalid base and comparison arguments for both functions.
