@@ -5871,6 +5871,29 @@ SRC
 , 'NULL|N|NULL|23', 0],
 
 
+    // throw() on a normally completed generator propagates the supplied
+    // exception to the caller without restarting or changing its return value.
+    'generator_throw_after_normal_completion_propagates_without_restart' => [<<<'SRC'
+<?php
+function throwAfterNormalCompletion() {
+    yield 'only';
+    return 29;
+}
+$generator = throwAfterNormalCompletion();
+$generator->current();
+$generator->next();
+try {
+    $generator->throw(new Exception('after-return'));
+} catch (Exception $exception) {
+    echo $exception->getMessage() . '|';
+}
+echo ($generator->valid() ? 'Y' : 'N') . '|';
+var_export($generator->current());
+echo '|' . $generator->getReturn();
+SRC
+, 'after-return|N|NULL|29', 0],
+
+
     // next() on a fresh generator must propagate an exception raised before
     // its first yield and leave the generator terminal rather than restartable.
     'generator_next_on_fresh_exception_before_first_yield_propagates' => [<<<'SRC'
