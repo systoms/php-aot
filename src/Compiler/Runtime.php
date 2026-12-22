@@ -1348,6 +1348,8 @@ final class Runtime
             $asm->cmpRR(X64::RBX, X64::RCX);
             $asm->jae('rt_os_alloc_class_done');
             $asm->shlImm(X64::RBX, 1);
+            $asm->testRR(X64::RBX, X64::RBX);
+            $asm->je('rt_os_alloc_size_overflow');
             $asm->jmp('rt_os_alloc_class');
             $asm->label('rt_os_alloc_class_done');
             // total = size_class + 16 (both 16-aligned).
@@ -1357,6 +1359,7 @@ final class Runtime
             $asm->movRFromMem0(X64::R11, X64::R9);
             $asm->movRR(X64::RAX, X64::R11);
             $asm->addRR(X64::RAX, X64::R10);
+            $asm->jb('rt_os_alloc_slow');
             $asm->leaRip(X64::R8, '__aot_linux_end');
             $asm->movRFromMem0(X64::RDI, X64::R8);
             $asm->cmpRR(X64::RAX, X64::RDI);
@@ -1393,6 +1396,9 @@ final class Runtime
             $asm->movImm(X64::R8, -1);            // fd = -1
             $asm->zero(X64::R9);                  // offset = 0
             $asm->syscall();
+            // Linux reports mmap errors as pointers in [-4095, -1].
+            $asm->cmpImm(X64::RAX, -4095);
+            $asm->jae('rt_os_alloc_mmap_failed');
             $asm->movRR(X64::R8, X64::RAX);       // block
             $asm->movRR(X64::R9, X64::R8);
             $asm->addRR(X64::R9, X64::RBX);       // block + size_class
@@ -1408,6 +1414,23 @@ final class Runtime
             $asm->movRR(X64::RAX, X64::R8);
             $asm->addImm(X64::RAX, 16);           // return block + 16
             $asm->addImm(X64::RSP, 8);            // pop saved chunk
+            $asm->pop(X64::RBX);
+            $asm->pop(X64::RSI);
+            $asm->pop(X64::RDI);
+            $asm->pop(X64::R11);
+            $asm->pop(X64::R9);
+            $asm->ret();
+            $asm->label('rt_os_alloc_mmap_failed');
+            $asm->addImm(X64::RSP, 8);            // discard saved chunk length
+            $asm->zero(X64::RAX);
+            $asm->pop(X64::RBX);
+            $asm->pop(X64::RSI);
+            $asm->pop(X64::RDI);
+            $asm->pop(X64::R11);
+            $asm->pop(X64::R9);
+            $asm->ret();
+            $asm->label('rt_os_alloc_size_overflow');
+            $asm->zero(X64::RAX);
             $asm->pop(X64::RBX);
             $asm->pop(X64::RSI);
             $asm->pop(X64::RDI);
@@ -1567,6 +1590,7 @@ final class Runtime
         // Reallocatable blocks carry a 32-byte Runtime header before payload.
         // The OS allocator's own capacity header (ELF) remains below this one.
         $asm->addImm(X64::RCX, 32);
+        $asm->jb('rt_alloc_size_overflow');
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_os_alloc');
         $asm->addImm(X64::RSP, 32);
@@ -1581,6 +1605,8 @@ final class Runtime
         $asm->zero(X64::R10);
         $asm->movMem32FromR(X64::RAX, 24, X64::R10);
         $asm->addImm(X64::RAX, 32);
+        $asm->label('rt_alloc_size_overflow');
+        $asm->zero(X64::RAX);
         $asm->label('rt_alloc_header_done');
         $asm->addImm(X64::RSP, 8);            // discard saved requested size
         $asm->pop(X64::R11);
@@ -1610,6 +1636,7 @@ final class Runtime
         $asm->jne('rt_realloc_invalid');
         $asm->movRFromMem32(X64::R11, X64::RCX, -24);
         $asm->addImm(X64::R11, 32);
+        $asm->jb('rt_realloc_invalid');
         $asm->movToBp(-24, X64::R11);
         $asm->movRFromMem32(X64::R11, X64::RCX, -16);
         $asm->cmpImm(X64::R11, 1);
@@ -1624,6 +1651,7 @@ final class Runtime
         $asm->movRFromBp(X64::RDX, -24);
         $asm->movRFromBp(X64::R8, -16);
         $asm->addImm(X64::R8, 32);
+        $asm->jb('rt_realloc_invalid');
         $asm->subImm(X64::RSP, 32);             // nested call shadow space / alignment
         $asm->call('rt_os_realloc');
         $asm->addImm(X64::RSP, 32);
@@ -1686,12 +1714,14 @@ final class Runtime
         // aligned size = (size + 15) & ~15
         $asm->movRR(X64::R10, X64::RCX);
         $asm->addImm(X64::R10, 15);
+        $asm->jb('rt_alloc_bump_early_failed');
         $asm->andImm(X64::R10, -16);
         // fast path: cur + size <= end
         $asm->leaRip(X64::R9, '__aot_bump_cur');
         $asm->movRFromMem0(X64::RAX, X64::R9);
         $asm->movRR(X64::RDX, X64::RAX);
         $asm->addRR(X64::RDX, X64::R10);
+        $asm->jb('rt_alloc_bump_early_failed');
         $asm->leaRip(X64::R8, '__aot_bump_end');
         $asm->movRFromMem0(X64::R11, X64::R8);
         $asm->cmpRR(X64::RDX, X64::R11);
@@ -1749,6 +1779,11 @@ final class Runtime
         $asm->label('rt_alloc_bump_slow_done');
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
+        $asm->pop(X64::R11);
+        $asm->pop(X64::R9);
+        $asm->ret();
+        $asm->label('rt_alloc_bump_early_failed');
+        $asm->zero(X64::RAX);
         $asm->pop(X64::R11);
         $asm->pop(X64::R9);
         $asm->ret();

@@ -1198,3 +1198,18 @@ If HeapAlloc fails, it returns null while leaving the previous arena globals
 unchanged. The dedicated-allocation path also shares the balanced slow-path
 frame epilogue. This prevents a failed chunk allocation from poisoning later
 small allocations with addresses derived from a null base.
+
+
+### Runtime allocator size overflow and mmap failure handling
+
+The Linux size-class growth loop now rejects a request if doubling the
+capacity wraps to zero, and checks the unsigned address addition before using
+the current mmap chunk. The slow path recognizes Linux mmap error returns
+(the reserved negative-errno pointer range) before writing allocator metadata
+or publishing arena bounds. These failures return null with the allocator's
+saved registers and temporary stack slot balanced. Runtime header overhead
+addition, realloc old/new size overhead, and Windows bump alignment/address
+addition also reject unsigned wraparound instead of passing a truncated size
+to the platform allocator. This hardening does not add deterministic OOM
+injection; the normal CI suite verifies that the emitted runtime still builds
+and executes its existing regression suite.
