@@ -369,6 +369,35 @@ var_export(array_last(['only' => null]));
 SRC
 , '11|33|NULL|NULL|NULL', 0],
 
+    'string_increment_decrement_php83' => [<<<'SRC'
+<?php
+echo str_increment('ABC') . '|';
+echo str_increment('DZ') . '|';
+echo str_increment('ZZ') . '|';
+echo str_increment('zZ9') . '|';
+echo str_increment('9zZ') . '|';
+echo str_decrement('ABC') . '|';
+echo str_decrement('ZA') . '|';
+echo str_decrement('AA') . '|';
+echo str_decrement('A0') . '|';
+echo str_decrement('zZ9') . '|';
+foreach (['', 'a-b'] as $invalid) {
+    try {
+        str_increment($invalid);
+        echo 'missed|';
+    } catch (ValueError $exception) {
+        echo 'invalid|';
+    }
+}
+try {
+    str_decrement('0');
+    echo 'missed';
+} catch (ValueError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'ABD|EA|AAA|aaA0|10aA|ABB|YZ|Z|9|zZ8|invalid|invalid|blocked', 0],
+
     'arrayautokey' => ["<?php \$a=[\"x\"=>1,\"y\"=>2,3,4]; echo implode(\",\", array_keys(\$a)) . \"|\" . implode(\",\", array_values(\$a)) . \"|\"; \$b=[5=>\"a\",\"b\"]; echo implode(\",\", array_keys(\$b)) . \"=\" . implode(\",\", array_values(\$b));", "x,y,0,1|1,2,3,4|5,6=a,b", 0],
     'array_cow_nested_assignment' => ['<?php $a = [1, [2, 3]]; $b = $a; $b[0] = 9; $b[1][0] = 8; echo $a[0], ",", $a[1][0], "|", $b[0], ",", $b[1][0];', '1,2|9,8', 0],
 
