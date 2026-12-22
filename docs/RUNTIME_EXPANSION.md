@@ -955,6 +955,12 @@ an object argument and verifies the exception path.
 array instead of silently skipping that argument. Regression coverage checks
 a mixed array/scalar call.
 
+### `array_reduce()`, `array_pad()` and `array_slice()` argument validation
+
+These functions now raise `TypeError` when their first argument is not an
+array. Regression coverage exercises the invalid first-argument path for all
+three functions; valid-input behavior is otherwise unchanged by this patch.
+
 ### `array_sum()` and `array_product()` argument validation
 
 Both functions now raise `TypeError` for a non-array first argument instead of
