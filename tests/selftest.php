@@ -5678,6 +5678,54 @@ SRC
 , 'N|N|NULL|finished', 0],
 
 
+    // current() returns an independently owned array; mutating the returned
+    // value must not change the generator's retained yield slot.
+    'generator_current_array_result_is_independent' => [<<<'SRC'
+<?php
+function currentArrayOwnershipProbe() { yield ['value' => 1]; }
+$generator = currentArrayOwnershipProbe();
+$first = $generator->current();
+$first['value'] = 9;
+$second = $generator->current();
+echo $first['value'] . '|' . $second['value'];
+SRC
+, '9|1', 0],
+
+    // send() returns an owned copy of the current yield, not the generator's
+    // internal current-value slot.
+    'generator_send_array_result_is_independent' => [<<<'SRC'
+<?php
+function sendArrayOwnershipProbe() {
+    yield 'ready';
+    yield ['value' => 2];
+}
+$generator = sendArrayOwnershipProbe();
+$generator->current();
+$returned = $generator->send('ignored');
+$returned['value'] = 8;
+echo $returned['value'] . '|' . $generator->current()['value'];
+SRC
+, '8|2', 0],
+
+    // throw() has the same ownership contract when the injected exception is
+    // caught and the generator yields an array from its catch block.
+    'generator_throw_array_result_is_independent' => [<<<'SRC'
+<?php
+function throwArrayOwnershipProbe() {
+    try {
+        yield 'ready';
+    } catch (Exception $exception) {
+        yield ['value' => 3];
+    }
+}
+$generator = throwArrayOwnershipProbe();
+$generator->current();
+$returned = $generator->throw(new Exception('injected'));
+$returned['value'] = 9;
+echo $returned['value'] . '|' . $generator->current()['value'];
+SRC
+, '9|3', 0],
+
 
 
 ];
