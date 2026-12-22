@@ -4369,6 +4369,26 @@ SRC
 , 'body|later|N', 0],
 
     // Exceptional exit before the first yield must release stack-argument snapshots safely.
+    // The register-resident argument snapshot must also be released when the
+    // generator throws before its first yield.
+    'generator_exception_before_first_yield_register_argument_snapshot_cleanup' => [<<<'SRC'
+<?php
+function failBeforeFirstYieldWithRegisterArgument($items) {
+    throw new Exception('register-early');
+    yield 'unreachable';
+}
+$items = ['original'];
+$generator = failBeforeFirstYieldWithRegisterArgument($items);
+try {
+    $generator->current();
+} catch (Exception $e) {
+    echo $e->getMessage() . '|';
+}
+$items[0] = 'caller';
+echo $items[0] . '|' . ($generator->valid() ? 'Y' : 'N');
+SRC
+, 'register-early|caller|N', 0],
+
     'generator_exception_before_first_yield_stack_argument_snapshot_cleanup' => [<<<'SRC'
 <?php
 function failBeforeFirstYieldWithStackArgument($a, $b, $c, $d, $items) {
