@@ -3966,6 +3966,9 @@ final class Compiler
      */
     private function isBorrowedPendingReturnExpr(?Node $expr): bool
     {
+        // A throwing branch cannot produce the pending return value.
+        if ($expr instanceof Expr\Throw_) return true;
+
         if ($expr instanceof Expr\Variable
             || $expr instanceof Expr\ArrayDimFetch
             || $expr instanceof Expr\StaticPropertyFetch

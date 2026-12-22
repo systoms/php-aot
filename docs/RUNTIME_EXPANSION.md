@@ -2250,3 +2250,9 @@ instance property while an inline finally mutates that property. The returned
 array must retain its pre-finally snapshot. Match-arm classification follows
 the same all-branches rule; no broader expression-result ownership ABI is
 introduced by this change.
+
+
+Throwing match arms and ternary branches are excluded from the pending-return
+ownership join: they cannot produce the returned value. All remaining
+value-producing branches must still be classified as borrowed before the
+pending-return snapshot receives an extra owner.

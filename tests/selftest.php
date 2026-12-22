@@ -591,6 +591,25 @@ $box = new FinallyCoalescePropertySnapshot();
 echo implode(',', $box->snapshot());
 SRC
     , 'before', 0],
+    'finally_return_match_property_snapshot_with_throw_arm' => [<<<'SRC'
+<?php
+class FinallyMatchPropertySnapshot {
+    public $value = ['before'];
+    public function snapshot($choice) {
+        try {
+            return match ($choice) {
+                1 => $this->value,
+                default => throw new RuntimeException('not selected'),
+            };
+        } finally {
+            $this->value[] = 'after';
+        }
+    }
+}
+$box = new FinallyMatchPropertySnapshot();
+echo implode(',', $box->snapshot(1));
+SRC
+    , 'before', 0],
     'finally_return_array_snapshot_nested' => [<<<'SRC'
 <?php
 function nestedSnapshotBeforeFinally() {
