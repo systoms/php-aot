@@ -389,9 +389,11 @@ SRC
 echo trim('abcXYZ123!', 'a..z') . '|';
 echo ltrim('abcXYZ123!', 'a..z') . '|';
 echo rtrim('!abcXYZ123', '0..9') . '|';
+echo trim('123abcXYZ789', '0..9') . '|';
+echo trim('abc123xyz', 'a..z') . '|';
 echo trim('---middle---', '-');
 SRC
-, 'XYZ123!|XYZ123!|!abcXYZ|middle', 0],
+, 'XYZ123!|XYZ123!|!abcXYZ|abcXYZ|123|middle', 0],
 
     'strrpos_positive_and_negative_offsets' => [<<<'SRC'
 <?php
