@@ -2192,7 +2192,12 @@ function array_reduce($array, $callback, $initial = null) {
 
 function array_chunk($array, $length, $preserve_keys = false) {
     $out = [];
-    if (!is_array($array) || $length < 1) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_chunk(): Argument #1 ($array) must be of type array');
+    }
+    if ($length < 1) {
+        throw new ValueError('array_chunk(): Argument #2 ($length) must be greater than 0');
+    }
     $chunk = [];
     $cnt = 0;
     $keys = array_keys($array);
@@ -2631,7 +2636,9 @@ function array_intersect_assoc($array, ...$arrays) {
 
 function array_change_key_case($array, $case = 0) {
     $out = [];
-    if (!is_array($array)) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_change_key_case(): Argument #1 ($array) must be of type array');
+    }
     $keys = array_keys($array);
     $n = count($keys);
     for ($i = 0; $i < $n; $i = $i + 1) {
@@ -2962,7 +2969,9 @@ function strchr($haystack, $needle, $before_needle = false) {
 // ---------------------------------------------------------------------------
 function array_splice(&$array, $offset, $length = null, $replacement = []) {
     $removed = [];
-    if (!is_array($array)) return $removed;
+    if (!is_array($array)) {
+        throw new TypeError('array_splice(): Argument #1 ($array) must be of type array');
+    }
     $keys = array_keys($array);
     $vals = array_values($array);
     $n = count($vals);
