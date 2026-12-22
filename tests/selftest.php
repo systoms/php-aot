@@ -415,6 +415,17 @@ echo (json_validate('01') ? 'T' : 'F');
 SRC
 , 'T|T|T|T|F|F|T|F|F|F', 0],
 
+    'array_walk_by_reference' => [<<<'SRC'
+<?php
+$items = ['a' => 1, 'b' => 2];
+$result = array_walk($items, function (&$value, $key, $prefix) {
+    $value = $prefix . $key . ($value + 1);
+}, 'x');
+echo ($result ? 'T' : 'F') . '|';
+echo $items['a'] . '|' . $items['b'];
+SRC
+, 'T|xa2|xb3', 0],
+
     'array_list_and_key_boundary_helpers' => [<<<'SRC'
 <?php
 echo (array_is_list([]) ? 'T' : 'F') . '|';
