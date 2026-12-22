@@ -2285,3 +2285,8 @@ the latter must preserve its fresh result.
 ### Finally pending-return ownership: magic property reads
 
 Magic property access can invoke `__get()` rather than reading an object slot. Its return value may be a borrowed internal property or a newly constructed value. The pending-return classifier now handles only the narrow provable case: a statically inferred final class, a literal property name that is missing or inaccessible from the current scope, and a resolved instance `__get()` method whose explicit return expressions are all borrowed. Visible declared properties remain on the existing direct-slot/getter-hook path; dynamic property names, non-final or unknown receiver classes, and mixed/unknown `__get()` returns remain conservative. Regression tests cover borrowed and fresh `__get()` results across a `finally` mutation.
+
+
+### Pending-return classifier null-expression guard
+
+A bare `return;` has no expression node. The pending-return ownership classifier accepts a nullable expression, so every expression-specific predicate it calls must also tolerate `null`. The magic-property predicate now follows that contract and conservatively returns false for a missing expression. A regression selftest compiles and runs a bare return through a `finally` block; no pending managed owner is created for the absent return value.

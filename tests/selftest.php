@@ -537,6 +537,16 @@ SRC
     'include_short_destructure' => ["<?php include __DIR__ . '/inc_destructure.php'; echo inc_destructure_vals();", "alpha|beta", 0],
 
     // ---- batch: finally on control flow ----
+    'finally_bare_return' => [<<<'SRC'
+<?php
+function bareReturnFromFinally() {
+    try { return; }
+    finally { $marker = 'done'; }
+}
+bareReturnFromFinally();
+echo 'ok';
+SRC
+    , 'ok', 0],
     'tryreturnfinally' => ["<?php function f(){ try { return 42; } finally { echo \"f\"; } } echo f();", "f42", 0],
     'finally_return_array_snapshot' => [<<<'SRC'
 <?php

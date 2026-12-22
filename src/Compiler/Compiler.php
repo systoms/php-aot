@@ -4026,7 +4026,7 @@ final class Compiler
      * known class and a literal property name. Declared accessible properties
      * are handled by the direct-read classifier (including getter hooks).
      */
-    private function isBorrowedMagicPropertyRead(Node $expr): bool
+    private function isBorrowedMagicPropertyRead(?Node $expr): bool
     {
         if (!($expr instanceof Expr\PropertyFetch)
             && !($expr instanceof Expr\NullsafePropertyFetch)) {
