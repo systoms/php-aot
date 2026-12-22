@@ -4297,6 +4297,33 @@ var_export($generator->current());
 SRC
 , 'once|N|NULL', 0],
 
+    // rewind() after an uncaught exception must reject restart and preserve
+    // the failed terminal state rather than re-entering the generator body.
+    'generator_rewind_after_uncaught_exception_throws_without_restart' => [<<<'SRC'
+<?php
+function rewindAfterUncaughtFailure() {
+    yield 'pause';
+    throw new Exception('failed-once');
+    yield 'unreachable';
+}
+$generator = rewindAfterUncaughtFailure();
+$generator->current();
+try {
+    $generator->next();
+} catch (Exception $exception) {
+    echo $exception->getMessage() . '|';
+}
+try {
+    $generator->rewind();
+    echo 'missed|';
+} catch (Throwable $exception) {
+    echo 'blocked|';
+}
+echo ($generator->valid() ? 'Y' : 'N') . '|';
+var_export($generator->current());
+SRC
+, 'failed-once|blocked|N|NULL', 0],
+
     // Exceptional termination clears both current and key; repeated access must not resume the body.
     'generator_uncaught_exception_clears_current_and_key_after_suspension' => [<<<'SRC'
 <?php
