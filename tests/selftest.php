@@ -6597,6 +6597,32 @@ try {
 }
 SRC
 , 'blocked', 0],
+    'str_split_non_positive_length_throws_value_error' => [<<<'SRC'
+<?php
+foreach ([0, -1] as $length) {
+    try { str_split('abc', $length); echo 'missed|'; }
+    catch (ValueError $exception) { echo 'blocked|'; }
+}
+SRC
+, 'blocked|blocked|', 0],
+
+    'chunk_split_non_positive_length_throws_value_error' => [<<<'SRC'
+<?php
+foreach ([0, -1] as $length) {
+    try { chunk_split('abc', $length); echo 'missed|'; }
+    catch (ValueError $exception) { echo 'blocked|'; }
+}
+SRC
+, 'blocked|blocked|', 0],
+
+    'wordwrap_non_positive_width_throws_value_error' => [<<<'SRC'
+<?php
+foreach ([0, -1] as $width) {
+    try { wordwrap('abc', $width); echo 'missed|'; }
+    catch (ValueError $exception) { echo 'blocked|'; }
+}
+SRC
+, 'blocked|blocked|', 0],
 
 ];
 
