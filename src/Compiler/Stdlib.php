@@ -2281,7 +2281,14 @@ function array_chunk($array, $length, $preserve_keys = false) {
 
 function array_diff($array, ...$arrays) {
     $out = [];
-    if (!is_array($array)) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_diff(): Argument #1 ($array) must be of type array');
+    }
+    foreach ($arrays as $index => $other) {
+        if (!is_array($other)) {
+            throw new TypeError('array_diff(): Argument #' . ($index + 2) . ' must be of type array');
+        }
+    }
     $keys = array_keys($array);
     $n = count($keys);
     for ($i = 0; $i < $n; $i = $i + 1) {
@@ -2303,7 +2310,14 @@ function array_diff($array, ...$arrays) {
 
 function array_intersect($array, ...$arrays) {
     $out = [];
-    if (!is_array($array)) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_intersect(): Argument #1 ($array) must be of type array');
+    }
+    foreach ($arrays as $index => $other) {
+        if (!is_array($other)) {
+            throw new TypeError('array_intersect(): Argument #' . ($index + 2) . ' must be of type array');
+        }
+    }
     $keys = array_keys($array);
     $n = count($keys);
     for ($i = 0; $i < $n; $i = $i + 1) {
@@ -2460,7 +2474,14 @@ function array_intersect_uassoc($array, ...$args) {
 
 function array_diff_key($array, ...$arrays) {
     $out = [];
-    if (!is_array($array)) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_diff_key(): Argument #1 ($array) must be of type array');
+    }
+    foreach ($arrays as $index => $other) {
+        if (!is_array($other)) {
+            throw new TypeError('array_diff_key(): Argument #' . ($index + 2) . ' must be of type array');
+        }
+    }
     $keys = array_keys($array);
     $n = count($keys);
     for ($i = 0; $i < $n; $i = $i + 1) {
@@ -2477,7 +2498,14 @@ function array_diff_key($array, ...$arrays) {
 
 function array_intersect_key($array, ...$arrays) {
     $out = [];
-    if (!is_array($array)) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_intersect_key(): Argument #1 ($array) must be of type array');
+    }
+    foreach ($arrays as $index => $other) {
+        if (!is_array($other)) {
+            throw new TypeError('array_intersect_key(): Argument #' . ($index + 2) . ' must be of type array');
+        }
+    }
     $keys = array_keys($array);
     $n = count($keys);
     for ($i = 0; $i < $n; $i = $i + 1) {
