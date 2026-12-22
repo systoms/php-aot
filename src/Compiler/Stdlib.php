@@ -1847,6 +1847,17 @@ function array_map($callback, ...$arrays) {
     return $out;
 }
 
+function array_walk(&$array, $callback, $arg = null) {
+    if (!is_array($array)) {
+        throw new TypeError('array_walk(): Argument #1 ($array) must be of type array');
+    }
+    foreach ($array as $key => &$value) {
+        $callback($value, $key, $arg);
+    }
+    unset($value);
+    return true;
+}
+
 function array_filter($array, $callback = null, $mode = 0) {
     $out = [];
     if (!is_array($array)) {
