@@ -2557,15 +2557,20 @@ function array_pad($array, $size, $value) {
 
 function array_replace($array, ...$replacements) {
     $out = [];
-    if (is_array($array)) {
+    if (!is_array($array)) {
+        throw new TypeError('array_replace(): Argument #1 ($array) must be of type array');
+    }
+    {
         $keys = array_keys($array);
         $n = count($keys);
         for ($i = 0; $i < $n; $i = $i + 1) {
             $out = __aot_array_replace_raw($out, $keys[$i], __aot_array_raw_at($array, $i));
         }
     }
-    foreach ($replacements as $rep) {
-        if (!is_array($rep)) continue;
+    foreach ($replacements as $index => $rep) {
+        if (!is_array($rep)) {
+            throw new TypeError('array_replace(): Argument #' . ($index + 2) . ' must be of type array');
+        }
         $keys = array_keys($rep);
         $n = count($keys);
         for ($i = 0; $i < $n; $i = $i + 1) {
