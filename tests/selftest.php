@@ -617,6 +617,36 @@ try {
 }
 SRC
 , 'blocked', 0],
+    'array_merge_recursive_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_merge_recursive(['x' => 1], 'not-an-array');
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_replace_recursive_non_array_base_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_replace_recursive('not-an-array', ['x' => 1]);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_replace_recursive_non_array_replacement_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_replace_recursive(['x' => 1], 'not-an-array');
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
     'array_key_exists_non_array_throws_type_error' => [<<<'SRC'
 <?php
 try {
