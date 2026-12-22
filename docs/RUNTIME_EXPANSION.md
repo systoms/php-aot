@@ -1599,34 +1599,46 @@ reclaimer needs a unified ownership model for all these edges, a cycle policy,
 and reentrancy-safe object destruction before any final-release path is
 enabled.
 
-### Dynamic property helper: shared RHS on magic/missing-name paths (audited finding)
+### Dynamic property helper: fallback owner imbalance (audited finding)
 
 The runtime-generated `__aot_prop_set_dyn` helper receives the caller's
-ownership flag in R9 and saves it in its local `-32` slot. The declared-property
-match path consults that flag when replacing an identical pointer: a normal
-assignment has already acquired a separate RHS owner and must release the
-previous property owner, whereas a raw COW write transfers the detached owner
-and must not release it. The declared-property replacement path then publishes
-the incoming value.
+ownership mode in R9 and saves it in its local `-32` slot. The declared-property
+match path uses that mode when replacing an identical pointer: an ordinary
+assignment may have acquired a separate RHS owner and must release the old
+property owner, whereas a raw COW write transfers the detached owner and must
+not release it. The declared-property replacement path then publishes the
+incoming value.
 
-The fallback for a name that does not match a declared property is different.
-When `__set` exists, the helper invokes it with the name and value; when it
-does not exist, the helper returns without storing a value (the fixed object
-layout has no dynamic-property slot). Neither fallback consumes or releases
-the caller's separate RHS share. The saved ownership flag is not consulted on
-these fallback branches. Thus a managed string, array, or object assigned
-through a dynamic-name path can retain one excess owner when the name is
-missing from the declared-property table, including the `__set` dispatch case.
-This is an owner-count leak, not evidence of use-after-free: the value remains
-over-retained, and the current runtime does not reclaim the corresponding
-storage on final release.
+There are four call sites in the compiler. The two raw COW writeback sites pass
+R9=0. The ordinary by-name assignment sites pass the `$share` flag, which is
+normally 1 when the property write acquires a separate owner. Therefore the
+fallback imbalance is reachable from both shared-owner and transferred-owner
+call paths; it is not limited to one caller convention.
 
-The known-class dynamic-name writer resolves declared names at the call site
-and uses the helper only for names not found in that table. An unresolved
-receiver class enters the helper directly. Existing dynamic-property selftests
-cover magic dispatch and declared-property access semantics, but do not expose
-the managed-value reference count, so they do not prove this owner imbalance
-or a fix for it. No ownership code was changed in this audit. A focused
-regression needs a supported way to observe the count transition (or an
-equivalent deterministic lifetime signal) before changing the helper: simply
-checking the value received by `__set` cannot distinguish the extra owner.
+For a missing declared name, the helper either invokes `__set` or returns
+without storing the value (the fixed object layout has no dynamic-property
+slot). Neither fallback currently releases the incoming owner. The `__set`
+case is not balanced by the callee: method parameter binding calls
+`rt_share()` to create the callee's parameter owner, and frame cleanup later
+releases that parameter owner. That lifecycle does not consume the helper's
+original incoming owner. Thus the helper retains one excess owner after a
+normal `__set` return; the no-`__set` path also drops an owned value without
+releasing it. This applies to R9=1 shared RHS values and R9=0 transferred
+values when those values are managed strings, arrays, or objects.
+
+Exception unwinding adds a separate constraint. If `__set` throws, the
+runtime unwinder restores the caller frame and skips the helper's post-call
+instructions. A correct fix cannot merely append `rt_release` after the
+indirect method call: it must also define cleanup for the exceptional path
+(or revise the call/ownership convention so the callee receives a transferred
+owner safely). The UNDEF sentinel used for `__unset` is immediate and
+`rt_release` is a no-op for it, but that does not solve ordinary assignment
+cleanup.
+
+This is an owner-count imbalance, not evidence of use-after-free. Existing
+dynamic-property selftests cover magic dispatch and declared-property access
+semantics, but do not expose the managed-value reference count, so they do not
+prove the imbalance or a fix. A focused regression needs a supported way to
+observe the count transition, plus normal-return and throwing-`__set` cases,
+before ownership code is changed. No runtime ownership code was changed in
+this audit.
