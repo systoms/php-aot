@@ -874,3 +874,53 @@ selected, the catch body's separate handler protects its exceptional exit so
 the same finally executes once. Close must bypass catch matching, execute the
 pending finally obligation once, and never manufacture a catchable exception
 merely to reach the cleanup body.
+
+
+### Generator close entry and delegation-state boundary (runtime audit)
+
+The current generator object has saved stack/caller-stack pointers, a saved
+handler-chain head, a caller handler-chain head, and a reusable resume barrier.
+It does not have a dedicated close state, close cursor, or delegated-child
+slot. The existing state values distinguish created, suspended, returned, and
+failed; none represents a logically closed generator.
+
+The active `yield from` implementation keeps the delegated generator pointer
+in a local slot in the suspended native frame of `rt_gen_yield_from`. Its
+resume loop reads the inner generator state, forwards send/throw operations,
+and resumes the inner generator. This means the delegation relationship is
+recoverable only by re-entering that suspended frame (or by introducing an
+explicit separately owned delegation field); it is not available to a
+wrapper-only finalizer by inspecting the generator object's current fields.
+
+Consequently, a close implementation cannot safely consist of walking
+`OFF_HEAD` and invoking close continuations. It must first establish a
+close-entry protocol that can re-enter the suspended generator stack without
+performing an ordinary resume, then teach the suspended yield-from frame to
+propagate that close request to its inner generator before unwinding the outer
+generator's handlers. The protocol must preserve the distinction between
+normal send, injected throw, and close; reusing the current normal/throw
+action values without an explicit third-state contract risks treating close as
+a value delivery or an exception.
+
+The resume barrier is also not a user cleanup frame: it is the boundary that
+returns control to the resumer. A close entry must stop at that boundary,
+restore the caller's handler head and stack exactly once, and report completion
+without routing through the ordinary exceptional-exit path. The current
+exception barrier marks failure and calls `rt_throw`; that path is therefore
+not a valid close completion mechanism.
+
+Implementation order is constrained by these facts:
+
+1. Add explicit generator lifecycle/close state and define idempotent close
+   transitions without changing ordinary resume or throw behavior.
+2. Add a dedicated close-entry handoff across the saved generator stack and
+   resume barrier, with caller-context restoration on all exits.
+3. Add close-aware handling to the suspended yield-from frame so delegation
+   closes inner-to-outer; only then unwind the outer handler chain.
+4. Add compiler-emitted close continuations for active try/finally handlers,
+   with a consumed marker and a return edge to the close cursor.
+5. Validate single-level close and finally-once behavior before enabling
+   nested delegation close; keep physical stack reclamation separate.
+
+Until these pieces exist and pass PE and ELF AOT regressions, generator
+destruction must not be described as running finally blocks.
