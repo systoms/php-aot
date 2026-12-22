@@ -5745,6 +5745,37 @@ SRC
 , '7|4', 0],
 
 
+    // next() on a fresh generator starts execution and advances past the
+    // first yield, leaving the second yielded key/value pair current.
+    'generator_next_on_fresh_generator_advances_to_second_yield' => [<<<'SRC'
+<?php
+function freshNextTwoYields() {
+    yield 'first';
+    yield 'second';
+}
+$generator = freshNextTwoYields();
+$generator->next();
+echo $generator->current() . '|' . $generator->key() . '|' . ($generator->valid() ? 'T' : 'F');
+SRC
+, 'second|1|T', 0],
+
+    // If a fresh generator has only one yield, next() consumes it and
+    // completes the generator without exposing a current value or key.
+    'generator_next_on_fresh_single_yield_completes' => [<<<'SRC'
+<?php
+function freshNextSingleYield() {
+    yield 'only';
+}
+$generator = freshNextSingleYield();
+$generator->next();
+echo ($generator->valid() ? 'T' : 'F') . '|';
+var_export($generator->current());
+echo '|';
+var_export($generator->key());
+SRC
+, 'F|NULL|NULL', 0],
+
+
 
 ];
 
