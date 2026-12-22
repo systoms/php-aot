@@ -605,3 +605,14 @@ before the first resume, and verifies that the method body observes the
 captured value. This complements the corresponding closure stack-argument
 case; it is focused argument-snapshot coverage, not evidence of complete
 generator lifecycle or GC support.
+
+
+### Static generator-method stack argument snapshot coverage
+
+Static generator methods use all four user-argument registers, unlike
+instance methods where the receiver occupies the first register. A regression
+fixture passes an array as the fifth static-method parameter (the first
+stack-resident parameter), mutates the caller's array before the first resume,
+and verifies that the generator body observes the captured value. Together
+with the instance-method and closure fixtures, this distinguishes the three
+wrapper layouts without claiming broader lifecycle or GC guarantees.
