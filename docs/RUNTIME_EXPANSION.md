@@ -935,3 +935,10 @@ offset beyond the string, returns `false`.
 Regression coverage checks default, positive, negative, exact-boundary, and
 out-of-range offsets. This remains byte-oriented search; it does not add
 multibyte-string semantics.
+
+### Empty search needles
+
+`strpos()` now raises `ValueError` for an empty needle, matching the PHP 8+
+contract. `stripos()` inherits the same check through `strpos()`; `strrpos()`
+and `strripos()` inherit it through their search loop. Regression coverage
+checks all four entry points.
