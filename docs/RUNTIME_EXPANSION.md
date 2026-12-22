@@ -748,3 +748,13 @@ the four-register user-argument boundary into the captured stack area. Mutating
 both caller arrays before the first resume must leave the generator observing
 their original values. This is focused static-method argument snapshot/COW
 coverage, not a claim about complete generator lifecycle or GC support.
+
+### Aliased suspended-generator reachability coverage
+
+A suspended generator is assigned to a second variable, then the first
+variable is unset. The remaining alias must still resume the same suspended
+context, yield the original object identity, and reach its return value.
+This verifies the supported alias/reachability behavior across an ordinary
+reference release. It does **not** verify final-release destruction, stack
+reclamation, destructor execution, or complete GC support; those remain
+separate lifecycle gaps.
