@@ -263,6 +263,30 @@ final class Compiler
      * @param array<string,Stmt\Function_> $stdlib
      * @return array<string,bool>
      */
+    /** Return lowercase names of functions explicitly referenced as strings. */
+    private function collectDynamicFunctionNames(array $ast): array
+    {
+        $names = [];
+        $todo = $ast;
+        while ($todo) {
+            $node = array_pop($todo);
+            if (!($node instanceof Node)) continue;
+            if ($node instanceof Scalar\\String_) {
+                $name = strtolower(ltrim($node->value, '\\\\'));
+                if ($name !== '') $names[$name] = true;
+            }
+            foreach ($this->subNodeNames($node) as $subName) {
+                $child = $node->$subName;
+                if (is_array($child)) {
+                    foreach ($child as $item) if ($item instanceof Node) $todo[] = $item;
+                } elseif ($child instanceof Node) {
+                    $todo[] = $child;
+                }
+            }
+        }
+        return $names;
+    }
+
     private function reachableStdlibFunctions(array $ast, array $stdlib): array
     {
         $known = array_fill_keys(array_keys($stdlib), true);
@@ -341,10 +365,14 @@ final class Compiler
         $tc = $this->traceCb; if ($tc !== null) $tc('P3g');
 
         $this->collectDeclarations($ast);
-        // User functions are all emitted; only reachable standard-library
-        // functions are added below, so dynamic dispatch never targets a
-        // declaration whose body was intentionally omitted.
-        $this->dynamicCallableFunctions = $this->functions;
+        // Build a compact dynamic-call table from function names that
+        // occur as string literals. This covers ordinary callback strings
+        // without emitting a huge dispatch chain for every closure call site.
+        $dynamicNames = $this->collectDynamicFunctionNames($ast);
+        $this->dynamicCallableFunctions = [];
+        foreach ($this->functions as $lower => $label) {
+            if (isset($dynamicNames[$lower])) $this->dynamicCallableFunctions[$lower] = $label;
+        }
         $tc = $this->traceCb; if ($tc !== null) $tc('P4');
         $this->collectDefineConsts($ast);
         $this->scanMethodsNeedingLsb();
@@ -370,7 +398,9 @@ final class Compiler
             $this->functionParamTypes[$lower] = $this->paramTypes($fn->params);
             if (isset($stdlibReachable[$lower])) {
                 $stdlibToEmit[] = $fn;
-                $this->dynamicCallableFunctions[$lower] = $this->functions[$lower];
+                if (isset($dynamicNames[$lower])) {
+                    $this->dynamicCallableFunctions[$lower] = $this->functions[$lower];
+                }
             }
         }
 
