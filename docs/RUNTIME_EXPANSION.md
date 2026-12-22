@@ -682,3 +682,15 @@ layout separately from the function, instance-method, and static-method
 cases. Mutation before the first resume must not change the captured value.
 This is focused snapshot/COW regression coverage, not a claim about complete
 closure or generator lifecycle/GC support.
+
+
+### Generator-closure variadic register/stack boundary coverage
+
+A generator closure variadic-only fixture now supplies three values through
+the user-argument registers and a fourth through the captured stack tail; the
+closure object occupies the first physical argument register. Arrays on both
+sides of that boundary are mutated before the first resume, and the body must
+observe their original values while the caller retains the mutations. This
+covers the closure-specific variadic transition independently from the
+instance-method layout. It is focused snapshot/COW coverage, not a claim about
+complete generator/closure lifecycle or GC support.
