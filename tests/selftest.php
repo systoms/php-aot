@@ -7268,17 +7268,6 @@ for ($i = 1; $i < $argc; $i++) {
     if ($t === 'linux' || $t === 'elf') $selftestTarget = 'elf';
 }
 
-if ($selftestTarget === 'pe') {
-    try {
-        runBumpAllocatorRuntimeProbe(__DIR__ . '/fixtures');
-        echo "PASS  bump_allocator_standalone_release\n";
-        $pass++;
-    } catch (\Throwable $e) {
-        echo "FAIL  bump_allocator_standalone_release: " . $e->getMessage() . "\n";
-        $fail++;
-    }
-}
-
 // PATH_SEPARATOR and PHP_EOL are host-platform values. The ELF selftest
 // runs on Linux, while the PE selftest runs on Windows.
 if ($selftestTarget === 'elf' && isset($tests['stdlib_extras'])) {
@@ -7293,6 +7282,16 @@ if (!is_dir($dir) && !@mkdir($dir, 0777, true) && !is_dir($dir)) {
 
 $pass = 0;
 $fail = 0;
+if ($selftestTarget === 'pe') {
+    try {
+        runBumpAllocatorRuntimeProbe($dir);
+        echo "PASS  bump_allocator_standalone_release\n";
+        $pass++;
+    } catch (\Throwable $e) {
+        echo "FAIL  bump_allocator_standalone_release: " . $e->getMessage() . "\n";
+        $fail++;
+    }
+}
 foreach ($tests as $name => [$src, $expectOut, $expectCode]) {
     $php = $dir . '/st_' . $name . '.php';
     $exe = $dir . '/st_' . $name . ($selftestTarget === 'elf' ? '' : '.exe');
