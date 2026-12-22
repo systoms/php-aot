@@ -1924,3 +1924,64 @@ that these finalizers already exist:
   use-after-free defects.
 
 No runtime ownership code is changed by this inventory.
+
+
+### Global/static storage and reference-rebinding edge audit
+
+The compiler has two distinct storage classes beyond ordinary frame slots:
+
+- Global variables and top-level globals are writable data-section words.
+  A routine's `global $name` binds its scope name to that shared word.
+- Static locals and class static properties are also data-section words.
+  Static locals are initialized lazily; global constants and class static
+  defaults are initialized by `__aot_static_init`.
+
+Their current owner behavior is not the same as frame cleanup:
+
+- `Scope::releaseSlots()` deliberately excludes names backed by global
+  aliases. `emitFrameSlotReleases()` therefore does not release those values
+  when the routine returns or unwinds.
+- Reassignment through a global/static alias does call
+  `emitReleaseVarOld()`, then shares the incoming value before storing it.
+  Thus replacement can balance the old payload owner, but the persistent
+  storage word itself has no shutdown/final-release pass.
+- `__aot_static_init` shares evaluated global-constant and static-property
+  defaults before publishing them. Global variables are initialized to null.
+  Static locals publish a shared value on first initialization and retain it
+  in their data word. These words live for the process/module lifetime under
+  the current runtime model; no module teardown walks them.
+- This is a process-lifetime retention boundary, not evidence that an owner is
+  lost on every routine return. A future shutdown phase must classify each
+  global/static word, account for aliases/boxes, and run only after user code
+  and object destruction ordering are defined.
+
+A separate rebinding gap exists in `compileAssignRef()`. After boxing the
+source variable, the compiler writes the source box pointer directly into the
+target storage (global-backed targets use the raw global store; local targets
+write their frame slot), then marks the target as boxed. That path does not
+first release a previous ordinary managed value held by the target. If the
+target previously owned a string, array, or object, its old owner is
+overwritten without a matching `rt_release`. This is distinct from the
+untracked lifetime of the new TYPE_REF alias edge: the former leaks the
+target's previous payload owner at rebind time; the latter prevents safely
+releasing the shared box when its final alias disappears.
+
+The fix cannot blindly call `emitReleaseVarOld(target)` for every rebind.
+If the target is already boxed, its storage word is a box pointer rather than
+a tagged PHP value; releasing the box payload would incorrectly mutate the
+source alias group. The implementation needs a storage-transition operation
+that distinguishes an ordinary value slot, an existing box alias, and a
+global/static slot, and applies the appropriate old-edge release before
+publishing the new alias.
+
+Required regression cases for this boundary:
+
+- Rebind a local target that previously held a string, array, and object.
+- Rebind a global target that previously held each managed value kind.
+- Rebind a static-local target and verify the old value owner is balanced.
+- Rebind a target already participating in a reference group without
+  invalidating the remaining aliases.
+- Exercise each case on normal return and exception paths, and distinguish
+  owner-balance assertions from value/alias-survival assertions.
+
+No runtime ownership code is changed by this audit.
