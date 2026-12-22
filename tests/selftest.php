@@ -4604,6 +4604,40 @@ echo $generator->getReturn() . '|' . $fixed[0] . ':' . $tail[0];
 SRC
 , 'fixed-original:tail-original|fixed-caller:tail-caller', 0],
 
+    // A pure function variadic signature crosses the four user-argument registers into the stack tail.
+    'generator_function_variadic_register_to_stack_snapshot_isolated_until_binding' => [<<<'SRC'
+<?php
+function snapshotFunctionVariadicBoundary(...$items) {
+    yield 'pause';
+    return $items[0][0] . ':' . $items[4][0];
+}
+$register = ['register-original'];
+$stack = ['stack-original'];
+$generator = snapshotFunctionVariadicBoundary($register, 2, 3, 4, $stack);
+$generator->current();
+$register[0] = 'register-caller';
+$stack[0] = 'stack-caller';
+$generator->next();
+echo $generator->getReturn() . '|' . $register[0] . ':' . $stack[0];
+SRC
+, 'register-original:stack-original|register-caller:stack-caller', 0],
+
+    // A single pure-function variadic value leaves an early terminator and no stack tail.
+    'generator_function_variadic_early_terminator_snapshot_isolated_until_binding' => [<<<'SRC'
+<?php
+function snapshotFunctionVariadicEarly(...$items) {
+    yield 'pause';
+    return $items[0][0];
+}
+$items = ['original'];
+$generator = snapshotFunctionVariadicEarly($items);
+$generator->current();
+$items[0] = 'caller';
+$generator->next();
+echo $generator->getReturn() . '|' . $items[0];
+SRC
+, 'original|caller', 0],
+
     // Variadic stack snapshots must also be safe when the body fails before yielding.
     'generator_exception_before_first_yield_variadic_snapshot_cleanup' => [<<<'SRC'
 <?php
