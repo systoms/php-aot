@@ -80,6 +80,9 @@ final class Scope
     /** @var string|null current function name (for unique labels) */
     private $prefix;
 
+    /** @var array<int,bool> scratch slots that hold managed frame-owned PHP values */
+    private $ownedScratchSlots = [];
+
     /** @var int number of scratch slots reserved for temporary expression values */
     const SCRATCH_SLOTS = 160;
 
@@ -129,6 +132,13 @@ final class Scope
             throw new \RuntimeException("scratch slot out of range: {$index}");
         }
         return $this->vars['__scratch' . $index];
+    }
+
+    /** Mark a scratch slot as a managed PHP-value owner for frame cleanup. */
+    public function reserveOwnedScratch(int $index): void
+    {
+        $this->scratch($index);
+        $this->ownedScratchSlots[$index] = true;
     }
 
     public function setType(string $name, ?string $class): void
@@ -351,19 +361,19 @@ final class Scope
      */
     public function releaseSlots(): array
     {
-        $scratchSlots = [];
-        foreach ($this->vars as $name => $slot) {
-            if (strpos($name, '__scratch') === 0) $scratchSlots[$slot] = true;
-        }
         $seen = [];
         $out = [];
         foreach ($this->vars as $name => $slot) {
-            if (strpos($name, '__scratch') === 0) continue;
-            if (isset($this->globalAliases[$name])) continue;
-            if (isset($scratchSlots[$slot])) continue;
+            $isScratch = strpos($name, '__scratch') === 0;
+            if ($isScratch) {
+                $index = (int) substr($name, strlen('__scratch'));
+                if (!isset($this->ownedScratchSlots[$index])) continue;
+            } elseif (isset($this->globalAliases[$name])) {
+                continue;
+            }
             if (isset($seen[$slot])) continue;
             $seen[$slot] = true;
-            $out[] = [$slot, !empty($this->boxedStorage['s:' . $slot])];
+            $out[] = [$slot, !$isScratch && !empty($this->boxedStorage['s:' . $slot])];
         }
         return $out;
     }
@@ -372,8 +382,16 @@ final class Scope
     public function userSlots(): array
     {
         $out = [];
+        $seen = [];
         foreach ($this->vars as $name => $slot) {
-            if (strpos($name, '__scratch') !== 0) $out[] = $slot;
+            $isScratch = strpos($name, '__scratch') === 0;
+            if ($isScratch) {
+                $index = (int) substr($name, strlen('__scratch'));
+                if (!isset($this->ownedScratchSlots[$index])) continue;
+            }
+            if (isset($seen[$slot])) continue;
+            $seen[$slot] = true;
+            $out[] = $slot;
         }
         return $out;
     }

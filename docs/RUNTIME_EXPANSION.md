@@ -2156,32 +2156,23 @@ across cleanup boundaries and extra owner counts for fresh return values.
 Because physical reclamation is not implemented, these problems may appear as
 COW/refcount imbalance rather than an immediate invalid memory access.
 
-There is a separate, concrete \`finally\` hazard. \`emitUnwind()\` saves a
-pending return value in a raw scratch slot when it must execute one or more
-inline \`finally\` bodies, but it does not acquire an owner for that pending
-value. For example:
+The concrete pending-return hazard is now handled by frame-owned
+scratch slots. Before emitting a routine frame, the compiler measures its
+maximum lexical try/finally nesting and reserves that many managed scratch
+slots. A return that must execute inline finally bodies stores RAX in one of
+these slots and acquires an independent owner with `rt_share()`. This
+keeps a returned array distinct from mutations to the source local performed
+by finally code. On normal completion, the pending owner is transferred back
+to RAX and the slot is cleared so the epilogue does not release it twice.
+When a finally body overrides the return or throws out of the routine, the
+still-populated slot is released by ordinary frame cleanup on the return or
+exception path. Nested finally returns use separate reserved slots.
 
-\`\`\`php
-function snapshotBeforeFinally() {
-    $value = ['before'];
-    try {
-        return $value;
-    } finally {
-        $value[] = 'after';
-    }
-}
-\`\`\`
+Regression coverage now includes local-array mutation, nested finally
+mutation, source-slot reassignment, and a finally return that overrides a
+pending array return. This is a targeted pending-return lifetime fix; it does
+not establish a general borrowed/owned/transferred expression-result ABI.
 
-PHP evaluates the return expression before executing \`finally\`; the returned
-array must therefore remain the pre-finally value. In the current lowering,
-the local slot is the only counted owner when the return expression is
-\`$value\`. The \`finally\` mutation can consequently see a unique array and
-modify it in place, while the raw saved RAX points to that same array. The
-pending return value needs a temporary owner across \`finally\` so COW can
-separate the mutation. Any implementation must also release or transfer that
-temporary owner when a \`finally\` body itself returns, throws, or replaces the
-pending control flow; simply adding \`rt_share()\` before \`emitUnwind()\` would
-leak on those exits and can over-retain at the caller boundary.
 
 By-reference function/method/closure returns are another unclosed contract.
 The compiler currently does not consume the callable declaration's return

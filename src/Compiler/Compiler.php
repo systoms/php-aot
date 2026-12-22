@@ -93,6 +93,8 @@ final class Compiler
     private $tryDepth = 0;
     /** @var array<int,Node[]> active finally bodies keyed by handler depth */
     private $finallyByDepth = [];
+    /** @var int nested pending-return owner depth while emitting inline finally bodies */
+    private $pendingReturnDepth = 0;
     /** @var int */
     private $anonCounter = 0;
     /** @var Node[] program statements kept on the object: native code may
@@ -2762,6 +2764,18 @@ final class Compiler
         }
         $this->predeclareVariables($scanNodes, $scope);
 
+        // Reserve managed scratch slots before frame sizing. Each nested
+        // finally can suspend one pending return while compiling another.
+        $pendingReturnSlots = $this->maxFinallyNesting($scanNodes);
+        if ($pendingReturnSlots > 40) {
+            throw new \RuntimeException('Nested finally return preservation exceeds the supported scratch-slot depth');
+        }
+        for ($i = 0; $i < $pendingReturnSlots; $i++) {
+            $scope->reserveOwnedScratch(120 + $i);
+        }
+        $oldPendingReturnDepth = $this->pendingReturnDepth;
+        $this->pendingReturnDepth = 0;
+
         $oldGoto = $this->gotoLabels;
         $this->gotoLabels = [];
         $asm->label($label);
@@ -2823,9 +2837,35 @@ final class Compiler
 
         $this->currentReturnLabel = $oldReturn;
         $this->tryDepth = $oldTryDepth;
+        $this->pendingReturnDepth = $oldPendingReturnDepth;
         $this->gotoLabels = $oldGoto;
         $this->scope = $oldScope;
         $this->inGeneratorBody = $oldGenBody;
+    }
+
+    /** Maximum lexically nested try/finally depth in a routine AST. */
+    private function maxFinallyNesting(array $nodes): int
+    {
+        $max = 0;
+        $walk = function ($node, int $depth) use (&$walk, &$max): void {
+            if (!($node instanceof Node)) return;
+            if ($node instanceof Stmt\TryCatch && $node->finally !== null) {
+                $depth++;
+            }
+            if ($depth > $max) $max = $depth;
+            foreach ($this->subNodeNames($node) as $name) {
+                $value = $node->$name;
+                if ($value instanceof Node) {
+                    $walk($value, $depth);
+                } elseif (is_array($value)) {
+                    foreach ($value as $item) {
+                        if ($item instanceof Node) $walk($item, $depth);
+                    }
+                }
+            }
+        };
+        foreach ($nodes as $node) $walk($node, 0);
+        return $max;
     }
 
     /** Link a handler node stored in this frame, without an arena allocation. */
@@ -11477,8 +11517,15 @@ final class Compiler
         }
         $valueSlot = null;
         if ($preserveRax && $needsFinally) {
-            $valueSlot = $this->scope->scratch(3);
+            $slotIndex = 120 + $this->pendingReturnDepth;
+            if ($slotIndex >= 160) {
+                throw new \RuntimeException('Nested pending return owner depth exceeds the reserved scratch slots');
+            }
+            $valueSlot = $this->scope->scratch($slotIndex);
+            $this->pendingReturnDepth++;
             $asm->movToBp($valueSlot, X64::RAX);
+            // Hold an independent owner while finally code may mutate the source.
+            $this->emitShareSlot($valueSlot);
         }
         for ($d = $savedDepth; $d > $targetDepth; $d--) {
             $asm->subImm(X64::RSP, 32);
@@ -11493,7 +11540,13 @@ final class Compiler
                 $this->finallyByDepth[$d] = $stmts;
             }
         }
-        if ($valueSlot !== null) $asm->movRFromBp(X64::RAX, $valueSlot);
+        if ($valueSlot !== null) {
+            // Transfer the pending owner back to RAX and clear its frame slot.
+            $asm->movRFromBp(X64::RAX, $valueSlot);
+            $asm->movImm(X64::R10, Value::NULL_);
+            $asm->movToBp($valueSlot, X64::R10);
+            $this->pendingReturnDepth--;
+        }
         $this->tryDepth = $savedDepth;
     }
 

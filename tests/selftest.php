@@ -538,6 +538,51 @@ SRC
 
     // ---- batch: finally on control flow ----
     'tryreturnfinally' => ["<?php function f(){ try { return 42; } finally { echo \"f\"; } } echo f();", "f42", 0],
+    'finally_return_array_snapshot' => [<<<'SRC'
+<?php
+function snapshotBeforeFinally() {
+    $value = ['before'];
+    try { return $value; }
+    finally { $value[] = 'after'; }
+}
+$result = snapshotBeforeFinally();
+echo implode(',', $result);
+SRC
+    , 'before', 0],
+    'finally_return_array_snapshot_nested' => [<<<'SRC'
+<?php
+function nestedSnapshotBeforeFinally() {
+    $value = ['before'];
+    try {
+        try { return $value; }
+        finally { $value[] = 'inner'; }
+    } finally {
+        $value[] = 'outer';
+    }
+}
+echo implode(',', nestedSnapshotBeforeFinally());
+SRC
+    , 'before', 0],
+    'finally_return_array_snapshot_reassigned' => [<<<'SRC'
+<?php
+function reassignedSnapshotBeforeFinally() {
+    $value = ['before'];
+    try { return $value; }
+    finally { $value = ['after']; }
+}
+echo implode(',', reassignedSnapshotBeforeFinally());
+SRC
+    , 'before', 0],
+    'finally_override_pending_array_return' => [<<<'SRC'
+<?php
+function overridePendingArrayReturn() {
+    $value = ['pending'];
+    try { return $value; }
+    finally { return ['override']; }
+}
+echo implode(',', overridePendingArrayReturn());
+SRC
+    , 'override', 0],
     'finallyoverride' => ["<?php function f(){ try { return 1; } finally { return 2; } } echo f();", "2", 0],
     'finallyreturnvalue' => ["<?php function f(){ try { return 65; } finally { echo 1+2; } } echo f();", "365", 0],
     'finallyloop' => ["<?php \$s=0; for(\$i=0;\$i<4;\$i++){ try { if(\$i==2) continue; if(\$i==3) break; \$s=\$s+\$i; } finally { echo \"[\$i]\"; } } echo \"s=\$s\";", "[0][1][2][3]s=1", 0],
