@@ -585,3 +585,12 @@ array after catching the exception. This complements the existing fifth-paramete
 (stack snapshot) and variadic snapshot cases, covering the distinct register-slot
 capture path. The assertion checks observable copy-on-write isolation and terminal
 state; it does not claim exact destructor timing or complete generator GC support.
+
+### Generator-closure stack argument snapshot coverage
+
+Generator closures use a distinct argument-register layout because the closure
+object occupies the first register. A regression fixture now passes an array as
+the first stack-resident closure parameter, mutates the caller's array before
+the first resume, and verifies that the closure body observes the captured
+value. This complements fixed-function and variadic snapshot coverage; it is
+not evidence of complete closure lifecycle or GC support.
