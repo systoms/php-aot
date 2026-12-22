@@ -11472,6 +11472,7 @@ final class Compiler
             . '   function getMessage() { return $this->message; }'
             . '   function getCode() { return 0; }'
             . ' }'
+            . ' class TypeError extends Error {}'
             . ' interface Countable { public function count(): int; }'
             . ' interface ArrayAccess {'
             . '   public function offsetExists($offset): bool;'
