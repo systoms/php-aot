@@ -741,9 +741,14 @@ function lcfirst($s) {
 function str_pad($string, $length, $pad_string = " ", $pad_type = 1) {
     if (!is_string($string)) $string = '' . $string;
     if (!is_string($pad_string)) $pad_string = '' . $pad_string;
+    if ($pad_string === '') {
+        throw new ValueError('str_pad(): Argument #3 ($pad_string) must not be empty');
+    }
+    if ($pad_type !== 0 && $pad_type !== 1 && $pad_type !== 2) {
+        throw new ValueError('str_pad(): Argument #4 ($pad_type) must be STR_PAD_LEFT, STR_PAD_RIGHT, or STR_PAD_BOTH');
+    }
     $len = strlen($string);
     if ($length <= $len) return $string;
-    if ($pad_string === '') return $string;
     $total = $length - $len;
     $pl = strlen($pad_string);
     if ($pad_type === 0) {
@@ -864,7 +869,9 @@ function substr_count($haystack, $needle, $offset = 0, $length = null) {
     if (!is_string($haystack)) $haystack = '' . $haystack;
     if (!is_string($needle)) $needle = '' . $needle;
     $nl = strlen($needle);
-    if ($nl === 0) return 0;
+    if ($nl === 0) {
+        throw new ValueError('substr_count(): Argument #2 ($needle) must not be empty');
+    }
     $n = strlen($haystack);
     if ($offset < 0) $offset = $n + $offset;
     if ($offset < 0) $offset = 0;
