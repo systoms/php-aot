@@ -1017,3 +1017,7 @@ cover both zero and negative values for all three functions.
 `array_replace()` now rejects a non-array first argument and any non-array
 replacement argument with `TypeError`, rather than silently skipping invalid
 inputs. Regression tests cover both positions.
+
+### Recursive array operation argument validation
+
+`array_merge_recursive()` now rejects every non-array input with `TypeError` instead of silently skipping invalid arguments. `array_replace_recursive()` validates its base array and every replacement array, rather than substituting an empty base or ignoring invalid replacements. Existing recursive algorithms and raw-bucket replacement behavior are unchanged. Regression coverage checks invalid arguments for both operations.
