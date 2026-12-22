@@ -484,6 +484,39 @@ try {
 }
 SRC
 , 'blocked', 0],
+    'array_reduce_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_reduce('not-an-array', function ($carry, $value) { return $carry + $value; }, 0);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_pad_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_pad('not-an-array', 3, 0);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_slice_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_slice('not-an-array', 0);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
     'array_sum_non_array_throws_type_error' => [<<<'SRC'
 <?php
 try {
