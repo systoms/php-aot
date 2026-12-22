@@ -409,6 +409,20 @@ echo (json_validate('') ? 'T' : 'F');
 SRC
 , 'T|T|T|T|F|F', 0],
 
+    'array_list_and_key_boundary_helpers' => [<<<'SRC'
+<?php
+echo (array_is_list([]) ? 'T' : 'F') . '|';
+echo (array_is_list([10, 20, 30]) ? 'T' : 'F') . '|';
+echo (array_is_list(['a' => 1, 'b' => 2]) ? 'T' : 'F') . '|';
+echo (array_is_list([1 => 'a', 2 => 'b']) ? 'T' : 'F') . '|';
+echo array_key_first(['x' => 1, 7 => 2]) . '|';
+echo array_key_last(['x' => 1, 7 => 2]) . '|';
+var_export(array_key_first([]));
+echo '|';
+var_export(array_key_last([]));
+SRC
+, 'T|T|F|F|x|7|NULL|NULL', 0],
+
     'arrayautokey' => ["<?php \$a=[\"x\"=>1,\"y\"=>2,3,4]; echo implode(\",\", array_keys(\$a)) . \"|\" . implode(\",\", array_values(\$a)) . \"|\"; \$b=[5=>\"a\",\"b\"]; echo implode(\",\", array_keys(\$b)) . \"=\" . implode(\",\", array_values(\$b));", "x,y,0,1|1,2,3,4|5,6=a,b", 0],
     'array_cow_nested_assignment' => ['<?php $a = [1, [2, 3]]; $b = $a; $b[0] = 9; $b[1][0] = 8; echo $a[0], ",", $a[1][0], "|", $b[0], ",", $b[1][0];', '1,2|9,8', 0],
 
