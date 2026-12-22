@@ -269,7 +269,6 @@ function runBumpAllocatorRuntimeProbe(string $dir): void
         'bump_probe_fail_boundary_alloc' => 4,
         'bump_probe_fail_big_alloc' => 5,
         'bump_probe_fail_big_free' => 6,
-        'bump_probe_fail_big_magic' => 7,
         'bump_probe_fail_big_size' => 8,
         'bump_probe_fail_big_kind' => 9,
         'bump_probe_fail_big_owner' => 10,
@@ -280,6 +279,15 @@ function runBumpAllocatorRuntimeProbe(string $dir): void
         $asm->callIndirectRip('ExitProcess');
         $asm->byte(0xCC);
     }
+
+    // Diagnostic: report the first descriptor byte observed by the probe.
+    // Offset the byte so even a zero read remains a failing process status.
+    $asm->label('bump_probe_fail_big_magic');
+    $asm->movRR(X64::RCX, X64::R11);
+    $asm->andImm(X64::RCX, 0xFF);
+    $asm->addImm(X64::RCX, 100);
+    $asm->callIndirectRip('ExitProcess');
+    $asm->byte(0xCC);
 
     $imports = Runtime::imports('pe');
     $code = $asm->code();
