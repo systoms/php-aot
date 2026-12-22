@@ -1010,3 +1010,10 @@ counts retain the existing behavior.
 length is zero or negative. `wordwrap()` likewise rejects a zero or negative
 line width instead of silently substituting a width of one. Regression tests
 cover both zero and negative values for all three functions.
+
+
+### `array_replace()` argument validation
+
+`array_replace()` now rejects a non-array first argument and any non-array
+replacement argument with `TypeError`, rather than silently skipping invalid
+inputs. Regression tests cover both positions.
