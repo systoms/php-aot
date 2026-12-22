@@ -1389,3 +1389,45 @@ addition also reject unsigned wraparound instead of passing a truncated size
 to the platform allocator. This hardening does not add deterministic OOM
 injection; the normal CI suite verifies that the emitted runtime still builds
 and executes its existing regression suite.
+
+
+### Array container builders and borrowed raw bucket reads (audited implementation)
+
+The current standard-library builders use two distinct read paths. The
+runtime primitive `rt_array_raw_at` returns the tagged value stored in a
+bucket without retaining it; it is a borrowed view and is safe only while the
+source bucket remains live. The ordinary array insertion helpers then call
+`rt_share` before publishing a destination bucket. The helper named
+`__aot_array_replace_raw` is intentionally misleading if read as an ownership
+transfer: it lowers to `rt_array_bind_ref`, whose implementation first shares
+the incoming payload and then replaces/binds the destination bucket. It is
+not the `rt_array_set_raw` transfer contract.
+
+| Builder | Source read and destination behavior | Ownership observation |
+| --- | --- | --- |
+| `array_values()` | Reads each source bucket with `rt_array_raw_at`, then appends through the ordinary sharing path. | Preserves a `TYPE_REF` box pointer; ordinary managed payloads acquire a destination owner. |
+| `array_merge()` | Reads raw bucket values; integer keys append normally, string keys use `__aot_array_replace_raw`. | Both destination paths share the borrowed payload; string-key replacement also detaches/replaces rather than assigning through an existing reference bucket. |
+| `array_slice()` | Builds key/value snapshots, reads each snapshot bucket raw, then inserts into the result using ordinary assignment/append. | Result buckets acquire their own ordinary payload owner and retain reference-box identity. The intermediate snapshots are additional containers. |
+| `array_reverse()` | Uses `array_values()` as a value snapshot, then raw-reads into a new result. | Destination insertion shares values; the intermediate snapshot has no recursive final-release path. |
+| `array_filter()` | Reads a value for the predicate, then raw-reads the original bucket for a kept result and assigns it to the output. | Predicate evaluation and result storage are separate paths; retained reference buckets preserve their box identity. |
+
+These builders do not call the ownership-transfer-only `rt_array_set_raw`
+with a borrowed value. Their destination insertions pass through sharing
+helpers, while raw reads preserve the identity of a reference box that would
+otherwise be obscured by a normal value read. This is an important distinction:
+raw access itself does not create an owner.
+
+The audit does not establish temporary-container cleanup. In particular,
+`array_slice()` and `array_reverse()` construct intermediate arrays, and
+`rt_release` does not recursively release entries when an array header loses
+its last owner. Their nested payload retain counts therefore cannot be treated
+as balanced by temporary-array scope exit today. The allocator also keeps the
+array headers and entry buffers for process lifetime. Recursive array
+finalization remains gated on a complete builder/temporary ownership matrix,
+exception-path coverage, and an explicit cycle policy.
+
+The one-array, null-callback `array_map()` fast path returns the input array
+directly; it does not build a bucket-by-bucket copy. Other `array_map()`
+paths invoke callbacks and construct result arrays, so their callback
+temporaries and exceptional exits require a separate audit rather than being
+inferred from the raw-copy builders above.
