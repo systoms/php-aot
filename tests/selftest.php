@@ -395,6 +395,28 @@ try {
 SRC
 , 'blocked', 0],
 
+    'array_udiff_uassoc_compares_keys_and_values_with_callbacks' => [<<<'SRC'
+<?php
+$left = ['A' => 'ONE', 'b' => 'two'];
+$right = ['a' => 'one', 'b' => 'three'];
+$out = array_udiff_uassoc($left, $right,
+    function ($x, $y) { return strcasecmp($x, $y); },
+    function ($x, $y) { return strcasecmp($x, $y); });
+echo implode(',', array_keys($out));
+SRC
+, 'b', 0],
+
+    'array_uintersect_uassoc_compares_keys_and_values_with_callbacks' => [<<<'SRC'
+<?php
+$left = ['A' => 'ONE', 'b' => 'two'];
+$right = ['a' => 'one', 'b' => 'three'];
+$out = array_uintersect_uassoc($left, $right,
+    function ($x, $y) { return strcasecmp($x, $y); },
+    function ($x, $y) { return strcasecmp($x, $y); });
+echo implode(',', array_keys($out));
+SRC
+, 'A', 0],
+
     'array_udiff_assoc_compares_values_with_callback_and_keys' => [<<<'SRC'
 <?php
 $left = ['a' => 'ONE', 'b' => 'two'];
