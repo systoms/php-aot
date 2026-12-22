@@ -1083,3 +1083,9 @@ comparison array has both the same key and comparator-equal value, while the
 intersection variant retains entries matching every comparison array.
 Regression tests cover case-insensitive value comparison, required callback
 arguments, and non-array comparison arguments.
+
+The related `array_udiff_uassoc()` and `array_uintersect_uassoc()`
+variants use separate user callbacks for value and key comparison. They retain
+the original keys from the first array and apply both comparators when matching
+entries across comparison arrays. Regression tests exercise case-insensitive
+matching for both key and value callbacks.
