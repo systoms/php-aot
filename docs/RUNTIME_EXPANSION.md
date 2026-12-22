@@ -1071,3 +1071,15 @@ coverage checks both positive and negative oversized lengths.
 `array_fill()` now rejects counts above 1,048,576 with `ValueError`,
 in addition to its existing negative-count validation. A regression test
 covers the upper boundary.
+
+
+### User-comparator associative array differences and intersections
+
+The standard library implements `array_udiff_assoc()` and
+`array_uintersect_assoc()`. Both preserve keys from the first array and
+require matching keys in comparison arrays; values are compared through the
+user-supplied comparator. The difference variant retains entries for which no
+comparison array has both the same key and comparator-equal value, while the
+intersection variant retains entries matching every comparison array.
+Regression tests cover case-insensitive value comparison, required callback
+arguments, and non-array comparison arguments.
