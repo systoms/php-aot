@@ -398,6 +398,50 @@ try {
 SRC
 , 'blocked', 0],
 
+    'array_fill_keys_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_fill_keys('x', 1);
+    echo 'missed';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_flip_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_flip(1);
+    echo 'missed';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_reverse_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_reverse(null);
+    echo 'missed';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_unique_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_unique(false);
+    echo 'missed';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
     'array_predicate_helpers_php84' => [<<<'SRC'
 <?php
 $items = ['first' => 2, 'second' => 4, 'third' => 5, 9 => 7];
