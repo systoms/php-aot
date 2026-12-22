@@ -1532,3 +1532,69 @@ or rollback protocol, so partial rebuild failure is not established as safe.
 This audit does not enable recursive array finalization. That remains gated on
 complete temporary-owner cleanup, exception and allocation-failure unwinding,
 and an explicit policy for cycles and reference-box lifetime.
+
+
+### Reference-box removal and object-property owner transitions (audited implementation)
+
+A reference box is not itself a counted managed owner. `TYPE_REF` is
+intentionally ignored by `rt_share()` and `rt_release()`; aliases and array
+COW copies carry the same box pointer. The box payload is shared when
+`rt_box_arg()` creates a new parameter box, while `rt_box_ensure()` moves the
+slot's existing payload ownership into a newly allocated box. Re-encountering
+an existing box in either helper reuses the pointer instead of allocating a
+second box.
+
+Array removal has two separate lifetime effects:
+
+- `rt_array_unset()` releases the removed key and value, then compacts the
+  remaining entries. If the removed value is a `TYPE_REF` box, that release
+  is a no-op; it does not clear the box payload or invalidate exported aliases.
+- Array COW copies the bucket's box pointer unchanged. Removing the bucket
+  from one copy therefore does not remove the alias represented by the other
+  copy, nor does it reclaim the box.
+
+Existing regressions exercise exported aliases surviving source unset,
+bucket unset, COW-copy unset, reinsertion as an independent bucket, nested
+reference removal, and object payloads held through reference boxes
+(`unset_reference_bucket_keeps_exported_alias_alive`,
+`reference_box_unset_bucket_keeps_variable_alias_alive`,
+`reference_unset_array_bucket_then_reinsert_is_independent`,
+`reference_unset_bucket_cow_copy_retains_alias`,
+`object_reference_box_survives_source_unset`,
+`object_reference_box_survives_array_copy_and_unset`, and related nested
+object/closure/by-reference-call fixtures). These tests establish alias
+survival, not box reclamation. A box whose final language-level alias goes
+away remains allocated, and its managed payload is not released through a
+box finalizer; the bump allocator currently keeps box storage for process
+lifetime.
+
+Ordinary object-property owner replacement follows a different path. For a
+known declared instance property, `compilePropertyAssign()` shares the new
+RHS when the write creates a separate owner, releases the old slot value, and
+then stores the replacement. The dynamic-name path performs the corresponding
+release for a resolved declared property; the runtime dynamic-property helper
+handles its own storage path. Static-property assignment likewise releases
+the previous cell value before sharing and publishing the new value. A
+write that transfers an already-owned value skips the extra share/release
+pair as directed by the `share` flag. Object cloning copies each class-id /
+property slot and calls `rt_share()` for the copied slot, so arrays, strings,
+and nested objects gain another ordinary owner while reference-box pointers
+remain uncounted.
+
+The current object release path only decrements `OBJECT_REFS_OFFSET`; when
+the count reaches zero it does not invoke `__destruct()`, recursively release
+property values, or reclaim the object allocation. Consequently, the property
+replacement paths balance their immediate slot transition, but dropping the
+last object owner does not release the object's property owners. Object graphs
+and array/object cycles also have no tracing or cycle-collection policy. The
+source-level reference-assignment path for instance and static properties is
+explicitly rejected, so these findings do not imply property-reference alias
+support.
+
+The safe next lifecycle step is not to add a box counter or recursively
+release properties in isolation. Box aliases are copied through variable
+slots, array buckets, COW copies, closure captures, and by-reference call
+paths, while object properties and array elements can form cycles. A correct
+reclaimer needs a unified ownership model for all these edges, a cycle policy,
+and reentrancy-safe object destruction before any final-release path is
+enabled.
