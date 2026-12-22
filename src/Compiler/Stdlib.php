@@ -1787,7 +1787,9 @@ function array_merge(...$arrays) {
 
 function array_slice($array, $offset, $length = null, $preserve_keys = false) {
     $out = [];
-    if (!is_array($array)) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_slice(): Argument #1 ($array) must be of type array');
+    }
     $keys = array_keys($array);
     $vals = array_values($array);
     $n = count($vals);
@@ -2214,7 +2216,9 @@ function array_unshift(&$array, ...$values) {
 
 function array_reduce($array, $callback, $initial = null) {
     $acc = $initial;
-    if (!is_array($array)) return $acc;
+    if (!is_array($array)) {
+        throw new TypeError('array_reduce(): Argument #1 ($array) must be of type array');
+    }
     foreach ($array as $v) {
         $acc = $callback($acc, $v);
     }
@@ -2497,7 +2501,9 @@ function array_column($array, $column_key, $index_key = null) {
 
 function array_pad($array, $size, $value) {
     $out = [];
-    if (!is_array($array)) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_pad(): Argument #1 ($array) must be of type array');
+    }
     $keys = array_keys($array);
     $n = count($keys);
     $target = $size;
