@@ -26,6 +26,7 @@ final class Runtime
             'GetProcessHeap' => 'kernel32.dll',
             'HeapAlloc'      => 'kernel32.dll',
             'HeapReAlloc'    => 'kernel32.dll',
+            'HeapFree'       => 'kernel32.dll',
             'ExitProcess'    => 'kernel32.dll',
             'CreateFileA'    => 'kernel32.dll',
             'ReadFile'       => 'kernel32.dll',
@@ -80,6 +81,7 @@ final class Runtime
         self::emitAlloc($asm);
         self::emitRealloc($asm);
         self::emitAllocBump($asm);
+        self::emitFreeBump($asm);
         self::emitOsHelpers($asm);
         self::emitMemTotal($asm);
         self::emitPrint($asm, $data);
@@ -1766,11 +1768,34 @@ final class Runtime
         $asm->jmp('rt_alloc_bump_slow_done');
 
         $asm->label('rt_alloc_bump_big');
+        // Standalone blocks carry a 32-byte descriptor. Unlike chunk
+        // allocations, these blocks can be returned through rt_free_bump.
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->addImm(X64::R10, 32);
+        $asm->jb('rt_alloc_bump_big_failed');
+        $asm->movToBp(-40, X64::R10);            // total HeapAlloc size
         $asm->callIndirectRip('GetProcessHeap');
+        $asm->movToBp(-32, X64::RAX);            // owning process heap
         $asm->movRR(X64::RCX, X64::RAX);
         $asm->zero(X64::RDX);
-        $asm->movRFromBp(X64::R8, -8);
+        $asm->movRFromBp(X64::R8, -40);
         $asm->callIndirectRip('HeapAlloc');
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_alloc_bump_slow_done');
+        $asm->movToBp(-24, X64::RAX);            // raw block
+        $asm->movImm(X64::R10, 0x42554D50);      // descriptor magic
+        $asm->movMem0FromR(X64::RAX, X64::R10);
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movMem32FromR(X64::RAX, 8, X64::R10); // aligned payload size
+        $asm->movImm(X64::R10, 2);               // standalone bump allocation
+        $asm->movMem32FromR(X64::RAX, 16, X64::R10);
+        $asm->movRFromBp(X64::R10, -32);
+        $asm->movMem32FromR(X64::RAX, 24, X64::R10); // owner heap
+        $asm->addImm(X64::RAX, 32);              // preserve 16-byte payload alignment
+        $asm->jmp('rt_alloc_bump_slow_done');
+
+        $asm->label('rt_alloc_bump_big_failed');
+        $asm->zero(X64::RAX);
         $asm->jmp('rt_alloc_bump_slow_done');
 
         // A failed chunk allocation must not publish low/invalid arena
@@ -1787,6 +1812,47 @@ final class Runtime
         $asm->zero(X64::RAX);
         $asm->pop(X64::R11);
         $asm->pop(X64::R9);
+        $asm->ret();
+    }
+
+    /**
+     * rt_free_bump(RCX=payload) -> HeapFree result, or zero for unsupported
+     * pointers. PE-only: accepts standalone big-block descriptors, never
+     * shared bump chunks. ELF arena allocations are intentionally rejected.
+     */
+    private static function emitFreeBump(X64 $asm): void
+    {
+        $asm->label('rt_free_bump');
+        if (self::$target === 'elf') {
+            $asm->zero(X64::RAX);
+            $asm->ret();
+            return;
+        }
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 48);
+        $asm->zero(X64::RAX);
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->je('rt_free_bump_done');
+        $asm->subImm(X64::R10, 32);
+        $asm->movRFromMem0(X64::R11, X64::R10);
+        $asm->cmpImm(X64::R11, 0x42554D50);
+        $asm->jne('rt_free_bump_done');
+        $asm->movRFromMem32(X64::R11, X64::R10, 16);
+        $asm->cmpImm(X64::R11, 2);
+        $asm->jne('rt_free_bump_done');
+        $asm->movRFromMem32(X64::RCX, X64::R10, 24);
+        $asm->testRR(X64::RCX, X64::RCX);
+        $asm->je('rt_free_bump_done');
+        $asm->movRR(X64::R8, X64::R10);
+        $asm->zero(X64::RDX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->callIndirectRip('HeapFree');
+        $asm->addImm(X64::RSP, 32);
+        $asm->label('rt_free_bump_done');
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
         $asm->ret();
     }
 

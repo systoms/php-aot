@@ -19,6 +19,32 @@ a bytecode VM.
 - Runtime state such as `__aot_handler_head`, allocator cursors, and counters is
   currently process-global. It must not be shared unsafely by multiple OS threads.
 
+### Windows standalone bump-allocation descriptor (implemented)
+
+PE bump allocations at or above 16 KiB are independent HeapAlloc blocks. They
+now reserve a 32-byte descriptor immediately before the aligned payload:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | Descriptor magic (0x42554D50) |
+| 8 | Aligned payload size |
+| 16 | Allocation kind (2 = standalone bump block) |
+| 24 | Owning process-heap handle |
+
+The payload pointer remains 16-byte aligned and callers retain the existing
+pointer ABI. The new `rt_free_bump` helper validates the descriptor magic and
+kind before calling HeapFree with the recorded heap handle. Shared 256 KiB bump
+chunks do not carry this descriptor and are not accepted by the helper.
+Allocation failure and descriptor-size overflow return null.
+
+This is a target-specific primitive, not yet a general object finalizer:
+there are currently no managed-object call sites that invoke
+`rt_free_bump`. The helper does not make arbitrary or stale pointers safe;
+callers must provide a live pointer returned by the standalone allocation path.
+ELF continues to use its mmap allocator and deliberately reports this
+single-block free operation as unsupported. Chunk-level Linux reclamation and
+the ownership-to-free integration remain separate work.
+
 ## Stage 1 — ownership, cleanup, and exception safety
 
 ### Invariants
