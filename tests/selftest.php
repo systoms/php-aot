@@ -5831,6 +5831,26 @@ SRC
 , 'fresh|suspended|9', 0],
 
 
+    // next() on a fresh generator must propagate an exception raised before
+    // its first yield and leave the generator terminal rather than restartable.
+    'generator_next_on_fresh_exception_before_first_yield_propagates' => [<<<'SRC'
+<?php
+function freshNextFailsBeforeYield() {
+    throw new Exception('early-next');
+    yield 'unreachable';
+}
+$generator = freshNextFailsBeforeYield();
+try {
+    $generator->next();
+} catch (Exception $exception) {
+    echo $exception->getMessage() . '|';
+}
+echo ($generator->valid() ? 'Y' : 'N') . '|';
+var_export($generator->current());
+SRC
+, 'early-next|N|NULL', 0],
+
+
 ];
 
 // Optional --target=linux runs the suite against the ELF64 backend (inside
