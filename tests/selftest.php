@@ -257,6 +257,31 @@ function runBumpAllocatorRuntimeProbe(string $dir): void
     $asm->testRR(X64::RAX, X64::RAX);
     $asm->jne('bump_probe_fail_chunk_free');
 
+    // A request just above the threshold rounds up to 16 KiB and must
+    // bypass the existing chunk just like an exact-threshold request.
+    $asm->movImm(X64::RCX, 16369);
+    $asm->call('rt_alloc_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('bump_probe_fail_big_alloc');
+    $asm->movRR(X64::R10, X64::RAX);
+    $asm->subImm(X64::R10, 32);
+    $asm->movRFromMem0(X64::R11, X64::R10);
+    $asm->cmpImm(X64::R11, 0x42554D50);
+    $asm->jne('bump_probe_fail_big_magic');
+    $asm->movRFromMem32(X64::R11, X64::R10, 8);
+    $asm->cmpImm(X64::R11, 16384);
+    $asm->jne('bump_probe_fail_big_size');
+    $asm->movRFromMem32(X64::R11, X64::R10, 16);
+    $asm->cmpImm(X64::R11, 2);
+    $asm->jne('bump_probe_fail_big_kind');
+    $asm->movRFromMem32(X64::R11, X64::R10, 24);
+    $asm->testRR(X64::R11, X64::R11);
+    $asm->je('bump_probe_fail_big_owner');
+    $asm->movRR(X64::RCX, X64::RAX);
+    $asm->call('rt_free_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('bump_probe_fail_big_free');
+
     // The exact 16 KiB threshold uses a standalone descriptor and must free.
     $asm->movImm(X64::RCX, 16384);
     $asm->call('rt_alloc_bump');
