@@ -694,3 +694,15 @@ observe their original values while the caller retains the mutations. This
 covers the closure-specific variadic transition independently from the
 instance-method layout. It is focused snapshot/COW coverage, not a claim about
 complete generator/closure lifecycle or GC support.
+
+
+### Generator-closure mixed fixed/variadic stack snapshot coverage
+
+A generator closure fixture now combines a fixed parameter beyond the
+closure's three user-argument registers with a variadic tail. Both values
+occupy the captured stack area: the fixed array is the first stack-resident
+user parameter and the variadic array follows it. Mutating both caller arrays
+before the first resume must leave the closure body observing their original
+values. This covers the closure-specific mixed fixed/variadic capture layout;
+it is focused snapshot/COW coverage, not a claim about complete generator or
+closure lifecycle/GC support.
