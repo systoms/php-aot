@@ -384,6 +384,15 @@ echo (array_key_first([]) === null ? 'N' : 'Y') . '|' . (array_key_last([]) === 
 SRC
 , '7|12|N|N', 0],
 
+    'trim_functions_support_character_ranges' => [<<<'SRC'
+<?php
+echo trim('abcXYZ123!', 'a..z') . '|';
+echo ltrim('abcXYZ123!', 'a..z') . '|';
+echo rtrim('!abcXYZ123', '0..9') . '|';
+echo trim('---middle---', '-');
+SRC
+, 'XYZ123!|XYZ123!|!abcXYZ|middle', 0],
+
     'strrpos_positive_and_negative_offsets' => [<<<'SRC'
 <?php
 echo strrpos('ababa', 'a') . '|';
