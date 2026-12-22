@@ -317,11 +317,14 @@ function strpos($haystack, $needle, $offset = 0) {
     return __aot_str_pos_off($haystack, $needle, $offset);
 }
 
-function strrpos($haystack, $needle) {
+function strrpos($haystack, $needle, $offset = 0) {
     if (!is_string($haystack)) $haystack = '' . $haystack;
     if (!is_string($needle)) $needle = '' . $needle;
+    $n = strlen($haystack);
+    if ($offset < 0) $offset = $n + $offset;
+    if ($offset < 0 || $offset > $n) return false;
     $last = false;
-    $pos = 0;
+    $pos = $offset;
     while (true) {
         $p = strpos($haystack, $needle, $pos);
         if ($p === false) break;
