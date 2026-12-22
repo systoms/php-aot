@@ -5726,6 +5726,24 @@ echo $returned['value'] . '|' . $generator->current()['value'];
 SRC
 , '9|3', 0],
 
+    // Delegated yields must preserve the same independent ownership boundary:
+    // mutating current()'s returned array must not alter the inner generator.
+    'generator_yield_from_array_result_is_independent' => [<<<'SRC'
+<?php
+function delegatedArrayOwnershipInner() {
+    yield ['value' => 4];
+}
+function delegatedArrayOwnershipOuter($inner) {
+    yield from $inner;
+}
+$generator = delegatedArrayOwnershipOuter(delegatedArrayOwnershipInner());
+$first = $generator->current();
+$first['value'] = 7;
+$second = $generator->current();
+echo $first['value'] . '|' . $second['value'];
+SRC
+, '7|4', 0],
+
 
 
 ];
