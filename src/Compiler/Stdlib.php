@@ -1833,7 +1833,9 @@ function array_reverse($array, $preserve_keys = false) {
 
 function array_sum($array) {
     $sum = 0;
-    if (!is_array($array)) return 0;
+    if (!is_array($array)) {
+        throw new TypeError('array_sum(): Argument #1 ($array) must be of type array');
+    }
     foreach ($array as $v) {
         if (is_array($v)) continue;
         $sum = $sum + intval($v);
@@ -2147,7 +2149,9 @@ function array_fill_keys($keys, $value) {
 
 function array_product($array) {
     $prod = 1;
-    if (!is_array($array)) return 0;
+    if (!is_array($array)) {
+        throw new TypeError('array_product(): Argument #1 ($array) must be of type array');
+    }
     foreach ($array as $v) {
         if (is_array($v)) continue;
         $prod = $prod * intval($v);
