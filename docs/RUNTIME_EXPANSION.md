@@ -1431,3 +1431,55 @@ directly; it does not build a bucket-by-bucket copy. Other `array_map()`
 paths invoke callbacks and construct result arrays, so their callback
 temporaries and exceptional exits require a separate audit rather than being
 inferred from the raw-copy builders above.
+
+
+### Callback array mapping and shift/unshift snapshot lifetimes (audited implementation)
+
+`array_map()` has three materially different paths:
+
+- With one array and a null callback, it returns the original array value directly;
+  no bucket-by-bucket result is constructed.
+- With one array and a callback, it iterates the original keys and invokes the
+  callback with each value, storing each callback result under the same key.
+- With multiple arrays, it first creates an `array_values()` snapshot for each
+  input, builds a temporary row for each numeric position (padding exhausted
+  inputs with null), and either returns the row or invokes the callback with
+  its elements. The result is numerically indexed.
+
+The multi-array path therefore creates multiple snapshot containers plus
+per-iteration row containers. Callback results are inserted into the output
+through normal array assignment. A callback exception exits before the output
+is returned, but the current runtime has no scope cleanup records for these
+temporary arrays; because array final release does not recurse through bucket
+payloads, this path is not a verified temporary-owner cleanup boundary.
+The existing `array_map_multi` fixture verifies key preservation for the
+single-array callback path, row construction, null padding, and multi-array
+callback results. It does not exercise callback-thrown exceptions or
+allocation-failure unwinding.
+
+`array_shift()` and `array_unshift()` use a snapshot/rebuild strategy rather
+than an atomic bucket transfer:
+
+| Operation | Snapshot and mutation order | Ownership / alias behavior |
+| --- | --- | --- |
+| `array_shift()` | Captures keys and `array_values()`; reads the first snapshot value normally for the return value; unsets every original bucket; rebuilds remaining entries. | Existing reference buckets are reinserted from raw snapshot reads, preserving box identity. The returned first value is read before the original bucket is removed, so ordinary managed payloads get a separate return owner. |
+| `array_unshift()` | Captures keys and values; unsets every original bucket; inserts new arguments; rebuilds prior entries from raw snapshot reads. | New arguments use ordinary assignment and acquire destination ownership. Existing reference boxes keep their identity; ordinary nested values remain COW-separated. |
+
+Regression fixtures already cover surviving and removed reference aliases,
+COW-shared arrays, associative keys, nested return-value COW, and the inserted
+argument's COW behavior (`reference_array_shift_keeps_shifted_alias`,
+`reference_array_shift_removed_alias_survives`,
+`reference_array_shift_cow_copy_preserves_alias`,
+`reference_array_unshift_keeps_existing_alias`,
+`reference_array_unshift_cow_copy_isolated_plain_values`,
+`array_shift_returned_nested_value_is_copy_on_write`, and
+`array_unshift_array_argument_is_copy_on_write`).
+
+These tests establish selected value and alias semantics, not exception-safe
+transactionality or temporary snapshot reclamation. If a future implementation
+adds recursive array finalization, it must not release the `$vals` snapshot
+before all raw reads have been copied into the rebuilt destination. It must
+also define what happens if allocation fails partway through the rebuild;
+today there is no deterministic OOM injection or rollback protocol for these
+multi-step operations. No recursive release or rollback behavior is implied
+by the existing alias regressions.
