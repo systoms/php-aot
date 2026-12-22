@@ -3962,7 +3962,10 @@ final class Compiler
         if ($node instanceof Stmt\Return_) {
             if ($node->expr !== null) $this->compileExpr($node->expr);
             else $asm->movImm(X64::RAX, Value::NULL_);
-            $this->emitUnwind(0, true);
+            $sharePendingReturn = $node->expr instanceof Expr\\Variable
+                || $node->expr instanceof Expr\\ArrayDimFetch
+                || $node->expr instanceof Expr\\StaticPropertyFetch;
+            $this->emitUnwind(0, true, $sharePendingReturn);
             $asm->jmp($this->currentReturnLabel);
             return;
         }
@@ -11507,7 +11510,11 @@ final class Compiler
      * Compile-time tryDepth is preserved so subsequent (possibly unreachable)
      * statements still see the lexical nesting.
      */
-    private function emitUnwind(int $targetDepth, bool $preserveRax = false): void
+    private function emitUnwind(
+        int $targetDepth,
+        bool $preserveRax = false,
+        bool $sharePendingReturn = false
+    ): void
     {
         $asm = $this->asm;
         $savedDepth = $this->tryDepth;
@@ -11524,8 +11531,9 @@ final class Compiler
             $valueSlot = $this->scope->scratch($slotIndex);
             $this->pendingReturnDepth++;
             $asm->movToBp($valueSlot, X64::RAX);
-            // Hold an independent owner while finally code may mutate the source.
-            $this->emitShareSlot($valueSlot);
+            // Borrowed storage reads need an extra owner while finally code
+            // may mutate the source. Fresh expression results already carry one.
+            if ($sharePendingReturn) $this->emitShareSlot($valueSlot);
         }
         for ($d = $savedDepth; $d > $targetDepth; $d--) {
             $asm->subImm(X64::RSP, 32);
