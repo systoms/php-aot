@@ -3373,9 +3373,11 @@ SRC, 'a=1,c=2,|a=1,c=2,|c=2,', 0],
 function dynamicCallableTarget($a, $b) { return $a * 10 + $b; }
 $callback = 'DYNAMICCALLABLETARGET';
 echo $callback(4, 2) . '|';
-echo $callback(3, 5);
+echo $callback(3, 5) . '|';
+echo call_user_func($callback, 2, 1) . '|';
+echo call_user_func_array($callback, [1, 3]);
 SRC
-, '42|35', 0],
+, '42|35|21|13', 0],
 
     'array_user_comparison_ops' => [<<<'SRC'
 <?php
