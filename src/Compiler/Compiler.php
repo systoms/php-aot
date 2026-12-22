@@ -3960,11 +3960,6 @@ final class Compiler
     }
 
     /**
-     * Conservatively recognize return expressions whose selected result is a
-     * borrowed storage read. Every possible value-producing branch must be
-     * borrowed; calls, magic getters and mixed owned/borrowed joins stay out.
-     */
-    /**
      * A statically inferred ArrayAccess class is safe to treat as a borrowed
      * offset read only when its exact runtime class is final and every
      * explicit offsetGet() return expression is itself a borrowed read.
@@ -4014,6 +4009,11 @@ final class Compiler
         return $returns > 0;
     }
 
+    /**
+     * Conservatively recognize return expressions whose selected result is a
+     * borrowed storage read. Every possible value-producing branch must be
+     * borrowed; calls, magic getters and mixed owned/borrowed joins stay out.
+     */
     private function isBorrowedPendingReturnExpr(?Node $expr): bool
     {
         // A throwing branch cannot produce the pending return value.
