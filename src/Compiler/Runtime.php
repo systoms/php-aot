@@ -1719,7 +1719,14 @@ final class Runtime
         $asm->addImm(X64::R10, 15);
         $asm->jb('rt_alloc_bump_early_failed');
         $asm->andImm(X64::R10, -16);
-        // fast path: cur + size <= end
+        // Large allocations must bypass an existing bump chunk. Otherwise a
+        // request at or above the standalone threshold can be carved from a
+        // previous chunk and will not carry the descriptor required by
+        // rt_free_bump.
+        $asm->movImm(X64::R8, 16384);
+        $asm->cmpRR(X64::R10, X64::R8);
+        $asm->jae('rt_alloc_bump_slow');
+        // fast path: cur + size <= end (small allocations only)
         $asm->leaRip(X64::R9, '__aot_bump_cur');
         $asm->movRFromMem0(X64::RAX, X64::R9);
         $asm->movRR(X64::RDX, X64::RAX);
