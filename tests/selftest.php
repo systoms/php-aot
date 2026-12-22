@@ -549,6 +549,20 @@ $result = snapshotBeforeFinally();
 echo implode(',', $result);
 SRC
     , 'before', 0],
+    'finally_return_object_property_snapshot' => [<<<'SRC'
+<?php
+class FinallyPropertySnapshot {
+    public $value = ['before'];
+    public function snapshot() {
+        try { return $this->value; }
+        finally { $this->value[] = 'after'; }
+    }
+}
+$box = new FinallyPropertySnapshot();
+$result = $box->snapshot();
+echo implode(',', $result);
+SRC
+    , 'before', 0],
     'finally_return_array_snapshot_nested' => [<<<'SRC'
 <?php
 function nestedSnapshotBeforeFinally() {

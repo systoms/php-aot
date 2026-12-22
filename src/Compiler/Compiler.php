@@ -3933,6 +3933,32 @@ final class Compiler
     // ---------------------------------------------------------------------
     // Statements
     // ---------------------------------------------------------------------
+    /**
+     * Whether a property expression is a direct borrowed read from a declared
+     * object slot. Magic getters and hooks may return either borrowed or owned
+     * values, so they are deliberately excluded until expression ownership is
+     * represented explicitly in the compiler.
+     */
+    private function isDirectBorrowedPropertyRead(?Node $expr): bool
+    {
+        if (!($expr instanceof Expr\PropertyFetch)
+            && !($expr instanceof Expr\NullsafePropertyFetch)) {
+            return false;
+        }
+        if (!($expr->name instanceof Node\Identifier)) return false;
+
+        $className = $this->inferClass($expr->var);
+        if ($className === null || !isset($this->classes[$className])) return false;
+
+        $propertyName = $expr->name->toString();
+        $info = $this->classes[$className];
+        if (!isset($info['propIndex'][$propertyName])) return false;
+        if ($this->propertyAccessError($info, $propertyName, $className) !== null) return false;
+
+        $getter = $info['hooks'][$propertyName]['get'] ?? null;
+        return $getter === null || $this->hookBackingProp === $propertyName;
+    }
+
     private function compileStatements(array $stmts): void
     {
         foreach ($stmts as $stmt) $this->compileStatement($stmt);
@@ -3964,7 +3990,8 @@ final class Compiler
             else $asm->movImm(X64::RAX, Value::NULL_);
             $sharePendingReturn = $node->expr instanceof Expr\Variable
                 || $node->expr instanceof Expr\ArrayDimFetch
-                || $node->expr instanceof Expr\StaticPropertyFetch;
+                || $node->expr instanceof Expr\StaticPropertyFetch
+                || $this->isDirectBorrowedPropertyRead($node->expr);
             $this->emitUnwind(0, true, $sharePendingReturn);
             $asm->jmp($this->currentReturnLabel);
             return;

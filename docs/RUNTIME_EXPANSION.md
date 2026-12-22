@@ -2216,3 +2216,21 @@ Markdown changes therefore does not start either workflow. A commit that also
 changes PHP, tests, workflow files, or other non-Markdown paths still starts
 the workflows normally. Manual workflow dispatch, if added later, is not
 affected by these path filters.
+
+
+### Finally pending-return ownership: declared object properties
+
+A return of a directly readable declared instance property is a borrowed
+storage read, just like a local variable or static property. When a pending
+return crosses an inline `finally`, it must acquire an independent owner
+before the finally body can mutate the property's array value. The return
+classifier now recognizes direct declared property slots (including the
+direct nullsafe-property form) when class and visibility are statically known
+and no getter hook intercepts the read.
+
+Magic `__get`, inaccessible-property fallback, and property getter hooks are
+intentionally excluded: their return values may already be owned or may be
+borrowed, and blindly sharing them can over-retain. They remain part of the
+larger expression-result ownership protocol. A regression test returns an
+array-valued instance property while finally appends to that property; the
+returned value must retain its pre-finally snapshot.
