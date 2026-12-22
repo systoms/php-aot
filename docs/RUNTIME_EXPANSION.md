@@ -955,6 +955,13 @@ an object argument and verifies the exception path.
 array instead of silently skipping that argument. Regression coverage checks
 a mixed array/scalar call.
 
+### `array_shift()` and `array_unshift()` argument validation
+
+Both functions now raise `TypeError` when their first argument is not an
+array, rather than returning a null-like or zero result. Regression tests cover
+the invalid first-argument path for each function. Valid array mutation and
+return-value behavior are unchanged by this validation change.
+
 ### `array_pop()` and `array_push()` argument validation
 
 `array_pop()` and `array_push()` now reject a non-array first argument with
