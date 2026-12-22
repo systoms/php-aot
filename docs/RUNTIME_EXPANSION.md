@@ -1064,3 +1064,10 @@ invalid case modes and a non-array list-check argument.
 `array_pad()` now rejects requested absolute sizes greater than 1,048,576
 with `ValueError`, matching the runtime's documented size limit. Regression
 coverage checks both positive and negative oversized lengths.
+
+
+### Array fill count validation
+
+`array_fill()` now rejects counts above 1,048,576 with `ValueError`,
+in addition to its existing negative-count validation. A regression test
+covers the upper boundary.
