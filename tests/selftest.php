@@ -339,6 +339,17 @@ $tests = [
     'elseifchain' => ["<?php function h(\$a,\$b){ if(\$a>\$b) return \"G\"; elseif(\$a<\$b) return \"L\"; else return \"E\"; } echo h(3,1),h(1,3),h(2,2);", "GLE", 0],
     'useroverride' => ["<?php function strtolower(\$s){ return \"U:\" . \$s; } echo strtolower(\"Abc\");", "U:Abc", 0],
     'stdstrings1' => ["<?php echo substr(\"hello\",1,3),\"|\",substr(\"hello\",-2),\"|\",substr(\"hello\",2,0),\"|\"; echo strtoupper(\"aBc\"),\",\",strtolower(\"AbC\"),\"|\"; echo trim(\"  x  \"),\",\",trim(\"--x--\",\"-\"),\",\",ltrim(\"  y\"),\",\",rtrim(\"z  \"),\"|\"; echo str_repeat(\"ab\",3),\",\",str_replace(\"l\",\"L\",\"hello\"),\"|\"; echo \"\" . strpos(\"hello\",\"l\") . \",\" . strpos(\"hello\",\"l\",3) . \",\" . (strpos(\"hello\",\"z\")===false?\"N\":\"F\") . \"|\"; echo implode(\"-\", explode(\",\", \"a,b,c\")),\",\",implode(\"+\", [1,2,3]),\"|\"; echo (str_contains(\"abc\",\"bc\")?\"T\":\"F\") . (str_starts_with(\"abc\",\"ab\")?\"T\":\"F\") . (str_ends_with(\"abc\",\"bc\")?\"T\":\"F\"),\"|\";", "ell|lo||ABC,abc|x,x,y,z|ababab,heLLo|2,3,N|a-b-c,1+2+3|TTT|", 0],
+    'strrpos_positive_and_negative_offsets' => [<<<'SRC'
+<?php
+echo strrpos('ababa', 'a') . '|';
+echo strrpos('ababa', 'a', 1) . '|';
+echo strrpos('ababa', 'a', -2) . '|';
+echo strrpos('ababa', 'a', -5) . '|';
+echo (strrpos('ababa', 'a', -6) === false ? 'N' : 'Y') . '|';
+echo strripos('AbAbA', 'a', -2);
+SRC
+, '4|4|4|0|N|4', 0],
+
     'stdstrings2' => ["<?php echo \"\" . ord(\"A\"),\",\",chr(66),\",\",ucfirst(\"abc\"),\",\",lcfirst(\"XY\"),\"|\"; echo dirname(\"/a/b/c\"),\",\",basename(\"/a/b/c\"),\",\",dirname(\"x\"),\",\",basename(\"x\"),\"|\"; echo \"\" . intval(\" -42x\"),\",\",(is_numeric(\"12.5\")?\"T\":\"F\"),(is_numeric(\"abc\")?\"T\":\"F\"),\"|\"; \$s=\"xyz\"; echo \$s[0],\$s[3],\"|\";", "65,B,Abc,xY|/a/b,c,.,x|-42,TF|x|", 0],
     'stdlibarrays1' => ["<?php \$a=[\"x\"=>1,\"y\"=>2,3]; echo implode(\",\", array_keys(\$a)) . \"|\" . implode(\",\", array_values(\$a)) . \"|\"; echo (in_array(2,\$a)?\"T\":\"F\") . (in_array(\"2\",\$a,true)?\"T\":\"F\") . (array_search(\"2\",[\"1\",\"2\",\"3\"])===1?\"T\":\"F\") . \"|\"; \$m=array_merge([\"a\"=>1,10],[\"a\"=>2,\"b\"=>3,20]); echo count(\$m) . \":\" . \$m[\"a\"] . \":\" . \$m[0] . \":\" . \$m[1] . \":\" . \$m[\"b\"] . \"|\"; echo implode(\",\", array_slice([10,20,30,40],1,2)) . \";\" . implode(\",\", array_slice([10,20,30,40],-2)) . \"|\"; echo implode(\",\", array_reverse([1,2,3])) . \"|\" . array_sum([1,2,3,4]) . \"|\"; echo implode(\",\", array_map(fn(\$x) => \$x*2, [1,2,3])) . \"|\" . implode(\",\", array_filter([0,1,2,0,3])) . \"|\";", "x,y,0|1,2,3|TFT|4:2:10:20:3|20,30;30,40|3,2,1|10|2,4,6|1,2,3|", 0],
     'stdlibarrays2' => ["<?php echo (array_key_exists(\"x\", [\"x\"=>null])?\"T\":\"F\") . (array_key_exists(\"z\", [\"x\"=>1])?\"T\":\"F\") . \"|\"; \$st=[1,2,3]; \$v=array_pop(\$st); echo \$v . \",\" . count(\$st) . \",\" . array_push(\$st,9) . \",\" . implode(\":\",\$st) . \"|\"; echo implode(\",\", array_unique([1,2,1,3,2])) . \"|\" . implode(\",\", range(1,5)) . \"|\" . implode(\",\", range(5,1,2)) . \"|\"; echo implode(\",\", array_fill(2,3,\"x\")) . \"|\" . implode(\",\", array_combine([\"a\",\"b\"],[1,2])) . \"|\" . implode(\",\", array_flip([\"a\"=>1,\"b\"=>2])) . \"|\" . implode(\",\", str_split(\"abcdef\",2)) . \"|\";", "TF|3,2,3,1:2:9|1,2,3|1,2,3,4,5|5,3,1|x,x,x|1,2|a,b|ab,cd,ef|", 0],
