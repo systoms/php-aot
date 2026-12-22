@@ -4302,6 +4302,32 @@ echo $generator->throw(new Exception('fresh'));
 SRC
 , 'caught:fresh', 0],
 
+    // If a fresh throw() escapes at the first yield, the generator becomes
+    // terminally failed and a later rewind() must not restart its body.
+    'generator_rewind_after_uncaught_fresh_throw_throws_without_restart' => [<<<'SRC'
+<?php
+function uncaughtFreshThrowThenRewind() {
+    yield 'not-visible';
+    yield 'unreachable';
+}
+$generator = uncaughtFreshThrowThenRewind();
+try {
+    $generator->throw(new Exception('fresh-failure'));
+    echo 'missed|';
+} catch (Exception $exception) {
+    echo $exception->getMessage() . '|';
+}
+try {
+    $generator->rewind();
+    echo 'missed|';
+} catch (Throwable $exception) {
+    echo 'blocked|';
+}
+echo ($generator->valid() ? 'Y' : 'N') . '|';
+var_export($generator->current());
+SRC
+, 'fresh-failure|blocked|N|NULL', 0],
+
     // A fresh throw() that reaches a caught first yield advances the generator;
     // rewind() must reject restarting it and preserve the caught yield.
     'generator_rewind_after_fresh_throw_throws_without_restart' => [<<<'SRC'
