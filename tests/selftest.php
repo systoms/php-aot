@@ -5852,6 +5852,25 @@ SRC
 , 'N|NULL|NULL|17', 0],
 
 
+    // send() on a normally completed generator is inert: it cannot restart
+    // the body, replace the return value, or expose a current yield.
+    'generator_send_after_normal_completion_is_noop' => [<<<'SRC'
+<?php
+function sendAfterNormalCompletion() {
+    yield 'only';
+    return 23;
+}
+$generator = sendAfterNormalCompletion();
+$generator->current();
+$generator->next();
+var_export($generator->send('ignored'));
+echo '|' . ($generator->valid() ? 'Y' : 'N') . '|';
+var_export($generator->current());
+echo '|' . $generator->getReturn();
+SRC
+, 'NULL|N|NULL|23', 0],
+
+
     // next() on a fresh generator must propagate an exception raised before
     // its first yield and leave the generator terminal rather than restartable.
     'generator_next_on_fresh_exception_before_first_yield_propagates' => [<<<'SRC'
