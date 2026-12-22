@@ -3962,9 +3962,9 @@ final class Compiler
         if ($node instanceof Stmt\Return_) {
             if ($node->expr !== null) $this->compileExpr($node->expr);
             else $asm->movImm(X64::RAX, Value::NULL_);
-            $sharePendingReturn = $node->expr instanceof Expr\\Variable
-                || $node->expr instanceof Expr\\ArrayDimFetch
-                || $node->expr instanceof Expr\\StaticPropertyFetch;
+            $sharePendingReturn = $node->expr instanceof Expr\Variable
+                || $node->expr instanceof Expr\ArrayDimFetch
+                || $node->expr instanceof Expr\StaticPropertyFetch;
             $this->emitUnwind(0, true, $sharePendingReturn);
             $asm->jmp($this->currentReturnLabel);
             return;
