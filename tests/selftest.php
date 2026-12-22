@@ -6962,6 +6962,15 @@ foreach ([0, -1] as $width) {
 }
 SRC
 , 'blocked|blocked|', 0],
+    'array_pad_size_above_limit_throws_value_error' => [<<<'SRC'
+<?php
+foreach ([1048577, -1048577] as $size) {
+    try { array_pad([], $size, 0); echo 'missed|'; }
+    catch (ValueError $exception) { echo 'blocked|'; }
+}
+SRC
+, 'blocked|blocked|', 0],
+
     'array_change_key_case_invalid_mode_throws_value_error' => [<<<'SRC'
 <?php
 foreach ([-1, 2] as $mode) {
