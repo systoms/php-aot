@@ -928,8 +928,9 @@ destruction must not be described as running finally blocks.
 ### String search offsets: `strrpos()` and `strripos()`
 
 `strrpos($haystack, $needle, $offset = 0)` now searches from a positive offset
-or from the corresponding position counted from the end for a negative offset.
-Offsets that resolve before the beginning or beyond the string return `false`.
+or limits the search end to the corresponding position counted from the end
+for a negative offset. A negative offset before the beginning, or a positive
+offset beyond the string, returns `false`.
 `strripos()` delegates to the same offset handling after ASCII case folding.
 Regression coverage checks default, positive, negative, exact-boundary, and
 out-of-range offsets. This remains byte-oriented search; it does not add
