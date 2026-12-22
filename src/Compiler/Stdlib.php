@@ -321,13 +321,20 @@ function strrpos($haystack, $needle, $offset = 0) {
     if (!is_string($haystack)) $haystack = '' . $haystack;
     if (!is_string($needle)) $needle = '' . $needle;
     $n = strlen($haystack);
-    if ($offset < 0) $offset = $n + $offset;
-    if ($offset < 0 || $offset > $n) return false;
+    $end = $n;
+    $start = 0;
+    if ($offset < 0) {
+        $end = $n + $offset;
+        if ($end < 0) return false;
+    } else {
+        $start = $offset;
+        if ($start > $n) return false;
+    }
     $last = false;
-    $pos = $offset;
+    $pos = $start;
     while (true) {
         $p = strpos($haystack, $needle, $pos);
-        if ($p === false) break;
+        if ($p === false || $p > $end) break;
         $last = $p;
         $pos = $p + 1;
     }
