@@ -7898,6 +7898,37 @@ final class Compiler
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_type_of');
             $asm->addImm(X64::RSP, 32);
+            // Runtime string callables (including callbacks passed through
+            // array_*_u* helpers) dispatch against the functions compiled into
+            // this program. PHP function names are case-insensitive.
+            $notString = $this->scope->label('dyncall_not_string');
+            $asm->cmpImm(X64::RAX, Value::encodeInt(3)); // TYPE_STRING
+            $asm->jne($notString);
+            if (isset($this->functions['strtolower'])) {
+                $lowerSlot = $this->allocTemps(1)[0];
+                $asm->movRFromBp(X64::RCX, $slot);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call($this->functions['strtolower']);
+                $asm->addImm(X64::RSP, 32);
+                $asm->movToBp($lowerSlot, X64::RAX);
+                foreach ($this->functions as $fnName => $fnLabel) {
+                    $nextFn = $this->scope->label('dyncall_next_fn');
+                    $literal = $this->data->addCString(strtolower($fnName), '__aot_dynfn_' . ($this->anonCounter++));
+                    $asm->movRFromBp(X64::RCX, $lowerSlot);
+                    $asm->leaRip(X64::RDX, $literal);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_str_eq_cstr');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->testRR(X64::RAX, X64::RAX);
+                    $asm->je($nextFn);
+                    $this->compileFuncCall(new Expr\FuncCall(new Node\Name($fnName), $node->args));
+                    $asm->jmp($done);
+                    $asm->label($nextFn);
+                }
+                $this->freeTemps(1);
+            }
+            $asm->jmp($degrade);
+            $asm->label($notString);
             $asm->cmpImm(X64::RAX, Value::encodeInt(6));   // TYPE_CLOSURE per rt_type_of
             $asm->jne($degrade);
 
