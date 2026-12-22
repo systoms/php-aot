@@ -635,6 +635,38 @@ $bag = new FinallyFreshOffsetBag();
 echo implode(',', $bag->snapshot());
 SRC
     , 'fresh', 0],
+    'finally_return_final_property_hook_borrowed_snapshot' => [<<<'SRC'
+<?php
+final class FinallyBorrowedHookBox {
+    private array $storage = ['before'];
+    public array $items {
+        get { return $this->storage; }
+    }
+    public function snapshot() {
+        try { return $this->items; }
+        finally { $this->storage[] = 'after'; }
+    }
+}
+$box = new FinallyBorrowedHookBox();
+echo implode(',', $box->snapshot());
+SRC
+    , 'before', 0],
+    'finally_return_final_property_hook_fresh_result' => [<<<'SRC'
+<?php
+final class FinallyFreshHookBox {
+    private array $storage = ['before'];
+    public array $items {
+        get { return ['fresh']; }
+    }
+    public function snapshot() {
+        try { return $this->items; }
+        finally { $this->storage[] = 'after'; }
+    }
+}
+$box = new FinallyFreshHookBox();
+echo implode(',', $box->snapshot());
+SRC
+    , 'fresh', 0],
     'finally_return_final_magic_get_borrowed_snapshot' => [<<<'SRC'
 <?php
 final class FinallyBorrowedMagicBox {

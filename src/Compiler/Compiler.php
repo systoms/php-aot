@@ -134,6 +134,8 @@ final class Compiler
     private $methodSlots = [];
     /** @var array<string,bool> method label => body contains static-context `new static` */
     private $methodsNeedingLsb = [];
+    /** @var array<string,bool> getter hooks currently being ownership-classified */
+    private $borrowedHookAnalysis = [];
     /** @var string|null property whose backing store is accessed inside a hook body */
     private $hookBackingProp = null;
     /** @var array<string,bool> realpaths already included with *_once */
@@ -3934,10 +3936,9 @@ final class Compiler
     // Statements
     // ---------------------------------------------------------------------
     /**
-     * Whether a property expression is a direct borrowed read from a declared
-     * object slot. Magic getters and hooks may return either borrowed or owned
-     * values, so they are deliberately excluded until expression ownership is
-     * represented explicitly in the compiler.
+     * Whether a property expression reads a declared backing slot directly.
+     * Getter hooks are classified separately only when their resolved body
+     * proves that every possible return value is borrowed.
      */
     private function isDirectBorrowedPropertyRead(?Node $expr): bool
     {
@@ -3957,6 +3958,52 @@ final class Compiler
 
         $getter = $info['hooks'][$propertyName]['get'] ?? null;
         return $getter === null || $this->hookBackingProp === $propertyName;
+    }
+
+    /**
+     * A getter-hook read is borrowed only when the exact runtime class is
+     * final and every value-producing return in the resolved hook body reads
+     * borrowed storage. Analyze the hook with its backing-property context,
+     * matching emitMethod() when it compiles the hook body.
+     */
+    private function isBorrowedPropertyHookRead(?Node $expr): bool
+    {
+        if (!($expr instanceof Expr\PropertyFetch)
+            && !($expr instanceof Expr\NullsafePropertyFetch)) {
+            return false;
+        }
+        if (!($expr->name instanceof Node\Identifier)) return false;
+
+        $class = $this->inferClass($expr->var);
+        if ($class === null || !isset($this->classes[$class])
+            || empty($this->classes[$class]['final'])) {
+            return false;
+        }
+
+        $propertyName = $expr->name->toString();
+        $info = $this->classes[$class];
+        if (!isset($info['propIndex'][$propertyName])
+            || $this->propertyAccessError($info, $propertyName, $class) !== null) {
+            return false;
+        }
+
+        $getter = $info['hooks'][$propertyName]['get'] ?? null;
+        if (!is_string($getter) || $getter === '') return false;
+
+        // Getter hooks can refer to their own backing property. Prevent
+        // mutually recursive hook bodies from recursing during static analysis.
+        $analysisKey = strtolower($class . '::' . $propertyName);
+        if (isset($this->borrowedHookAnalysis[$analysisKey])) return false;
+
+        $this->borrowedHookAnalysis[$analysisKey] = true;
+        $oldHookProp = $this->hookBackingProp;
+        $this->hookBackingProp = $propertyName;
+        try {
+            return $this->isBorrowedMethodResult($class, $getter);
+        } finally {
+            $this->hookBackingProp = $oldHookProp;
+            unset($this->borrowedHookAnalysis[$analysisKey]);
+        }
     }
 
     /**
@@ -4065,6 +4112,7 @@ final class Compiler
         if ($expr instanceof Expr\Variable
             || $expr instanceof Expr\StaticPropertyFetch
             || $this->isDirectBorrowedPropertyRead($expr)
+            || $this->isBorrowedPropertyHookRead($expr)
             || $this->isBorrowedMagicPropertyRead($expr)) {
             return true;
         }
