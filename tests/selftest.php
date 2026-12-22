@@ -365,6 +365,39 @@ try {
 SRC
 , 'blocked', 0],
 
+    'array_keys_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_keys('not-an-array');
+    echo 'missed';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_values_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_values(42);
+    echo 'missed';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_combine_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_combine(['a'], 'not-an-array');
+    echo 'missed';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
     'array_predicate_helpers_php84' => [<<<'SRC'
 <?php
 $items = ['first' => 2, 'second' => 4, 'third' => 5, 9 => 7];
