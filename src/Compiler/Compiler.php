@@ -59,6 +59,8 @@ final class Compiler
     private $scope;
     /** @var array<string,string> user function name => label */
     private $functions = [];
+    /** @var array<string,string> function labels with bodies emitted in this program */
+    private $dynamicCallableFunctions = [];
     /** @var array<string,array> resolved class descriptors */
     private $classes = [];
     /** @var array<string,array> raw trait declarations (name => stmts) */
@@ -339,6 +341,10 @@ final class Compiler
         $tc = $this->traceCb; if ($tc !== null) $tc('P3g');
 
         $this->collectDeclarations($ast);
+        // User functions are all emitted; only reachable standard-library
+        // functions are added below, so dynamic dispatch never targets a
+        // declaration whose body was intentionally omitted.
+        $this->dynamicCallableFunctions = $this->functions;
         $tc = $this->traceCb; if ($tc !== null) $tc('P4');
         $this->collectDefineConsts($ast);
         $this->scanMethodsNeedingLsb();
@@ -362,7 +368,10 @@ final class Compiler
             $this->functionVariadic[$lower] = $this->hasVariadic($fn->params);
             $this->functionParamByRef[$lower] = $this->paramByRefFlags($fn->params);
             $this->functionParamTypes[$lower] = $this->paramTypes($fn->params);
-            if (isset($stdlibReachable[$lower])) $stdlibToEmit[] = $fn;
+            if (isset($stdlibReachable[$lower])) {
+                $stdlibToEmit[] = $fn;
+                $this->dynamicCallableFunctions[$lower] = $this->functions[$lower];
+            }
         }
 
         $tc = $this->traceCb; if ($tc !== null) $tc('P6');
@@ -436,6 +445,7 @@ final class Compiler
         $this->rawInterfaces = [];
         $this->rawTraits = [];
         $this->functions = [];
+        $this->dynamicCallableFunctions = [];
         $this->functionParamTypes = [];
         $this->functionParamCounts = [];
         $this->functionParams = [];
@@ -7911,7 +7921,7 @@ final class Compiler
                 $asm->call($this->functions['strtolower']);
                 $asm->addImm(X64::RSP, 32);
                 $asm->movToBp($lowerSlot, X64::RAX);
-                foreach ($this->functions as $fnName => $fnLabel) {
+                foreach ($this->dynamicCallableFunctions as $fnName => $fnLabel) {
                     $nextFn = $this->scope->label('dyncall_next_fn');
                     $literal = $this->data->addCString(strtolower($fnName), '__aot_dynfn_' . ($this->anonCounter++));
                     $asm->movRFromBp(X64::RCX, $lowerSlot);
