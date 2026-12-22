@@ -94,7 +94,9 @@ final class Scope
         }
         // Keep a private handler node outside the compiler's expression scratch area.
         $this->frameHandlerOffset = $this->nextSlot - 96;
-        $this->nextSlot -= 96;
+        // Leave the next slot below the handler block so user locals cannot
+        // alias its first qword when they are declared after construction.
+        $this->nextSlot -= 104;
     }
 
     public function declare(string $name): int
