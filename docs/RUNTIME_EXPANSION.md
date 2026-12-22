@@ -1048,3 +1048,12 @@ one comparison array and a comparator, raising `ArgumentCountError` when the
 comparator argument is missing. Comparator invocation and comparison semantics
 remain unchanged. Regression tests cover invalid base arrays, invalid
 comparison arrays, and missing comparators for all six functions.
+
+
+### Array key-case and list argument validation
+
+`array_change_key_case()` now raises `ValueError` unless its case mode is
+`CASE_LOWER` (0) or `CASE_UPPER` (1), rather than treating every other
+value as lowercase. `array_is_list()` now raises `TypeError` for a
+non-array argument instead of returning `false`. Regression tests cover both
+invalid case modes and a non-array list-check argument.
