@@ -2066,3 +2066,49 @@ that checks only output will therefore pass despite this leak. A targeted
 owner-count assertion or runtime ownership diagnostic is needed to verify the
 fix, alongside the existing concat cases. No runtime ownership code is
 changed by this audit.
+
+
+### Dynamic property getter helper ownership audit
+
+The runtime-typed property-read fallback `__aot_prop_get_dyn` was audited separately
+from the setter helper. Its frame stores the receiver, property-name string,
+class id and result in raw stack slots. The receiver and name are borrowed from
+the caller's temporary slots; every compiler call site keeps those slots live
+until the helper returns. The helper does not create an independent managed
+owner for either input.
+
+There are three result paths:
+
+- A declared property without a getter hook is loaded directly from its object
+  property slot. This is the same borrowed-value behavior as a statically
+  resolved property read; the helper must not release that slot's owner.
+- A declared property with a getter hook calls the dispatched getter and
+  returns its RAX result unchanged.
+- An inaccessible or missing property with `__get` calls the dispatched magic
+  method and returns its RAX result unchanged. If no applicable hook or magic
+  method exists, the helper returns the immediate `NULL_`.
+
+The hook and magic-method calls do not need a helper-local exception barrier
+for owner cleanup: before either call, the helper has only borrowed inputs and
+raw metadata in its frame, and has not acquired a managed result owner. On
+throw, `rt_throw` restores the active caller handler's saved RSP/RBP and
+jumps directly to it, bypassing the helper frame. The caller's frame handler
+then releases its own live temporary slots. Adding a local catch/rethrow here
+would add complexity without balancing an owner that the helper does not own.
+
+One broader limitation remains outside this helper: ordinary function/method
+return lowering evaluates a return expression, unwinds the callee's handlers,
+and releases its frame slots before returning RAX; it does not visibly acquire
+a distinct return-value owner at that boundary. This affects any method that
+returns a managed value borrowed from one of its local/parameter slots, not
+only `__get` or property hooks. It must be solved as a general return-value
+ownership contract, with a way to distinguish borrowed results from values
+already transferred/created by the expression. This audit deliberately does
+not add a retain in the getter helper, because doing so would only mask some
+callee return cases and would over-retain direct property reads or already
+owned results.
+
+Regression coverage is extended for managed-object results, dynamic property
+getter hooks, and exceptions from both `__get` and a getter hook. These tests
+check value/dispatch/exception behavior; they are not owner-count assertions.
+No runtime ownership code changes in this audit.
