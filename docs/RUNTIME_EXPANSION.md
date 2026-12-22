@@ -1124,3 +1124,8 @@ Regression tests cover accepted decimal/exponent forms and malformed values.
 ### `str_contains()` empty needles
 
 `str_contains()` now returns `true` when its needle is an empty string, including when the haystack is also empty. This follows the PHP 8 contract and is intentionally distinct from `strpos()`, which raises `ValueError` for an empty needle. Regression coverage checks empty/empty, non-empty/empty, present, and absent needles.
+
+
+### Empty-needle string predicates and array boundary keys
+
+`str_contains()`, `str_starts_with()`, and `str_ends_with()` all return `true` for an empty needle, including when the haystack is empty. This is distinct from the empty-needle error raised by `strpos()` and its case-insensitive/reverse variants. Regression coverage now exercises all three predicates. `array_key_first()` and `array_key_last()` are also covered for sparse/mixed-key arrays, empty arrays (returning `null`), and non-array arguments (raising `TypeError`).
