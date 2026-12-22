@@ -4565,6 +4565,26 @@ SRC
 , 'original|caller', 0],
 
 
+    // Closure variadics use three user registers (the closure object occupies
+    // RCX); the fourth value therefore exercises the captured stack tail.
+    'generator_closure_variadic_register_to_stack_snapshot_isolated_until_binding' => [<<<'SRC'
+<?php
+$factory = function (...$items) {
+    yield 'pause';
+    return $items[0][0] . ':' . $items[3][0];
+};
+$register = ['register-original'];
+$stack = ['stack-original'];
+$generator = $factory($register, 2, 3, $stack);
+$generator->current();
+$register[0] = 'register-caller';
+$stack[0] = 'stack-caller';
+$generator->next();
+echo $generator->getReturn() . '|' . $register[0] . ':' . $stack[0];
+SRC
+, 'register-original:stack-original|register-caller:stack-caller', 0],
+
+
     // Variadic stack snapshots must also be safe when the body fails before yielding.
     'generator_exception_before_first_yield_variadic_snapshot_cleanup' => [<<<'SRC'
 <?php
