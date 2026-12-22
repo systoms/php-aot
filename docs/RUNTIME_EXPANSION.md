@@ -942,3 +942,9 @@ multibyte-string semantics.
 contract. `stripos()` inherits the same check through `strpos()`; `strrpos()`
 and `strripos()` inherit it through their search loop. Regression coverage
 checks all four entry points.
+
+### `array_key_exists()` argument validation
+
+`array_key_exists()` now raises `TypeError` when its second argument is not an
+array, rather than silently returning `false`. Regression coverage exercises
+an object argument and verifies the exception path.
