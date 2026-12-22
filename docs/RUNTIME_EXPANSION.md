@@ -1985,3 +1985,50 @@ Required regression cases for this boundary:
   owner-balance assertions from value/alias-survival assertions.
 
 No runtime ownership code is changed by this audit.
+
+
+### Array bucket deletion and object-property copy edge audit
+
+The deletion and shallow-copy paths were checked separately from array insertion
+and mutation:
+
+- `rt_array_unset` first calls `rt_array_cow`, so a shared array is detached
+  before its bucket is removed. Both the last-entry fast path and the general
+  compaction path call `rt_release` for the removed key and value. The
+  compaction loop then moves the remaining key/value pairs as raw words; it
+  does not add or drop owners for entries that remain in the array.
+- This is balanced for ordinary managed keys and values, assuming the COW
+  clone has established the detached array's per-entry owners. Integer keys
+  are immediates, so their release is a no-op.
+- If the removed value is a `TYPE_REF` box, `rt_release` intentionally does
+  nothing for that type. Removing the bucket therefore does not notify the
+  box that one storage edge disappeared. This preserves surviving aliases,
+  but the last-alias/final-payload leak remains the previously documented
+  reference-box lifecycle gap; it is not evidence that deletion frees a live
+  alias.
+- `rt_clone_object` shallow-copies the class id and every declared property
+  slot, calling `rt_share` for each copied slot. This gives ordinary managed
+  property values a distinct owner in the clone. A `TYPE_REF` property
+  remains an uncounted shared box pointer because `rt_share(TYPE_REF)` is a
+  no-op, so the clone adds another untracked box edge.
+- The object clone path has no matching property walk on final object release:
+  `rt_release` decrements the object reference count but does not recursively
+  release its property slots. Consequently, the clone-side property shares
+  cannot currently be balanced when either object reaches its last owner.
+  This is the broader object finalization gap already identified in the heap
+  ownership inventory, now tied to the concrete clone implementation.
+
+Regression coverage needed before changing these paths:
+
+- Unset the last and a middle bucket containing strings, arrays, objects, and
+  reference boxes; assert both remaining values and owner transitions.
+- Unset from a shared array and verify the original COW copy retains its
+  bucket owners while the detached copy releases only its removed edge.
+- Clone an object with managed and reference-valued properties, then release
+  either clone first and verify independent ordinary owners and shared
+  reference semantics.
+- Add final-release instrumentation before asserting that object-property
+  owners or reference boxes are reclaimed; current bump allocation and
+  missing finalizers make value-only tests insufficient.
+
+No runtime ownership code is changed by this audit.
