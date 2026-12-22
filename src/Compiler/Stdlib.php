@@ -2826,6 +2826,9 @@ function array_change_key_case($array, $case = 0) {
     if (!is_array($array)) {
         throw new TypeError('array_change_key_case(): Argument #1 ($array) must be of type array');
     }
+    if ($case !== 0 && $case !== 1) {
+        throw new ValueError('array_change_key_case(): Argument #2 ($case) must be either CASE_LOWER or CASE_UPPER');
+    }
     $keys = array_keys($array);
     $n = count($keys);
     for ($i = 0; $i < $n; $i = $i + 1) {
@@ -2842,7 +2845,9 @@ function array_change_key_case($array, $case = 0) {
 }
 
 function array_is_list($array) {
-    if (!is_array($array)) return false;
+    if (!is_array($array)) {
+        throw new TypeError('array_is_list(): Argument #1 ($array) must be of type array');
+    }
     $i = 0;
     foreach ($array as $k => $v) {
         if ($k !== $i) return false;
