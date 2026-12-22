@@ -3313,8 +3313,14 @@ function json_decode($json, $associative = null, $depth = 512, $flags = 0) {
 }
 
 function json_validate($json, $depth = 512, $flags = 0) {
-    json_decode($json, false, $depth, $flags);
-    return json_last_error() === 0;
+    if (!is_string($json)) return false;
+    if ($depth < 1) return false;
+    $i = 0;
+    $ok = true;
+    _aot_json_parse($json, $i, $ok);
+    if (!$ok) return false;
+    _aot_json_ws($json, $i);
+    return $i === strlen($json);
 }
 
 function base64_encode($s) {
