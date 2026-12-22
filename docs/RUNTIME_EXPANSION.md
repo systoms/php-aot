@@ -1025,3 +1025,14 @@ inputs. Regression tests cover both positions.
 ### Associative array comparison argument validation
 
 `array_diff_assoc()` and `array_intersect_assoc()` now raise `TypeError` when the base value or any comparison argument is not an array. They no longer return an empty result or silently skip invalid comparison inputs. Existing key/value comparison behavior is unchanged. Regression coverage checks invalid base and comparison arguments for both functions.
+
+
+### Array value and key comparison argument validation
+
+`array_diff()`, `array_intersect()`, `array_diff_key()`, and
+`array_intersect_key()` now raise `TypeError` when the base array or any
+comparison argument is not an array. Invalid comparison inputs are no longer
+silently skipped or converted into an empty result. Their existing value/key
+matching and raw-bucket preservation behavior is otherwise unchanged.
+Regression coverage checks invalid base and comparison arguments for all four
+functions.
