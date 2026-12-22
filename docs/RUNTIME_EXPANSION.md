@@ -2112,3 +2112,112 @@ Regression coverage is extended for managed-object results, dynamic property
 getter hooks, and exceptions from both `__get` and a getter hook. These tests
 check value/dispatch/exception behavior; they are not owner-count assertions.
 No runtime ownership code changes in this audit.
+
+
+### Function return-value ownership protocol audit
+
+The return boundary is not currently an ownership-transfer boundary with a
+single, enforced contract. \`compileExpr()\` leaves a tagged word in RAX, but
+does not record whether that word is borrowed from storage or owns a fresh
+managed allocation. The generic routine epilogue then releases every
+non-boxed frame slot while preserving RAX. The same lowering is used for
+functions and methods; closure bodies have a parallel epilogue with the same
+slot-release behavior. Generator functions first pass through a wrapper that
+returns a generator object, while the suspended body uses its own routine
+frame and must not be conflated with the wrapper's return.
+
+The expression categories currently have materially different lifetimes:
+
+- Immediate scalar values (integers, booleans and null) need no managed owner.
+- Static literal strings and many constant/global reads are borrowed from
+  process-lifetime storage; they are not fresh per-call allocations.
+- Local variables, parameters and \`$this\` load the value held by a frame slot.
+  Their RAX result is borrowed from that slot. The epilogue releases the slot's
+  owner before the caller resumes.
+- Object/static properties, array dimensions and other storage reads are
+  borrowed from their storage edge (or returned by a helper whose result
+  contract must be checked individually).
+- Fresh strings, arrays, objects and closures can arrive in RAX with an owner
+  created during expression lowering. If that owner is held only in a compiler
+  temporary rather than a registered frame slot, \`emitFrameSlotReleases()\`
+  does not consume it.
+- A nested function/method/closure call simply places the callee's RAX in the
+  caller's RAX. No call-site metadata distinguishes a borrowed result whose
+  frame owner was released from a fresh result whose owner remains outstanding.
+
+The caller-side variable store is not a universal solution. The ordinary
+\`emitStoreRaxToVar()\` path always calls \`rt_share()\` after releasing the old
+target value. That is appropriate when RAX is a still-live borrowed value and
+the destination needs its own owner. It over-retains when RAX already carries
+a transferred/fresh owner. Other consumers pass RAX onward or operate on it
+without first storing it, so the convention cannot be inferred from assignment
+alone. The current behavior can therefore produce both under-owned values
+across cleanup boundaries and extra owner counts for fresh return values.
+Because physical reclamation is not implemented, these problems may appear as
+COW/refcount imbalance rather than an immediate invalid memory access.
+
+There is a separate, concrete \`finally\` hazard. \`emitUnwind()\` saves a
+pending return value in a raw scratch slot when it must execute one or more
+inline \`finally\` bodies, but it does not acquire an owner for that pending
+value. For example:
+
+\`\`\`php
+function snapshotBeforeFinally() {
+    $value = ['before'];
+    try {
+        return $value;
+    } finally {
+        $value[] = 'after';
+    }
+}
+\`\`\`
+
+PHP evaluates the return expression before executing \`finally\`; the returned
+array must therefore remain the pre-finally value. In the current lowering,
+the local slot is the only counted owner when the return expression is
+\`$value\`. The \`finally\` mutation can consequently see a unique array and
+modify it in place, while the raw saved RAX points to that same array. The
+pending return value needs a temporary owner across \`finally\` so COW can
+separate the mutation. Any implementation must also release or transfer that
+temporary owner when a \`finally\` body itself returns, throws, or replaces the
+pending control flow; simply adding \`rt_share()\` before \`emitUnwind()\` would
+leak on those exits and can over-retain at the caller boundary.
+
+By-reference function/method/closure returns are another unclosed contract.
+The compiler currently does not consume the callable declaration's return
+\`byRef\` flag when emitting the routine epilogue or call sites, and return
+lowering does not return a reference-box identity as a distinct ABI result.
+These declarations must be explicitly rejected until reference-return
+semantics are implemented; treating them as ordinary by-value RAX returns is
+not PHP-compatible.
+
+A safe design needs an explicit expression-result ownership state (at minimum
+borrowed, owned, and transferred), propagated through expression lowering,
+branch joins, call results, property/array reads, and temporary slots. The
+routine return boundary must consume that state exactly once and expose one
+documented caller contract. \`finally\` needs a separately tracked pending
+return owner with cleanup on normal completion, overriding return, exception,
+and nested finally paths. By-reference returns need a separate reference
+result contract rather than being folded into the by-value state.
+
+Required regression coverage before changing the ABI:
+
+- Return a local array and mutate that local in \`finally\`; assert the caller
+  receives the pre-finally array.
+- Return a local string/object/array while \`finally\` reassigns the source slot;
+  verify the returned snapshot and identity semantics.
+- Return a fresh array/string/object and compare refcount/COW behavior with a
+  borrowed local/property/global result.
+- Return a parameter and a local alias, including two locals that own the same
+  array, then mutate both the caller's result and the surviving outer alias.
+- Exercise ordinary functions, instance/static methods, closures, arrow
+  functions, getter hooks, magic \`__get\`, and exceptions from \`finally\`.
+- Exercise a \`finally\` that returns or throws while another return is pending,
+  including nested \`try/finally\` blocks.
+- Reject by-reference return declarations until their box/alias ABI is
+  implemented and tested.
+- Keep generator wrapper ownership separate from generator-body return
+  (\`Generator::getReturn\`) ownership, and test both normal completion and
+  exceptional completion.
+
+No runtime ownership code is changed by this audit.
