@@ -1089,3 +1089,12 @@ variants use separate user callbacks for value and key comparison. They retain
 the original keys from the first array and apply both comparators when matching
 entries across comparison arrays. Regression tests exercise case-insensitive
 matching for both key and value callbacks.
+
+
+### String padding and substring-count validation
+
+`str_pad()` now raises `ValueError` when the padding string is empty or
+when the padding mode is not `STR_PAD_LEFT`, `STR_PAD_RIGHT`, or
+`STR_PAD_BOTH`. `substr_count()` now raises `ValueError` for an empty
+needle instead of returning zero. Regression tests cover all three invalid
+argument cases.
