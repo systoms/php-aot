@@ -484,6 +484,28 @@ try {
 }
 SRC
 , 'blocked', 0],
+    'array_sum_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_sum('not-an-array');
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_product_non_array_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_product('not-an-array');
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
     'array_shift_non_array_throws_type_error' => [<<<'SRC'
 <?php
 try {
