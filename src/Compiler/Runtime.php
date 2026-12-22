@@ -78,6 +78,7 @@ final class Runtime
         self::emitExitCode($asm);
         self::emitExit($asm);
         self::emitAlloc($asm);
+        self::emitRealloc($asm);
         self::emitAllocBump($asm);
         self::emitOsHelpers($asm);
         self::emitMemTotal($asm);
@@ -1557,16 +1558,87 @@ final class Runtime
         $asm->label('rt_alloc');
         $asm->push(X64::R9);
         $asm->push(X64::R11);
-        // __aot_mem_total += size
+        // __aot_mem_total counts requested payload bytes, not metadata.
         $asm->leaRip(X64::R9, '__aot_mem_total');
         $asm->movRFromMem0(X64::R11, X64::R9);
         $asm->addRR(X64::R11, X64::RCX);
         $asm->movMem0FromR(X64::R9, X64::R11);
+        // Reallocatable blocks carry a 32-byte Runtime header before payload.
+        // The OS allocator's own capacity header (ELF) remains below this one.
+        $asm->addImm(X64::RCX, 32);
         $asm->subImm(X64::RSP, 40);
         $asm->call('rt_os_alloc');
         $asm->addImm(X64::RSP, 40);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_alloc_header_done');
+        $asm->movImm(X64::R10, 0x544F4154);
+        $asm->movMem0FromR(X64::RAX, X64::R10);
+        $asm->movMem32FromR(X64::RAX, 8, X64::R11);
+        $asm->movImm(X64::R10, 1);
+        $asm->movMem32FromR(X64::RAX, 16, X64::R10);
+        $asm->zero(X64::R10);
+        $asm->movMem32FromR(X64::RAX, 24, X64::R10);
+        $asm->addImm(X64::RAX, 32);
+        $asm->label('rt_alloc_header_done');
         $asm->pop(X64::R11);
         $asm->pop(X64::R9);
+        $asm->ret();
+    }
+
+    /**
+     * rt_realloc(RCX=payload, RDX=legacy old-size ignored, R8=new payload size).
+     * Validates the Runtime header and preserves it across the OS realloc.
+     * Only rt_alloc blocks are accepted; arena/bump blocks are never movable.
+     */
+    private static function emitRealloc(X64 $asm): void
+    {
+        $asm->label('rt_realloc');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 64);
+        $asm->movToBp(-8, X64::RCX);
+        $asm->movToBp(-16, X64::R8);
+        $asm->testRR(X64::RCX, X64::RCX);
+        $asm->je('rt_realloc_invalid');
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->subImm(X64::R10, 32);
+        $asm->movRFromMem0(X64::R11, X64::R10);
+        $asm->cmpImm(X64::R11, 0x544F4154);
+        $asm->jne('rt_realloc_invalid');
+        $asm->movRFromMem32(X64::R11, X64::RCX, -24);
+        $asm->addImm(X64::R11, 32);
+        $asm->movToBp(-24, X64::R11);
+        $asm->movRFromMem32(X64::R11, X64::RCX, -16);
+        $asm->cmpImm(X64::R11, 1);
+        $asm->jne('rt_realloc_invalid');
+        $asm->movToBp(-32, X64::R11);
+        $asm->movRFromMem32(X64::R11, X64::RCX, -8);
+        $asm->movToBp(-40, X64::R11);
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->subImm(X64::R10, 32);
+        $asm->movToBp(-48, X64::R10);
+        $asm->movRR(X64::RCX, X64::R10);
+        $asm->movRFromBp(X64::RDX, -24);
+        $asm->movRFromBp(X64::R8, -16);
+        $asm->addImm(X64::R8, 32);
+        $asm->call('rt_os_realloc');
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_realloc_invalid');
+        $asm->movImm(X64::R10, 0x544F4154);
+        $asm->movMem0FromR(X64::RAX, X64::R10);
+        $asm->movRFromBp(X64::R11, -16);
+        $asm->movMem32FromR(X64::RAX, 8, X64::R11);
+        $asm->movRFromBp(X64::R11, -32);
+        $asm->movMem32FromR(X64::RAX, 16, X64::R11);
+        $asm->movRFromBp(X64::R11, -40);
+        $asm->movMem32FromR(X64::RAX, 24, X64::R11);
+        $asm->addImm(X64::RAX, 32);
+        $asm->jmp('rt_realloc_done');
+        $asm->label('rt_realloc_invalid');
+        $asm->zero(X64::RAX);
+        $asm->label('rt_realloc_done');
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
         $asm->ret();
     }
 
@@ -2130,7 +2202,7 @@ final class Runtime
         $asm->addImm(X64::RDX, 25);              // header+NUL+refs
         $asm->movRFromBp(X64::R8, -40);          // total
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_os_realloc');
+        $asm->call('rt_realloc');
         $asm->addImm(X64::RSP, 32);
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->jne('rt_append2_ok');
@@ -3012,7 +3084,7 @@ final class Runtime
         $asm->movRR(X64::R8, X64::R11);
         $asm->shlImm(X64::R8, 4);                      // newsize
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_os_realloc');
+        $asm->call('rt_realloc');
         $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::R10, -8);
         $asm->movMem32FromR(X64::R10, 24, X64::RAX);   // update entries ptr
@@ -3285,7 +3357,7 @@ final class Runtime
         $asm->movRR(X64::R8, X64::R11);
         $asm->shlImm(X64::R8, 4);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_os_realloc');
+        $asm->call('rt_realloc');
         $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::R10, -8);
         $asm->movMem32FromR(X64::R10, 24, X64::RAX);   // entries

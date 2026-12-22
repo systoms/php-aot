@@ -1139,3 +1139,26 @@ The optional character-list argument now recognizes ascending byte ranges writte
 ### Two-sided trim character-range handling
 
 `trim()` now applies the same character-list range matcher to both the left and right edges. Previously, the right-edge path treated range syntax such as `0..9` as literal characters, so trailing digits were not removed. Regression coverage checks numeric ranges on both edges and alphabetic ranges on both edges.
+
+
+### Runtime allocation metadata and realloc boundary (initial implementation)
+
+Reallocatable allocations returned by `rt_alloc` now reserve a 32-byte
+Runtime-owned header immediately before the payload. The header records a
+magic value, requested payload size, allocation kind, and owner slot. The
+payload remains 16-byte aligned and its existing string/array layouts are
+unchanged. On ELF, the OS allocator's 16-byte size-class header remains below
+the Runtime header; the two metadata layers are deliberately independent.
+
+`rt_realloc` validates the Runtime magic and allocation kind, obtains the
+original requested size from metadata, and delegates the actual resize to
+`rt_os_realloc`. It rewrites the Runtime header after a successful resize.
+String append and both external-array-entry growth paths now use this helper
+instead of calling the OS realloc routine directly. The legacy old-size
+argument remains in the call ABI but is not trusted.
+
+This is an initial realloc protocol, not a complete release implementation.
+`rt_alloc_bump` allocations (objects, array headers, closures, reference
+boxes, and handler nodes) remain arena-owned and are intentionally rejected by
+`rt_realloc`. Physical release, owner-chunk descriptors, double-release
+detection, and generator-stack reclamation remain separate unfinished work.
