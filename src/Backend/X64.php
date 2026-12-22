@@ -387,14 +387,16 @@ final class X64
     /** add r64, imm32 (sign-extended) */
     public function addImm(int $reg, int $imm32): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0x81)->byte(0xC0 | ($reg & 7))->i32($imm32);
+        // Group-1 opcode extension occupies ModRM.reg; REX.R must be clear.
+        $this->buf->byte(0x48 | (($reg >> 3) & 1))->byte(0x81)->byte(0xC0 | ($reg & 7))->i32($imm32);
         return $this;
     }
 
     /** sub r64, imm32 */
     public function subImm(int $reg, int $imm32): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0x81)->byte(0xE8 | ($reg & 7))->i32($imm32);
+        // Group-1 opcode extension occupies ModRM.reg; REX.R must be clear.
+        $this->buf->byte(0x48 | (($reg >> 3) & 1))->byte(0x81)->byte(0xE8 | ($reg & 7))->i32($imm32);
         return $this;
     }
 
@@ -446,14 +448,16 @@ final class X64
     /** or r64, imm32 (sign-extended) */
     public function orImm(int $reg, int $imm32): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0x81)->byte(0xC8 | ($reg & 7))->i32($imm32);
+        // Group-1 opcode extension occupies ModRM.reg; REX.R must be clear.
+        $this->buf->byte(0x48 | (($reg >> 3) & 1))->byte(0x81)->byte(0xC8 | ($reg & 7))->i32($imm32);
         return $this;
     }
 
     /** and r64, imm32 */
     public function andImm(int $reg, int $imm32): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0x81)->byte(0xE0 | ($reg & 7))->i32($imm32);
+        // Group-1 opcode extension occupies ModRM.reg; REX.R must be clear.
+        $this->buf->byte(0x48 | (($reg >> 3) & 1))->byte(0x81)->byte(0xE0 | ($reg & 7))->i32($imm32);
         return $this;
     }
 

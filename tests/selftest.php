@@ -14,6 +14,24 @@ use Aot\Compiler\DataSection;
 use Aot\Compiler\Runtime;
 use PhpParser\ParserFactory;
 
+// Group-1 immediate instructions use ModRM.reg as an opcode extension.
+// Verify REX.R stays clear for every register, including R8-R15.
+foreach ([
+    ['addImm', 0xC0], ['subImm', 0xE8], ['orImm', 0xC8],
+    ['andImm', 0xE0], ['cmpImm', 0xF8],
+] as [$group1Method, $group1Modrm]) {
+    for ($group1Reg = 0; $group1Reg < 16; $group1Reg++) {
+        $group1Asm = new X64();
+        $group1Asm->{$group1Method}($group1Reg, 1);
+        $group1Expected = chr(0x48 | (($group1Reg >> 3) & 1)) . "\\x81" .
+            chr($group1Modrm | ($group1Reg & 7)) . pack('V', 1);
+        if ($group1Asm->code() !== $group1Expected) {
+            throw new RuntimeException('X64 ' . $group1Method . ' immediate encoding mismatch for register ' . $group1Reg);
+        }
+    }
+}
+
+
 // Exercise X64's label hash across its growth threshold and duplicate-label
 // updates. A duplicate must update the existing offset without losing other
 // entries or breaking subsequent fixup resolution.
