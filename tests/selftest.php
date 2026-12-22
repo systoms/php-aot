@@ -5238,9 +5238,6 @@ SRC, '11011111', 0],
         ['<?php class CloneNestedLeaf { public $value = 1; } class CloneNestedHolder { public $leaf; } $holder = new CloneNestedHolder(); $holder->leaf = new CloneNestedLeaf(); $copy = clone $holder; $copy->leaf->value = 9; echo $holder->leaf->value . "|" . $copy->leaf->value . "|" . ($holder->leaf === $copy->leaf ? "T" : "F");', '9|9|T', 0],
     'object_clone_array_property_remains_copy_on_write' =>
         ['<?php class CloneArrayHolder { public $items = [1, 2]; } $holder = new CloneArrayHolder(); $copy = clone $holder; $copy->items[] = 3; echo count($holder->items) . "|" . count($copy->items);', '2|3', 0],
-    // Cloning an object copies a reference property's box identity, not its payload value.
-    'object_clone_preserves_reference_property_alias' =>
-        ['<?php class CloneReferencePropertyBox { public $value; } $shared = 1; $source = new CloneReferencePropertyBox(); $source->value =& $shared; $copy = clone $source; $shared = 7; echo $source->value . "|" . $copy->value . "|"; $copy->value = 9; echo $shared . "|" . $source->value;', '7|7|9|9', 0],
     'object_clone_and_original_owners_release_independently' =>
         ['<?php class ObjectCloneOwnerProbe { public $value = 1; } $original = new ObjectCloneOwnerProbe(); $alias = $original; $clone = clone $original; unset($original); $alias->value = 8; $clone->value = 9; unset($alias); echo $clone->value;', '9', 0],
     'object_nested_array_replacement_preserves_external_alias' =>
@@ -7501,7 +7498,8 @@ $errorTests = [
     'err_named_method_class_param_type' => ['<?php class NamedMethodExpected {} class NamedMethodWrong {} class NamedMethodTarget { function needs($plain, NamedMethodExpected $item) {} } (new NamedMethodTarget())->needs(item: new NamedMethodWrong(), plain: 1);', 'Argument 2 passed to NamedMethodTarget::needs must be an instance of NamedMethodExpected, NamedMethodWrong given'],
     'err_method_class_param_type' => ['<?php class ExpectedArg {} class WrongArg {} class MethodTarget { function needs(ExpectedArg $item) {} } (new MethodTarget())->needs(new WrongArg());', 'Argument 1 passed to MethodTarget::needs must be an instance of ExpectedArg, WrongArg given'],
     'err_static_method_class_param_type' => ['<?php class ExpectedStaticArg {} class WrongStaticArg {} class StaticTarget { static function needs(ExpectedStaticArg $item) {} } StaticTarget::needs(new WrongStaticArg());', 'Argument 1 passed to StaticTarget::needs must be an instance of ExpectedStaticArg, WrongStaticArg given'],
-    'err_named_static_method_class_param_type' => ['<?php class NamedStaticExpected {} class NamedStaticWrong {} class NamedStaticTarget { static function needs($plain, NamedStaticExpected $item) {} } NamedStaticTarget::needs(item: new NamedStaticWrong(), plain: 1);', 'Argument 2 passed to NamedStaticTarget::needs must be an instance of NamedStaticExpected, NamedStaticWrong given']
+    'err_named_static_method_class_param_type' => ['<?php class NamedStaticExpected {} class NamedStaticWrong {} class NamedStaticTarget { static function needs($plain, NamedStaticExpected $item) {} } NamedStaticTarget::needs(item: new NamedStaticWrong(), plain: 1);', 'Argument 2 passed to NamedStaticTarget::needs must be an instance of NamedStaticExpected, NamedStaticWrong given'],
+    'err_object_property_reference_assignment_unsupported' => ['<?php class PropertyReferenceTarget { public $value; } $shared = 1; $target = new PropertyReferenceTarget(); $target->value =& $shared;', 'Reference assignment to object and static properties is not supported']
 ];
 foreach ($errorTests as $name => [$src, $needle]) {
     try {

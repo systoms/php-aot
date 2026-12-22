@@ -167,13 +167,15 @@ confused with complete object finalization:
 
 The clone path copies the class-id slot and each declared property slot,
 calling `rt_share` on every copied value. For ordinary arrays, strings, and
-objects this creates the clone's corresponding payload owner. For a
-`TYPE_REF` property it intentionally copies the same box pointer because
-`rt_share` does not count reference cells. PHP's shallow-clone reference
-semantics therefore require the source and clone to observe the same cell.
-The `object_clone_preserves_reference_property_alias` fixture verifies both
-directions of mutation after cloning. It protects reference identity only;
-it does not establish reference-cell reclamation or object finalization.
+objects this creates the clone's corresponding payload owner. `rt_share`
+does not count `TYPE_REF` cells, so a reference-valued property would need to
+retain the same box pointer across a shallow clone. However, the compiler does
+not currently support creating reference bindings on object or static
+properties. Those assignment forms now fail compilation explicitly instead of
+being silently skipped; consequently this runtime path has no supported
+source-level fixture yet. Array-bucket and variable reference bindings remain
+separate supported paths. This limitation also means that object-property
+reference alias semantics are not yet implemented or verified.
 
 The object refs field is therefore active accounting metadata, not a complete
 lifecycle protocol. Adding finalization to the zero-count path now would be
