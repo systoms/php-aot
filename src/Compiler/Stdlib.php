@@ -1954,6 +1954,9 @@ function array_last($array) {
 }
 
 function array_fill($start, $count, $value) {
+    if ($count < 0) {
+        throw new ValueError('array_fill(): Argument #2 ($count) must be greater than or equal to 0');
+    }
     $out = [];
     for ($i = 0; $i < $count; $i = $i + 1) {
         $out[$start + $i] = $value;
@@ -1967,7 +1970,9 @@ function array_combine($keys, $values) {
     $ks = array_values($keys);
     $vs = array_values($values);
     $n = count($ks);
-    if ($n !== count($vs)) return $out;
+    if ($n !== count($vs)) {
+        throw new ValueError('array_combine(): Argument #1 ($keys) and argument #2 ($values) must have the same number of elements');
+    }
     for ($i = 0; $i < $n; $i = $i + 1) {
         $out = __aot_array_replace_raw($out, $ks[$i], __aot_array_raw_at($vs, $i));
     }
