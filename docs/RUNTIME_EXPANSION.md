@@ -576,3 +576,12 @@ that occupy the stack snapshot. After catching the exception, each fixture
 mutates the caller's original array and checks that the generator remains
 closed. This covers the exceptional cleanup path for both snapshot layouts;
 it is not a proof of exact destructor timing or complete generator GC support.
+
+### Register-argument snapshot cleanup on pre-yield exceptional exit
+
+A focused pre-yield failure fixture now passes an array through a register-resident
+fixed parameter, throws before the first suspension, and then mutates the caller's
+array after catching the exception. This complements the existing fifth-parameter
+(stack snapshot) and variadic snapshot cases, covering the distinct register-slot
+capture path. The assertion checks observable copy-on-write isolation and terminal
+state; it does not claim exact destructor timing or complete generator GC support.
