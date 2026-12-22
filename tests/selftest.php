@@ -361,6 +361,17 @@ echo (array_all(['x' => 1, 'y' => 2], fn($value, $key) => is_string($key)) ? 'T'
 var_export(array_find(['a' => 1], fn($value) => $value === 9));
 SRC
 , '5|third|T|T|F|F|F|T|5|9|T|T|NULL', 0],
+    'array_key_first_last_php73' => [<<<'SRC'
+<?php
+echo array_key_first(['first' => 1, 8 => 2, 'last' => 3]) . '|';
+echo array_key_last(['first' => 1, 8 => 2, 'last' => 3]) . '|';
+var_export(array_key_first([]));
+echo '|';
+var_export(array_key_last([]));
+echo '|';
+var_export(array_key_last(['only' => null]));
+SRC
+, 'first|last|NULL|NULL|only', 0],
     'array_first_last_php85' => [<<<'SRC'
 <?php
 $items = ['first' => 11, 8 => 22, 'last' => 33];
