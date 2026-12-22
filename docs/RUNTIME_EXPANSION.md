@@ -637,3 +637,14 @@ stack-resident portion after generator creation but before the first resume.
 The body must observe both original values while the caller retains both
 mutations. This checks the variadic capture transition at the register/stack
 boundary; it is not a broader lifecycle or GC guarantee.
+
+
+### Instance generator-method variadic register/stack boundary coverage
+
+An instance generator method now exercises a variadic-only signature with
+three user arguments in registers and the fourth on the stack (the receiver
+occupies the first argument register). The fixture mutates array values from
+both sides of that boundary before the first resume and verifies that the
+generator sees the original snapshots while the caller retains its mutations.
+This covers the instance-method variadic capture layout specifically; it does
+not imply complete generator lifecycle or GC support.
