@@ -1731,7 +1731,9 @@ function array_values($array) {
 }
 
 function array_key_exists($key, $array) {
-    if (!is_array($array)) return false;
+    if (!is_array($array)) {
+        throw new TypeError('array_key_exists(): Argument #2 ($array) must be of type array');
+    }
     return __aot_array_has($array, $key);
 }
 
