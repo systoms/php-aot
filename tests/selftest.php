@@ -4373,6 +4373,25 @@ SRC
     // generator throws before its first yield.
     // Generator closures use three user-argument registers (RCX holds the
     // closure object), so their first stack argument follows a distinct ABI path.
+    'generator_static_method_mixed_fixed_and_variadic_stack_snapshot_isolated_until_binding' => [<<<'SRC'
+<?php
+class GeneratorStaticMixedSnapshotProbe {
+    static function values($a, $b, $c, $d, $fixed, ...$rest) {
+        yield 'pause';
+        return $fixed[0] . ':' . $rest[0][0];
+    }
+}
+$fixed = ['fixed-original'];
+$tail = ['tail-original'];
+$generator = GeneratorStaticMixedSnapshotProbe::values(1, 2, 3, 4, $fixed, $tail);
+$generator->current();
+$fixed[0] = 'fixed-caller';
+$tail[0] = 'tail-caller';
+$generator->next();
+echo $generator->getReturn() . '|' . $fixed[0] . ':' . $tail[0];
+SRC
+, 'fixed-original:tail-original|fixed-caller:tail-caller', 0],
+
     'generator_static_method_stack_argument_snapshot_isolated_until_binding' => [<<<'SRC'
 <?php
 class GeneratorStaticMethodSnapshotProbe {
