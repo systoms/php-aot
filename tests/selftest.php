@@ -7273,7 +7273,7 @@ if ($selftestTarget === 'pe') {
         runBumpAllocatorRuntimeProbe(__DIR__ . '/fixtures');
         echo "PASS  bump_allocator_standalone_release\n";
         $pass++;
-    } catch (\\Throwable $e) {
+    } catch (\Throwable $e) {
         echo "FAIL  bump_allocator_standalone_release: " . $e->getMessage() . "\n";
         $fail++;
     }
