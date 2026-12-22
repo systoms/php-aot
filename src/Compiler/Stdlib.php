@@ -1771,6 +1771,48 @@ function array_filter($array, $callback = null, $mode = 0) {
     return $out;
 }
 
+// PHP 8.4 array search/predicate helpers. Callbacks receive values, matching
+// array_find()/array_any()/array_all() rather than array_filter's mode options.
+function array_find($array, $callback) {
+    if (!is_array($array)) {
+        throw new TypeError('array_find(): Argument #1 ($array) must be of type array');
+    }
+    foreach ($array as $value) {
+        if ($callback($value)) return $value;
+    }
+    return null;
+}
+
+function array_find_key($array, $callback) {
+    if (!is_array($array)) {
+        throw new TypeError('array_find_key(): Argument #1 ($array) must be of type array');
+    }
+    foreach ($array as $key => $value) {
+        if ($callback($value)) return $key;
+    }
+    return null;
+}
+
+function array_any($array, $callback) {
+    if (!is_array($array)) {
+        throw new TypeError('array_any(): Argument #1 ($array) must be of type array');
+    }
+    foreach ($array as $value) {
+        if ($callback($value)) return true;
+    }
+    return false;
+}
+
+function array_all($array, $callback) {
+    if (!is_array($array)) {
+        throw new TypeError('array_all(): Argument #1 ($array) must be of type array');
+    }
+    foreach ($array as $value) {
+        if (!$callback($value)) return false;
+    }
+    return true;
+}
+
 function array_fill($start, $count, $value) {
     $out = [];
     for ($i = 0; $i < $count; $i = $i + 1) {
