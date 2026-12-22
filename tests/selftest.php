@@ -4547,6 +4547,24 @@ SRC
 , 'original|caller', 0],
 
 
+    // Closure objects occupy the first argument register, so a single variadic
+    // value leaves an early terminator in the remaining closure argument slots.
+    'generator_closure_variadic_early_terminator_snapshot_isolated_until_binding' => [<<<'SRC'
+<?php
+$factory = function (...$items) {
+    yield 'pause';
+    return $items[0][0];
+};
+$items = ['original'];
+$generator = $factory($items);
+$items[0] = 'caller';
+$generator->current();
+$generator->next();
+echo $generator->getReturn() . '|' . $items[0];
+SRC
+, 'original|caller', 0],
+
+
     // Variadic stack snapshots must also be safe when the body fails before yielding.
     'generator_exception_before_first_yield_variadic_snapshot_cleanup' => [<<<'SRC'
 <?php
