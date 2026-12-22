@@ -1057,3 +1057,10 @@ comparison arrays, and missing comparators for all six functions.
 value as lowercase. `array_is_list()` now raises `TypeError` for a
 non-array argument instead of returning `false`. Regression tests cover both
 invalid case modes and a non-array list-check argument.
+
+
+### Array padding size validation
+
+`array_pad()` now rejects requested absolute sizes greater than 1,048,576
+with `ValueError`, matching the runtime's documented size limit. Regression
+coverage checks both positive and negative oversized lengths.
