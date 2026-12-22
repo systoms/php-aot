@@ -1790,7 +1790,9 @@ function array_slice($array, $offset, $length = null, $preserve_keys = false) {
 
 function array_reverse($array, $preserve_keys = false) {
     $out = [];
-    if (!is_array($array)) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_reverse(): Argument #1 ($array) must be of type array');
+    }
     if ($preserve_keys) {
         $keys = array_keys($array);
         $vals = array_values($array);
@@ -1990,7 +1992,9 @@ function array_combine($keys, $values) {
 
 function array_flip($array) {
     $out = [];
-    if (!is_array($array)) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_flip(): Argument #1 ($array) must be of type array');
+    }
     foreach ($array as $k => $v) {
         if (is_int($v) || is_string($v)) $out[$v] = $k;
     }
@@ -1999,7 +2003,9 @@ function array_flip($array) {
 
 function array_unique($array, $flags = 2) {
     $out = [];
-    if (!is_array($array)) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_unique(): Argument #1 ($array) must be of type array');
+    }
     $seen = [];
     $keys = array_keys($array);
     $n = count($keys);
@@ -2109,7 +2115,9 @@ function array_key_last($array) {
 
 function array_fill_keys($keys, $value) {
     $out = [];
-    if (!is_array($keys)) return $out;
+    if (!is_array($keys)) {
+        throw new TypeError('array_fill_keys(): Argument #1 ($keys) must be of type array');
+    }
     foreach ($keys as $k) $out[$k] = $value;
     return $out;
 }
