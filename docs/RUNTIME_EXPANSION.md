@@ -1598,3 +1598,35 @@ paths, while object properties and array elements can form cycles. A correct
 reclaimer needs a unified ownership model for all these edges, a cycle policy,
 and reentrancy-safe object destruction before any final-release path is
 enabled.
+
+### Dynamic property helper: shared RHS on magic/missing-name paths (audited finding)
+
+The runtime-generated `__aot_prop_set_dyn` helper receives the caller's
+ownership flag in R9 and saves it in its local `-32` slot. The declared-property
+match path consults that flag when replacing an identical pointer: a normal
+assignment has already acquired a separate RHS owner and must release the
+previous property owner, whereas a raw COW write transfers the detached owner
+and must not release it. The declared-property replacement path then publishes
+the incoming value.
+
+The fallback for a name that does not match a declared property is different.
+When `__set` exists, the helper invokes it with the name and value; when it
+does not exist, the helper returns without storing a value (the fixed object
+layout has no dynamic-property slot). Neither fallback consumes or releases
+the caller's separate RHS share. The saved ownership flag is not consulted on
+these fallback branches. Thus a managed string, array, or object assigned
+through a dynamic-name path can retain one excess owner when the name is
+missing from the declared-property table, including the `__set` dispatch case.
+This is an owner-count leak, not evidence of use-after-free: the value remains
+over-retained, and the current runtime does not reclaim the corresponding
+storage on final release.
+
+The known-class dynamic-name writer resolves declared names at the call site
+and uses the helper only for names not found in that table. An unresolved
+receiver class enters the helper directly. Existing dynamic-property selftests
+cover magic dispatch and declared-property access semantics, but do not expose
+the managed-value reference count, so they do not prove this owner imbalance
+or a fix for it. No ownership code was changed in this audit. A focused
+regression needs a supported way to observe the count transition (or an
+equivalent deterministic lifetime signal) before changing the helper: simply
+checking the value received by `__set` cannot distinguish the extra owner.
