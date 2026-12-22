@@ -348,7 +348,7 @@ echo strrpos('ababa', 'a', -5) . '|';
 echo (strrpos('ababa', 'a', -6) === false ? 'N' : 'Y') . '|';
 echo strripos('AbAbA', 'a', -2);
 SRC
-, '4|4|4|0|N|4', 0],
+, '4|4|2|0|N|2', 0],
 
     'stdstrings2' => ["<?php echo \"\" . ord(\"A\"),\",\",chr(66),\",\",ucfirst(\"abc\"),\",\",lcfirst(\"XY\"),\"|\"; echo dirname(\"/a/b/c\"),\",\",basename(\"/a/b/c\"),\",\",dirname(\"x\"),\",\",basename(\"x\"),\"|\"; echo \"\" . intval(\" -42x\"),\",\",(is_numeric(\"12.5\")?\"T\":\"F\"),(is_numeric(\"abc\")?\"T\":\"F\"),\"|\"; \$s=\"xyz\"; echo \$s[0],\$s[3],\"|\";", "65,B,Abc,xY|/a/b,c,.,x|-42,TF|x|", 0],
     'stdlibarrays1' => ["<?php \$a=[\"x\"=>1,\"y\"=>2,3]; echo implode(\",\", array_keys(\$a)) . \"|\" . implode(\",\", array_values(\$a)) . \"|\"; echo (in_array(2,\$a)?\"T\":\"F\") . (in_array(\"2\",\$a,true)?\"T\":\"F\") . (array_search(\"2\",[\"1\",\"2\",\"3\"])===1?\"T\":\"F\") . \"|\"; \$m=array_merge([\"a\"=>1,10],[\"a\"=>2,\"b\"=>3,20]); echo count(\$m) . \":\" . \$m[\"a\"] . \":\" . \$m[0] . \":\" . \$m[1] . \":\" . \$m[\"b\"] . \"|\"; echo implode(\",\", array_slice([10,20,30,40],1,2)) . \";\" . implode(\",\", array_slice([10,20,30,40],-2)) . \"|\"; echo implode(\",\", array_reverse([1,2,3])) . \"|\" . array_sum([1,2,3,4]) . \"|\"; echo implode(\",\", array_map(fn(\$x) => \$x*2, [1,2,3])) . \"|\" . implode(\",\", array_filter([0,1,2,0,3])) . \"|\";", "x,y,0|1,2,3|TFT|4:2:10:20:3|20,30;30,40|3,2,1|10|2,4,6|1,2,3|", 0],
