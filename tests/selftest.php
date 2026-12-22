@@ -5776,6 +5776,32 @@ SRC
 , 'F|NULL|NULL', 0],
 
 
+    // rewind() is the first operation on a fresh generator: it starts the
+    // body and leaves the first yielded value available without advancing.
+    'generator_rewind_on_fresh_generator_starts_at_first_yield' => [<<<'SRC'
+<?php
+function freshRewindProbe() {
+    yield 'first';
+    yield 'second';
+}
+$generator = freshRewindProbe();
+$generator->rewind();
+echo $generator->current() . '|' . $generator->key() . '|' . ($generator->valid() ? 'T' : 'F');
+SRC
+, 'first|0|T', 0],
+
+    // valid() also starts an unstarted generator and exposes its first yield.
+    'generator_valid_on_fresh_generator_starts_at_first_yield' => [<<<'SRC'
+<?php
+function freshValidProbe() {
+    yield 'ready';
+}
+$generator = freshValidProbe();
+echo ($generator->valid() ? 'T' : 'F') . '|' . $generator->current() . '|' . $generator->key();
+SRC
+, 'T|ready|0', 0],
+
+
 
 ];
 
