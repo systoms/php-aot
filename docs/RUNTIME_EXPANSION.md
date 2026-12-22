@@ -1684,3 +1684,62 @@ prove the imbalance or a fix. A focused regression needs a supported way to
 observe the count transition, plus normal-return and throwing-`__set` cases,
 before ownership code is changed. No runtime ownership code was changed in
 this audit.
+
+
+### Closure capture ownership and final-release boundary (audited implementation)
+
+Closure values use a distinct TYPE_CLOSURE allocation. rt_closure_new()
+allocates the header and capture slots from rt_alloc_bump(), writes the type
+tag, and initializes each capture to NULL; the compiler then writes the code
+pointer and capture values. The layout has no closure reference-count field.
+The generic rt_share(), rt_ensure_owned(), and rt_release() helpers
+recognize strings, arrays, and objects, but not TYPE_CLOSURE. Consequently,
+copying a closure between ordinary variables, passing or returning it, and
+dropping a closure-valued frame slot do not count or release closure-object
+owners. The closure allocation itself is arena-retained.
+
+Closure creation does acquire owners for by-value captures: the compiler loads
+each capture and calls rt_share() before storing it in the closure payload.
+This is significant for managed strings, arrays, and objects; scalar values
+pass through unchanged. The implicit $this capture follows this creation
+path too. By-reference captures instead box the outer variable and copy the
+TYPE_REF pointer into the capture slot; that pointer is not retained by the
+generic helpers and has the final-alias limitation documented above.
+
+Invocation has a separate, balanced local-copy path for ordinary by-value
+captures. emitClosureBody() copies each stored capture into a frame slot and
+shares it (except $this, whose closure-owned capture is used directly).
+The normal epilogue and the frame exception handler both run
+emitFrameSlotReleases(), so these invocation-local owners are dropped on
+either exit. This does not release the closure's persistent capture owner:
+there is no closure finalizer to visit the capture slots when the closure
+value's last language-level reference disappears. The $this capture likewise
+has no corresponding closure-final-release transition.
+
+Closure copies therefore alias the same closure allocation rather than
+cloning its capture array, but there is no counted edge for those aliases.
+Arrays and object properties can store closure values, yet their generic
+rt_share()/rt_release() handling also does not establish or drop a closure
+owner. This compounds the container final-release gaps: even if an enclosing
+array or object owner count reaches zero, the current release helpers do not
+walk its contents to release closure captures. Generator closures add the
+separate generator-resource lifetime described in the generator audit; this
+closure audit does not establish eventual release of suspended generator
+state.
+
+Existing closure tests establish invocation, by-value object identity,
+captured-array COW behavior, source reassignment independence, by-reference
+alias survival, and exception-safe frame behavior. They do not observe
+closure/capture reference counts or prove final capture release after
+unset(), overwrite, return, or container removal. The confirmed issue is
+retained closure allocations and captured-value owners, not a demonstrated
+dangling closure pointer: bump-allocated closure storage remains present.
+
+A safe closure finalizer cannot be added in isolation. It needs a counted
+closure owner model across variables, parameters, returns, arrays, object
+properties, callback temporaries, and generator wrappers; final-release
+handling for capture slots (including reference-box edges); and a cycle policy
+for closures that capture containers or objects which refer back to them.
+Releasing captures when a single variable is overwritten would be incorrect
+because other aliases may still invoke the same closure. No runtime ownership
+code was changed in this audit.
