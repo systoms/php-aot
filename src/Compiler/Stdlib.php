@@ -2678,7 +2678,14 @@ function array_replace_recursive($array, ...$replacements) {
 
 function array_diff_assoc($array, ...$arrays) {
     $out = [];
-    if (!is_array($array)) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_diff_assoc(): Argument #1 ($array) must be of type array');
+    }
+    foreach ($arrays as $index => $other) {
+        if (!is_array($other)) {
+            throw new TypeError('array_diff_assoc(): Argument #' . ($index + 2) . ' must be of type array');
+        }
+    }
     $keys = array_keys($array);
     $n = count($keys);
     for ($i = 0; $i < $n; $i = $i + 1) {
@@ -2697,7 +2704,14 @@ function array_diff_assoc($array, ...$arrays) {
 
 function array_intersect_assoc($array, ...$arrays) {
     $out = [];
-    if (!is_array($array)) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_intersect_assoc(): Argument #1 ($array) must be of type array');
+    }
+    foreach ($arrays as $index => $other) {
+        if (!is_array($other)) {
+            throw new TypeError('array_intersect_assoc(): Argument #' . ($index + 2) . ' must be of type array');
+        }
+    }
     $keys = array_keys($array);
     $n = count($keys);
     for ($i = 0; $i < $n; $i = $i + 1) {
