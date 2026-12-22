@@ -670,3 +670,15 @@ original value while the caller retains its mutation. This covers the
 static-method early-terminator path separately from the existing
 four-register-to-stack boundary case. It is focused argument-snapshot/COW
 coverage, not a claim about complete generator lifecycle or GC support.
+
+
+### Generator-closure variadic early-terminator coverage
+
+A generator closure with a variadic-only signature now receives one array
+argument, leaving the remaining user-argument registers terminated and no
+stack-resident variadic tail. Because the closure object occupies the first
+argument register, this exercises the closure wrapper's early-terminator
+layout separately from the function, instance-method, and static-method
+cases. Mutation before the first resume must not change the captured value.
+This is focused snapshot/COW regression coverage, not a claim about complete
+closure or generator lifecycle/GC support.
