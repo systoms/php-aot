@@ -3312,6 +3312,11 @@ function json_decode($json, $associative = null, $depth = 512, $flags = 0) {
     return $val;
 }
 
+function json_validate($json, $depth = 512, $flags = 0) {
+    json_decode($json, false, $depth, $flags);
+    return json_last_error() === 0;
+}
+
 function base64_encode($s) {
     if (!is_string($s)) $s = '' . $s;
     $tbl = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
