@@ -2256,3 +2256,27 @@ Throwing match arms and ternary branches are excluded from the pending-return
 ownership join: they cannot produce the returned value. All remaining
 value-producing branches must still be classified as borrowed before the
 pending-return snapshot receives an extra owner.
+
+
+### Finally pending-return ownership: statically known ArrayAccess reads
+
+Array-dimension syntax can lower either to an ordinary array storage read or
+to a virtual ArrayAccess::offsetGet() call. These paths do not have the same
+ownership contract. A blanket borrowed classification is unsafe for an
+offsetGet() implementation that constructs and returns a fresh value; a
+blanket exclusion misses borrowed values returned from internal storage.
+
+The pending-return classifier now recognizes the narrow provable case: the
+receiver has a statically inferred final class implementing ArrayAccess, its
+resolved offsetGet() method has a body, and every explicit return expression
+in that body is classified as borrowed. This prevents subclasses from
+replacing the implementation at runtime and avoids adding a second owner to
+fresh return expressions. Interface-typed receivers, non-final classes,
+missing/abstract bodies, and mixed or otherwise unknown return expressions
+remain conservatively unclassified. This is not a general call-result
+ownership analysis.
+
+Regression tests cover a final ArrayAccess implementation returning an
+internal array while finally mutates that array, and a final implementation
+returning a fresh array. The former must preserve the pre-finally snapshot;
+the latter must preserve its fresh result.

@@ -3964,16 +3964,72 @@ final class Compiler
      * borrowed storage read. Every possible value-producing branch must be
      * borrowed; calls, magic getters and mixed owned/borrowed joins stay out.
      */
+    /**
+     * A statically inferred ArrayAccess class is safe to treat as a borrowed
+     * offset read only when its exact runtime class is final and every
+     * explicit offsetGet() return expression is itself a borrowed read.
+     */
+    private function isBorrowedArrayAccessRead(Expr\ArrayDimFetch $expr): bool
+    {
+        $class = $this->inferClass($expr->var);
+        if ($class === null || empty($this->classes[$class]['final'])
+            || !$this->implementsInterface($class, 'ArrayAccess')) {
+            return false;
+        }
+
+        $method = $this->classes[$class]['methods']['offsetget'] ?? null;
+        if (!is_array($method) || !empty($method['abstract'])
+            || !isset($method['stmts']) || !is_array($method['stmts'])) {
+            return false;
+        }
+
+        $returns = 0;
+        $todo = $method['stmts'];
+        while (!empty($todo)) {
+            $node = array_pop($todo);
+            if (!($node instanceof Node)) continue;
+            if ($node instanceof Stmt\Function_ || $node instanceof Stmt\ClassMethod
+                || $node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction
+                || $node instanceof Stmt\Class_ || $node instanceof Stmt\Trait_
+                || $node instanceof Stmt\Interface_ || $node instanceof Stmt\Enum_) {
+                continue;
+            }
+            if ($node instanceof Stmt\Return_) {
+                $returns++;
+                if ($node->expr !== null && !$this->isBorrowedPendingReturnExpr($node->expr)) {
+                    return false;
+                }
+                continue;
+            }
+            foreach ($this->subNodeNames($node) as $subName) {
+                $child = $node->$subName;
+                if (is_array($child)) {
+                    foreach ($child as $item) if ($item instanceof Node) $todo[] = $item;
+                } elseif ($child instanceof Node) {
+                    $todo[] = $child;
+                }
+            }
+        }
+
+        return $returns > 0;
+    }
+
     private function isBorrowedPendingReturnExpr(?Node $expr): bool
     {
         // A throwing branch cannot produce the pending return value.
         if ($expr instanceof Expr\Throw_) return true;
 
         if ($expr instanceof Expr\Variable
-            || $expr instanceof Expr\ArrayDimFetch
             || $expr instanceof Expr\StaticPropertyFetch
             || $this->isDirectBorrowedPropertyRead($expr)) {
             return true;
+        }
+
+        if ($expr instanceof Expr\ArrayDimFetch) {
+            $baseClass = $this->inferClass($expr->var);
+            return $this->implementsInterface($baseClass, 'ArrayAccess')
+                ? $this->isBorrowedArrayAccessRead($expr)
+                : true;
         }
 
         if ($expr instanceof Expr\Ternary) {

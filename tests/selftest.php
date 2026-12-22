@@ -591,6 +591,40 @@ $box = new FinallyCoalescePropertySnapshot();
 echo implode(',', $box->snapshot());
 SRC
     , 'before', 0],
+    'finally_return_final_arrayaccess_borrowed_snapshot' => [<<<'SRC'
+<?php
+final class FinallyBorrowedOffsetBag implements ArrayAccess {
+    public $data = ['before'];
+    public function offsetExists($k): bool { return array_key_exists($k, $this->data); }
+    public function offsetGet($k): mixed { return $this->data; }
+    public function offsetSet($k, $v): void { $this->data = $v; }
+    public function offsetUnset($k): void { $this->data = []; }
+    public function snapshot() {
+        try { return $this[0]; }
+        finally { $this->data[] = 'after'; }
+    }
+}
+$bag = new FinallyBorrowedOffsetBag();
+echo implode(',', $bag->snapshot());
+SRC
+    , 'before', 0],
+    'finally_return_final_arrayaccess_fresh_result' => [<<<'SRC'
+<?php
+final class FinallyFreshOffsetBag implements ArrayAccess {
+    public $data = ['before'];
+    public function offsetExists($k): bool { return array_key_exists($k, $this->data); }
+    public function offsetGet($k): mixed { return ['fresh']; }
+    public function offsetSet($k, $v): void { $this->data = $v; }
+    public function offsetUnset($k): void { $this->data = []; }
+    public function snapshot() {
+        try { return $this[0]; }
+        finally { $this->data[] = 'after'; }
+    }
+}
+$bag = new FinallyFreshOffsetBag();
+echo implode(',', $bag->snapshot());
+SRC
+    , 'fresh', 0],
     'finally_return_match_property_snapshot_with_throw_arm' => [<<<'SRC'
 <?php
 class FinallyMatchPropertySnapshot {
