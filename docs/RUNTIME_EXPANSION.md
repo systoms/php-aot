@@ -1162,3 +1162,15 @@ This is an initial realloc protocol, not a complete release implementation.
 boxes, and handler nodes) remain arena-owned and are intentionally rejected by
 `rt_realloc`. Physical release, owner-chunk descriptors, double-release
 detection, and generator-stack reclamation remain separate unfinished work.
+
+
+### Runtime realloc metadata size and nested-call correction
+
+The first metadata implementation accidentally stored the cumulative
+`__aot_mem_total` counter in the per-allocation requested-size field. The
+allocator now preserves the original request independently and writes that
+value to the Runtime header, so `rt_realloc` copies and records the correct
+allocation extent. Its nested OS-realloc call also reserves the required
+32-byte Win64 shadow area. These corrections address the Linux stage2
+self-hosting crash and make the nested-call ABI explicit; they still require
+the current Linux and Windows CI runs to confirm runtime behavior.
