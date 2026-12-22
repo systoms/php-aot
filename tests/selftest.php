@@ -4371,6 +4371,22 @@ SRC
     // Exceptional exit before the first yield must release stack-argument snapshots safely.
     // The register-resident argument snapshot must also be released when the
     // generator throws before its first yield.
+    // Generator closures use three user-argument registers (RCX holds the
+    // closure object), so their first stack argument follows a distinct ABI path.
+    'generator_closure_stack_argument_snapshot_isolated_until_binding' => [<<<'SRC'
+<?php
+$items = ['original'];
+$generator = (function ($a, $b, $c, $items) {
+    yield 'pause';
+    return $items[0];
+})(1, 2, 3, $items);
+$generator->current();
+$items[0] = 'caller';
+$generator->next();
+echo $generator->getReturn() . '|' . $items[0];
+SRC
+, 'original|caller', 0],
+
     'generator_exception_before_first_yield_register_argument_snapshot_cleanup' => [<<<'SRC'
 <?php
 function failBeforeFirstYieldWithRegisterArgument($items) {
