@@ -1716,6 +1716,8 @@ final class Runtime
         $asm->zero(X64::RDX);
         $asm->movRFromBp(X64::R8, -16);
         $asm->callIndirectRip('HeapAlloc');
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_alloc_bump_chunk_failed');
         $asm->movToBp(-24, X64::RAX);            // block
         // cur = block + aligned_size
         $asm->movRFromBp(X64::R10, -8);
@@ -1730,11 +1732,7 @@ final class Runtime
         $asm->leaRip(X64::R9, '__aot_bump_end');
         $asm->movMem0FromR(X64::R9, X64::RDX);
         $asm->movRFromBp(X64::RAX, -24);
-        $asm->movRR(X64::RSP, X64::RBP);
-        $asm->pop(X64::RBP);
-        $asm->pop(X64::R11);
-        $asm->pop(X64::R9);
-        $asm->ret();
+        $asm->jmp('rt_alloc_bump_slow_done');
 
         $asm->label('rt_alloc_bump_big');
         $asm->callIndirectRip('GetProcessHeap');
@@ -1742,6 +1740,13 @@ final class Runtime
         $asm->zero(X64::RDX);
         $asm->movRFromBp(X64::R8, -8);
         $asm->callIndirectRip('HeapAlloc');
+        $asm->jmp('rt_alloc_bump_slow_done');
+
+        // A failed chunk allocation must not publish low/invalid arena
+        // pointers. Leave the previous arena globals untouched and return 0.
+        $asm->label('rt_alloc_bump_chunk_failed');
+        $asm->zero(X64::RAX);
+        $asm->label('rt_alloc_bump_slow_done');
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->pop(X64::R11);

@@ -1188,3 +1188,13 @@ failure. The fallback labels precede the destination-size reload, so both
 paths recompute RCX after the failed realloc call before invoking rt_alloc;
 the fallback also re-enters the stack-reservation sequence. Deterministic
 out-of-memory injection is not yet part of the self-test harness.
+
+
+### Windows bump-chunk allocation failure
+
+The Windows bump allocator now checks the result of the 256 KiB chunk
+allocation before computing or publishing the arena cursor and end pointers.
+If HeapAlloc fails, it returns null while leaving the previous arena globals
+unchanged. The dedicated-allocation path also shares the balanced slow-path
+frame epilogue. This prevents a failed chunk allocation from poisoning later
+small allocations with addresses derived from a null base.
