@@ -375,6 +375,10 @@ function strrpos($haystack, $needle, $offset = 0) {
 }
 
 function str_contains($haystack, $needle) {
+    if (!is_string($haystack)) $haystack = '' . $haystack;
+    if (!is_string($needle)) $needle = '' . $needle;
+    // Unlike strpos(), str_contains() treats an empty needle as a match.
+    if (strlen($needle) === 0) return true;
     return strpos($haystack, $needle) !== false;
 }
 
