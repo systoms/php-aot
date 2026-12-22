@@ -11011,7 +11011,7 @@ final class Compiler
             return;
         }
         if ($node->var instanceof Expr\PropertyFetch || $node->var instanceof Expr\StaticPropertyFetch) {
-            throw new \\RuntimeException('Reference assignment to object and static properties is not supported');
+            throw new \RuntimeException('Reference assignment to object and static properties is not supported');
         }
         if (!($node->var instanceof Expr\Variable) || !is_string($node->var->name)
             || !($node->expr instanceof Expr\Variable) || !is_string($node->expr->name)) {
