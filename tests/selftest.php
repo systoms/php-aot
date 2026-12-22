@@ -4566,6 +4566,27 @@ SRC
 , 'original|caller', 0],
 
 
+    // Static methods use all four user-argument registers. The fifth fixed
+    // parameter and the variadic tail are both captured from the stack area.
+    'generator_static_method_mixed_fixed_and_variadic_stack_snapshot_isolated_until_binding' => [<<<'SRC'
+<?php
+class GeneratorStaticMixedVariadicStackProbe {
+    static function values($a, $b, $c, $fixed, ...$rest) {
+        yield 'pause';
+        return $fixed[0] . ':' . $rest[0][0];
+    }
+}
+$fixed = ['fixed-original'];
+$tail = ['tail-original'];
+$generator = GeneratorStaticMixedVariadicStackProbe::values(1, 2, 3, $fixed, $tail);
+$generator->current();
+$fixed[0] = 'fixed-caller';
+$tail[0] = 'tail-caller';
+$generator->next();
+echo $generator->getReturn() . '|' . $fixed[0] . ':' . $tail[0];
+SRC
+, 'fixed-original:tail-original|fixed-caller:tail-caller', 0],
+
     // Closure objects occupy the first argument register, so a single variadic
     // value leaves an early terminator in the remaining closure argument slots.
     'generator_closure_variadic_early_terminator_snapshot_isolated_until_binding' => [<<<'SRC'
