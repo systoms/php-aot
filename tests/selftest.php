@@ -617,6 +617,192 @@ try {
 }
 SRC
 , 'blocked', 0],
+    'array_udiff_non_array_base_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_udiff('not-an-array', ['x' => 1], fn($a, $b) => $a <=> $b);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_udiff_non_array_comparison_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_udiff(['x' => 1], 'not-an-array', fn($a, $b) => $a <=> $b);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_udiff_missing_comparator_throws_argument_count_error' => [<<<'SRC'
+<?php
+try {
+    array_udiff([1], [2]);
+    echo 'missing';
+} catch (ArgumentCountError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_uintersect_non_array_base_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_uintersect('not-an-array', ['x' => 1], fn($a, $b) => $a <=> $b);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_uintersect_non_array_comparison_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_uintersect(['x' => 1], 'not-an-array', fn($a, $b) => $a <=> $b);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_uintersect_missing_comparator_throws_argument_count_error' => [<<<'SRC'
+<?php
+try {
+    array_uintersect([1], [2]);
+    echo 'missing';
+} catch (ArgumentCountError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_diff_ukey_non_array_base_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_diff_ukey('not-an-array', ['x' => 1], fn($a, $b) => $a <=> $b);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_diff_ukey_non_array_comparison_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_diff_ukey(['x' => 1], 'not-an-array', fn($a, $b) => $a <=> $b);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_diff_ukey_missing_comparator_throws_argument_count_error' => [<<<'SRC'
+<?php
+try {
+    array_diff_ukey([1], [2]);
+    echo 'missing';
+} catch (ArgumentCountError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_intersect_ukey_non_array_base_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_intersect_ukey('not-an-array', ['x' => 1], fn($a, $b) => $a <=> $b);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_intersect_ukey_non_array_comparison_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_intersect_ukey(['x' => 1], 'not-an-array', fn($a, $b) => $a <=> $b);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_intersect_ukey_missing_comparator_throws_argument_count_error' => [<<<'SRC'
+<?php
+try {
+    array_intersect_ukey([1], [2]);
+    echo 'missing';
+} catch (ArgumentCountError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_diff_uassoc_non_array_base_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_diff_uassoc('not-an-array', ['x' => 1], fn($a, $b) => $a <=> $b);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_diff_uassoc_non_array_comparison_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_diff_uassoc(['x' => 1], 'not-an-array', fn($a, $b) => $a <=> $b);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_diff_uassoc_missing_comparator_throws_argument_count_error' => [<<<'SRC'
+<?php
+try {
+    array_diff_uassoc([1], [2]);
+    echo 'missing';
+} catch (ArgumentCountError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
+    'array_intersect_uassoc_non_array_base_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_intersect_uassoc('not-an-array', ['x' => 1], fn($a, $b) => $a <=> $b);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_intersect_uassoc_non_array_comparison_throws_type_error' => [<<<'SRC'
+<?php
+try {
+    array_intersect_uassoc(['x' => 1], 'not-an-array', fn($a, $b) => $a <=> $b);
+    echo 'missing';
+} catch (TypeError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+    'array_intersect_uassoc_missing_comparator_throws_argument_count_error' => [<<<'SRC'
+<?php
+try {
+    array_intersect_uassoc([1], [2]);
+    echo 'missing';
+} catch (ArgumentCountError $exception) {
+    echo 'blocked';
+}
+SRC
+, 'blocked', 0],
+
     'array_diff_non_array_base_throws_type_error' => [<<<'SRC'
 <?php
 try {
