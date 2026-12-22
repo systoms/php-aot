@@ -1002,3 +1002,11 @@ all elements.
 `str_repeat()` now raises `ValueError` when the repetition count is
 negative rather than silently returning an empty string. Zero and positive
 counts retain the existing behavior.
+
+
+### String splitting width validation
+
+`str_split()` and `chunk_split()` now raise `ValueError` when their chunk
+length is zero or negative. `wordwrap()` likewise rejects a zero or negative
+line width instead of silently substituting a width of one. Regression tests
+cover both zero and negative values for all three functions.
