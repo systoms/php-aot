@@ -583,6 +583,17 @@ function overridePendingArrayReturn() {
 echo implode(',', overridePendingArrayReturn());
 SRC
     , 'override', 0],
+    'finally_fresh_array_return_keeps_single_owner' => [<<<'SRC'
+<?php
+function freshArrayReturnAcrossFinally() {
+    try { return ['fresh']; }
+    finally { echo ''; }
+}
+$result = freshArrayReturnAcrossFinally();
+$result[] = 'caller';
+echo implode(',', $result);
+SRC
+    , 'fresh,caller', 0],
     'finallyoverride' => ["<?php function f(){ try { return 1; } finally { return 2; } } echo f();", "2", 0],
     'finallyreturnvalue' => ["<?php function f(){ try { return 65; } finally { echo 1+2; } } echo f();", "365", 0],
     'finallyloop' => ["<?php \$s=0; for(\$i=0;\$i<4;\$i++){ try { if(\$i==2) continue; if(\$i==3) break; \$s=\$s+\$i; } finally { echo \"[\$i]\"; } } echo \"s=\$s\";", "[0][1][2][3]s=1", 0],

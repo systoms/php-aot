@@ -2159,18 +2159,21 @@ COW/refcount imbalance rather than an immediate invalid memory access.
 The concrete pending-return hazard is now handled by frame-owned
 scratch slots. Before emitting a routine frame, the compiler measures its
 maximum lexical try/finally nesting and reserves that many managed scratch
-slots. A return that must execute inline finally bodies stores RAX in one of
-these slots and acquires an independent owner with `rt_share()`. This
-keeps a returned array distinct from mutations to the source local performed
-by finally code. On normal completion, the pending owner is transferred back
+slots. A return of a borrowed local, array element, or static-property value
+stores RAX in one of these slots and acquires an independent owner with
+`rt_share()`. Fresh expression results keep their existing owner rather than
+being retained a second time. This keeps a returned array distinct from
+mutations to the source local performed by finally code. On normal completion,
+the pending owner is transferred back
 to RAX and the slot is cleared so the epilogue does not release it twice.
 When a finally body overrides the return or throws out of the routine, the
 still-populated slot is released by ordinary frame cleanup on the return or
 exception path. Nested finally returns use separate reserved slots.
 
-Regression coverage now includes local-array mutation, nested finally
-mutation, source-slot reassignment, and a finally return that overrides a
-pending array return. This is a targeted pending-return lifetime fix; it does
+Regression coverage now includes borrowed local-array mutation, nested
+finally mutation, source-slot reassignment, a finally return that overrides a
+pending array return, and a fresh array result that crosses finally without
+an extra retain. This is a targeted pending-return lifetime fix; it does
 not establish a general borrowed/owned/transferred expression-result ABI.
 
 
