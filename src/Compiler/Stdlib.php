@@ -1698,14 +1698,18 @@ function array_search($needle, $haystack, $strict = false) {
 
 function array_keys($array) {
     $out = [];
-    if (!is_array($array)) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_keys(): Argument #1 ($array) must be of type array');
+    }
     foreach ($array as $k => $v) $out[] = $k;
     return $out;
 }
 
 function array_values($array) {
     $out = [];
-    if (!is_array($array)) return $out;
+    if (!is_array($array)) {
+        throw new TypeError('array_values(): Argument #1 ($array) must be of type array');
+    }
     // Copy raw bucket payloads rather than foreach values: TYPE_REF boxes must
     // remain shared by the resulting bucket, while ordinary values stay plain.
     $n = count($array);
@@ -1966,7 +1970,12 @@ function array_fill($start, $count, $value) {
 
 function array_combine($keys, $values) {
     $out = [];
-    if (!is_array($keys) || !is_array($values)) return $out;
+    if (!is_array($keys)) {
+        throw new TypeError('array_combine(): Argument #1 ($keys) must be of type array');
+    }
+    if (!is_array($values)) {
+        throw new TypeError('array_combine(): Argument #2 ($values) must be of type array');
+    }
     $ks = array_values($keys);
     $vs = array_values($values);
     $n = count($ks);
