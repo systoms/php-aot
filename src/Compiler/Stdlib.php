@@ -519,14 +519,14 @@ function str_decrement($string) {
             $out = substr($out, 0, $i) . '9' . substr($out, $i + 1);
         } elseif ($c >= 65 && $c <= 90) {
             if ($c > 65) {
-                $out[$i] = chr($c - 1);
+                $out = substr($out, 0, $i) . chr($c - 1) . substr($out, $i + 1);
                 $carry = false;
                 break;
             }
             $out = substr($out, 0, $i) . 'Z' . substr($out, $i + 1);
         } else {
             if ($c > 97) {
-                $out[$i] = chr($c - 1);
+                $out = substr($out, 0, $i) . chr($c - 1) . substr($out, $i + 1);
                 $carry = false;
                 break;
             }
