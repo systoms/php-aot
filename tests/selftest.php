@@ -567,8 +567,9 @@ SRC
 <?php
 class FinallyTernaryPropertySnapshot {
     public $value = ['before'];
+    public $fallback = ['fallback'];
     public function snapshot() {
-        try { return true ? $this->value : ['fallback']; }
+        try { return true ? $this->value : $this->fallback; }
         finally { $this->value[] = 'after'; }
     }
 }
@@ -580,8 +581,9 @@ SRC
 <?php
 class FinallyCoalescePropertySnapshot {
     public $value = ['before'];
+    public $fallback = ['fallback'];
     public function snapshot() {
-        try { return $this->value ?? ['fallback']; }
+        try { return $this->value ?? $this->fallback; }
         finally { $this->value[] = 'after'; }
     }
 }
