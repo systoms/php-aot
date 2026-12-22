@@ -7268,6 +7268,17 @@ for ($i = 1; $i < $argc; $i++) {
     if ($t === 'linux' || $t === 'elf') $selftestTarget = 'elf';
 }
 
+if ($selftestTarget === 'pe') {
+    try {
+        runBumpAllocatorRuntimeProbe(__DIR__ . '/fixtures');
+        echo "PASS  bump_allocator_standalone_release\n";
+        $pass++;
+    } catch (\\Throwable $e) {
+        echo "FAIL  bump_allocator_standalone_release: " . $e->getMessage() . "\n";
+        $fail++;
+    }
+}
+
 // PATH_SEPARATOR and PHP_EOL are host-platform values. The ELF selftest
 // runs on Linux, while the PE selftest runs on Windows.
 if ($selftestTarget === 'elf' && isset($tests['stdlib_extras'])) {
