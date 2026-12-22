@@ -3234,7 +3234,7 @@ function _aot_json_parse_number($s, &$i, &$ok) {
     $intStart = $i;
     while ($i < $n && $s[$i] >= '0' && $s[$i] <= '9') $i = $i + 1;
     $digits = substr($s, $intStart, $i - $intStart);
-    if (strlen($digits) === 0) { $ok = false; return null; }
+    if (strlen($digits) === 0 || (strlen($digits) > 1 && $digits[0] === '0')) { $ok = false; return null; }
     $val = intval($digits);
     if ($i < $n && $s[$i] === '.') {
         $i = $i + 1;
