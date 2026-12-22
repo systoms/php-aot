@@ -471,25 +471,25 @@ function str_increment($string) {
         $c = ord($out[$i]);
         if ($c >= 48 && $c <= 57) {
             if ($c < 57) {
-                $out[$i] = chr($c + 1);
+                $out = substr($out, 0, $i) . chr($c + 1) . substr($out, $i + 1);
                 $carry = false;
                 break;
             }
-            $out[$i] = '0';
+            $out = substr($out, 0, $i) . '0' . substr($out, $i + 1);
         } elseif ($c >= 65 && $c <= 90) {
             if ($c < 90) {
-                $out[$i] = chr($c + 1);
+                $out = substr($out, 0, $i) . chr($c + 1) . substr($out, $i + 1);
                 $carry = false;
                 break;
             }
-            $out[$i] = 'A';
+            $out = substr($out, 0, $i) . 'A' . substr($out, $i + 1);
         } else {
             if ($c < 122) {
                 $out[$i] = chr($c + 1);
                 $carry = false;
                 break;
             }
-            $out[$i] = 'a';
+            $out = substr($out, 0, $i) . 'a' . substr($out, $i + 1);
         }
         $i = $i - 1;
     }
@@ -512,25 +512,25 @@ function str_decrement($string) {
         $c = ord($out[$i]);
         if ($c >= 48 && $c <= 57) {
             if ($c > 48) {
-                $out[$i] = chr($c - 1);
+                $out = substr($out, 0, $i) . chr($c - 1) . substr($out, $i + 1);
                 $carry = false;
                 break;
             }
-            $out[$i] = '9';
+            $out = substr($out, 0, $i) . '9' . substr($out, $i + 1);
         } elseif ($c >= 65 && $c <= 90) {
             if ($c > 65) {
                 $out[$i] = chr($c - 1);
                 $carry = false;
                 break;
             }
-            $out[$i] = 'Z';
+            $out = substr($out, 0, $i) . 'Z' . substr($out, $i + 1);
         } else {
             if ($c > 97) {
                 $out[$i] = chr($c - 1);
                 $carry = false;
                 break;
             }
-            $out[$i] = 'z';
+            $out = substr($out, 0, $i) . 'z' . substr($out, $i + 1);
         }
         $i = $i - 1;
     }
