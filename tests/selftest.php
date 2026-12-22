@@ -7070,6 +7070,26 @@ catch (TypeError $exception) { echo 'blocked'; }
 SRC
 , 'blocked', 0],
 
+
+    'str_pad_empty_padding_throws_value_error' => [<<<'SRC'
+<?php
+try { str_pad('x', 4, ''); echo 'missed'; }
+catch (ValueError $exception) { echo 'blocked'; }
+SRC
+, 'blocked', 0],
+    'str_pad_invalid_mode_throws_value_error' => [<<<'SRC'
+<?php
+try { str_pad('x', 4, '-', 99); echo 'missed'; }
+catch (ValueError $exception) { echo 'blocked'; }
+SRC
+, 'blocked', 0],
+    'substr_count_empty_needle_throws_value_error' => [<<<'SRC'
+<?php
+try { substr_count('abc', ''); echo 'missed'; }
+catch (ValueError $exception) { echo 'blocked'; }
+SRC
+, 'blocked', 0],
+
 ];
 
 // Optional --target=linux runs the suite against the ELF64 backend (inside
