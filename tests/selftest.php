@@ -23,7 +23,7 @@ foreach ([
     for ($group1Reg = 0; $group1Reg < 16; $group1Reg++) {
         $group1Asm = new X64();
         $group1Asm->{$group1Method}($group1Reg, 1);
-        $group1Expected = chr(0x48 | (($group1Reg >> 3) & 1)) . "\\x81" .
+        $group1Expected = chr(0x48 | (($group1Reg >> 3) & 1)) . "\x81" .
             chr($group1Modrm | ($group1Reg & 7)) . pack('V', 1);
         if ($group1Asm->code() !== $group1Expected) {
             throw new RuntimeException('X64 ' . $group1Method . ' immediate encoding mismatch for register ' . $group1Reg);
