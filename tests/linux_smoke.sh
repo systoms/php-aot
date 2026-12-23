@@ -45,7 +45,7 @@ check file_roundtrip 'hello|5|1|' 'file_put_contents("/tmp/aot_fio.txt","hello")
 check argv_count       '1' 'echo count(argv());'
 check argv0_nonempty   '1' 'echo strlen(argv()[0]) > 0;'
 check cwd_nonempty     '1' 'echo strlen(getcwd()) > 0;'
-check realpath_abs     '1' 'echo realpath("/a/b/../c/./d") === "/c/d";'
+check realpath_abs     '1' 'echo realpath("/a/b/../c/./d") === "/a/c/d";'
 check realpath_relative '1' 'echo realpath(".") === getcwd();'
 
 # --- argv() / getcwd() (informational: exact values depend on invocation) ---
