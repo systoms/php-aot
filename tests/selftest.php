@@ -618,6 +618,29 @@ $bag = new FinallyBorrowedOffsetBag();
 echo implode(',', $bag->snapshot());
 SRC
     , 'before', 0],
+    'finally_return_final_arrayaccess_generator_result' => [<<<'SRC'
+<?php
+final class FinallyGeneratorOffsetBag implements ArrayAccess {
+    public $data = ['before'];
+    public function offsetExists($k): bool { return array_key_exists($k, $this->data); }
+    public function offsetGet($k): mixed {
+        yield 'pause';
+        return $this->data;
+    }
+    public function offsetSet($k, $v): void { $this->data = $v; }
+    public function offsetUnset($k): void { $this->data = []; }
+    public function snapshot() {
+        try { return $this[0]; }
+        finally { $this->data[] = 'after'; }
+    }
+}
+$bag = new FinallyGeneratorOffsetBag();
+$generator = $bag->snapshot();
+echo $generator->current() . '|';
+$generator->next();
+echo implode(',', $generator->getReturn());
+SRC
+    , 'pause|before,after', 0],
     'finally_return_final_arrayaccess_fresh_result' => [<<<'SRC'
 <?php
 final class FinallyFreshOffsetBag implements ArrayAccess {

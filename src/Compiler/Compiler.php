@@ -4022,6 +4022,7 @@ final class Compiler
     {
         $method = $this->classes[$class]['methods'][strtolower($methodName)] ?? null;
         if (!is_array($method) || !empty($method['abstract']) || !empty($method['static'])
+            || !empty($method['generator'])
             || !isset($method['stmts']) || !is_array($method['stmts'])) {
             return false;
         }
