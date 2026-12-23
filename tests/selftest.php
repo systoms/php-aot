@@ -480,6 +480,44 @@ function runElfOsReallocRuntimeProbe(string $dir): void
     $asm->cmpImm(X64::R11, 64);
     $asm->jne('elf_realloc_probe_fail_capacity');
 
+    // A successful growth of a dedicated mapping must reclaim the old mapping.
+    $asm->movImm(X64::RCX, 1048576);
+    $asm->call('rt_os_alloc');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('elf_realloc_probe_fail_dedicated_alloc');
+    $asm->movRR(X64::R12, X64::RAX);
+    $asm->movRR(X64::R13, X64::RAX);
+    $asm->subImm(X64::R13, 32);
+    $asm->movImm(X64::R11, 0x76543210);
+    $asm->movMem0FromR(X64::R12, X64::R11);
+    $asm->movRR(X64::RCX, X64::R12);
+    $asm->movImm(X64::RDX, 8);
+    $asm->movImm(X64::R8, 2097152);
+    $asm->call('rt_os_realloc');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('elf_realloc_probe_fail_dedicated_grow');
+    $asm->movRR(X64::R14, X64::RAX);
+    $asm->movRFromMem0(X64::R11, X64::R14);
+    $asm->cmpImm(X64::R11, 0x76543210);
+    $asm->jne('elf_realloc_probe_fail_dedicated_payload');
+
+    // mincore verifies that the old mapping vanished and the replacement remains mapped.
+    $asm->movRR(X64::RDI, X64::R13);
+    $asm->movImm(X64::RSI, 4096);
+    $asm->movRR(X64::RDX, X64::RSP);
+    $asm->movImm(X64::RAX, 27); // SYS_mincore
+    $asm->syscall();
+    $asm->cmpImm(X64::RAX, -12); // -ENOMEM means the old mapping is gone
+    $asm->jne('elf_realloc_probe_fail_old_mapping_live');
+    $asm->movRR(X64::RDI, X64::R14);
+    $asm->subImm(X64::RDI, 32);
+    $asm->movImm(X64::RSI, 4096);
+    $asm->movRR(X64::RDX, X64::RSP);
+    $asm->movImm(X64::RAX, 27);
+    $asm->syscall();
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->jne('elf_realloc_probe_fail_new_mapping_missing');
+
     $asm->movImm(X64::RCX, 0);
     $asm->call('rt_os_exit');
     $asm->byte(0xCC);
@@ -504,6 +542,11 @@ function runElfOsReallocRuntimeProbe(string $dir): void
         'elf_realloc_probe_fail_bump_alloc' => 17,
         'elf_realloc_probe_fail_bump_free' => 18,
         'elf_realloc_probe_fail_shared_free' => 19,
+        'elf_realloc_probe_fail_dedicated_alloc' => 20,
+        'elf_realloc_probe_fail_dedicated_grow' => 21,
+        'elf_realloc_probe_fail_dedicated_payload' => 22,
+        'elf_realloc_probe_fail_old_mapping_live' => 23,
+        'elf_realloc_probe_fail_new_mapping_missing' => 24,
     ] as $label => $exitCode) {
         $asm->label($label);
         $asm->movImm(X64::RCX, $exitCode);
