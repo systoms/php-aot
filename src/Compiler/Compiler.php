@@ -11833,43 +11833,60 @@ final class Compiler
      */
     private function reserveTryExceptionSlots(array $nodes, Scope $scope): void
     {
+        // Keep a canonical structural path for every node. Source positions
+        // are the primary order, but synthetic nodes (and parser-generated
+        // nodes without positions) need a deterministic tie-breaker too.
+        // A traversal ordinal is insufficient because bootstrap and
+        // self-hosted AST walkers may visit siblings in different orders.
         $stack = [];
-        foreach ($nodes as $node) if ($node instanceof Node) $stack[] = $node;
+        foreach ($nodes as $index => $node) {
+            if ($node instanceof Node) {
+                $stack[] = [
+                    'node' => $node,
+                    'path' => str_pad((string) $index, 12, '0', STR_PAD_LEFT),
+                ];
+            }
+        }
         $tryNodes = [];
-        $ordinal = 0;
         while (!empty($stack)) {
-            $node = array_pop($stack);
-            if ($node instanceof Stmt\Function_ || $node instanceof Stmt\ClassMethod
-                || $node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction
-                || $node instanceof Stmt\ClassLike) {
+            $entry = array_pop($stack);
+            $node = $entry['node'];
+            $path = $entry['path'];
+            if ($node instanceof Stmt\\Function_ || $node instanceof Stmt\\ClassMethod
+                || $node instanceof Expr\\Closure || $node instanceof Expr\\ArrowFunction
+                || $node instanceof Stmt\\ClassLike) {
                 continue;
             }
-            if ($node instanceof Stmt\TryCatch) {
+            if ($node instanceof Stmt\\TryCatch) {
                 $tryNodes[] = [
                     'node' => $node,
                     'position' => (int) $node->getAttribute('startFilePos', -1),
-                    'ordinal' => $ordinal++,
+                    'path' => $path,
                 ];
             }
             foreach ($this->subNodeNames($node) as $name) {
                 $value = $node->$name;
-                if ($value instanceof Node) $stack[] = $value;
-                elseif (is_array($value)) {
-                    foreach ($value as $item) if ($item instanceof Node) $stack[] = $item;
+                if ($value instanceof Node) {
+                    $stack[] = ['node' => $value, 'path' => $path . '/' . $name];
+                } elseif (is_array($value)) {
+                    foreach ($value as $index => $item) {
+                        if (!($item instanceof Node)) continue;
+                        $stack[] = [
+                            'node' => $item,
+                            'path' => $path . '/' . $name . '[' . (string) $index . ']',
+                        ];
+                    }
                 }
             }
         }
 
-        // AST traversal details can differ between the bootstrap PHP parser
-        // and the self-hosted parser. Source positions make frame-slot
-        // assignment stable across stage1/stage2 compilation.
         usort($tryNodes, static function (array $a, array $b): int {
             $ap = $a['position'];
             $bp = $b['position'];
             if ($ap >= 0 && $bp >= 0 && $ap !== $bp) return $ap <=> $bp;
             if ($ap >= 0 && $bp < 0) return -1;
             if ($ap < 0 && $bp >= 0) return 1;
-            return $a['ordinal'] <=> $b['ordinal'];
+            return strcmp($a['path'], $b['path']);
         });
         foreach ($tryNodes as $entry) {
             $key = (string) spl_object_id($entry['node']);
@@ -11877,7 +11894,6 @@ final class Compiler
             $scope->reserveTempSlot('try:' . $key . ':saved_exception');
         }
     }
-
     private function compileTryCatch(Stmt\TryCatch $node): void
     {
         $asm = $this->asm;
