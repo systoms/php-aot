@@ -11833,46 +11833,64 @@ final class Compiler
      */
     private function reserveTryExceptionSlots(array $nodes, Scope $scope): void
     {
-        // Walk the AST in its native child order. Do not sort a secondary list:
-        // the self-hosted standard library's callback-based usort can produce
-        // a different ordering while bootstrapping, which changes frame-slot
-        // offsets and breaks the Linux stage1 -> stage2 fixed point.
+        // Build canonical structural paths, then sort them with an explicit
+        // insertion sort. The self-hosted usort implementation is not suitable
+        // for compiler layout decisions because its callback ordering has
+        // differed between bootstrap stages.
         $stack = [];
-        $roots = [];
-        foreach ($nodes as $node) {
-            if ($node instanceof Node) $roots[] = $node;
+        foreach ($nodes as $index => $node) {
+            if ($node instanceof Node) {
+                $stack[] = [
+                    'node' => $node,
+                    'path' => str_pad((string) $index, 12, '0', STR_PAD_LEFT),
+                ];
+            }
         }
-        for ($i = count($roots) - 1; $i >= 0; $i--) {
-            $stack[] = $roots[$i];
-        }
-
+        $tryNodes = [];
         while (!empty($stack)) {
-            $node = array_pop($stack);
+            $entry = array_pop($stack);
+            $node = $entry['node'];
+            $path = $entry['path'];
             if ($node instanceof Stmt\Function_ || $node instanceof Stmt\ClassMethod
                 || $node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction
                 || $node instanceof Stmt\ClassLike) {
                 continue;
             }
             if ($node instanceof Stmt\TryCatch) {
-                $key = (string) spl_object_id($node);
-                $scope->reserveTempSlot('try:' . $key . ':exception');
-                $scope->reserveTempSlot('try:' . $key . ':saved_exception');
+                $tryNodes[] = ['node' => $node, 'path' => $path];
             }
-
-            $children = [];
             foreach ($this->subNodeNames($node) as $name) {
                 $value = $node->$name;
                 if ($value instanceof Node) {
-                    $children[] = $value;
+                    $stack[] = ['node' => $value, 'path' => $path . '/' . $name];
                 } elseif (is_array($value)) {
-                    foreach ($value as $item) {
-                        if ($item instanceof Node) $children[] = $item;
+                    foreach ($value as $index => $item) {
+                        if (!($item instanceof Node)) continue;
+                        $stack[] = [
+                            'node' => $item,
+                            'path' => $path . '/' . $name . '[' . (string) $index . ']',
+                        ];
                     }
                 }
             }
-            for ($i = count($children) - 1; $i >= 0; $i--) {
-                $stack[] = $children[$i];
+        }
+
+        // Stable, callback-free lexical ordering of structural paths.
+        $count = count($tryNodes);
+        for ($i = 1; $i < $count; $i++) {
+            $entry = $tryNodes[$i];
+            $j = $i - 1;
+            while ($j >= 0 && strcmp($tryNodes[$j]['path'], $entry['path']) > 0) {
+                $tryNodes[$j + 1] = $tryNodes[$j];
+                $j--;
             }
+            $tryNodes[$j + 1] = $entry;
+        }
+
+        foreach ($tryNodes as $entry) {
+            $key = (string) spl_object_id($entry['node']);
+            $scope->reserveTempSlot('try:' . $key . ':exception');
+            $scope->reserveTempSlot('try:' . $key . ':saved_exception');
         }
     }
 
