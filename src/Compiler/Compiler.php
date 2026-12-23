@@ -11833,57 +11833,49 @@ final class Compiler
      */
     private function reserveTryExceptionSlots(array $nodes, Scope $scope): void
     {
-        // Use only the structural AST path for ordering. Source-position
-        // attributes are not guaranteed to be preserved identically by the
-        // bootstrap and self-hosted parsers; mixing positioned and synthetic
-        // nodes can therefore reorder otherwise identical try constructs.
+        // Walk the AST in its native child order. Do not sort a secondary list:
+        // the self-hosted standard library's callback-based usort can produce
+        // a different ordering while bootstrapping, which changes frame-slot
+        // offsets and breaks the Linux stage1 -> stage2 fixed point.
         $stack = [];
-        foreach ($nodes as $index => $node) {
-            if ($node instanceof Node) {
-                $stack[] = [
-                    'node' => $node,
-                    'path' => str_pad((string) $index, 12, '0', STR_PAD_LEFT),
-                ];
-            }
+        $roots = [];
+        foreach ($nodes as $node) {
+            if ($node instanceof Node) $roots[] = $node;
         }
-        $tryNodes = [];
+        for ($i = count($roots) - 1; $i >= 0; $i--) {
+            $stack[] = $roots[$i];
+        }
+
         while (!empty($stack)) {
-            $entry = array_pop($stack);
-            $node = $entry['node'];
-            $path = $entry['path'];
+            $node = array_pop($stack);
             if ($node instanceof Stmt\Function_ || $node instanceof Stmt\ClassMethod
                 || $node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction
                 || $node instanceof Stmt\ClassLike) {
                 continue;
             }
             if ($node instanceof Stmt\TryCatch) {
-                $tryNodes[] = ['node' => $node, 'path' => $path];
+                $key = (string) spl_object_id($node);
+                $scope->reserveTempSlot('try:' . $key . ':exception');
+                $scope->reserveTempSlot('try:' . $key . ':saved_exception');
             }
+
+            $children = [];
             foreach ($this->subNodeNames($node) as $name) {
                 $value = $node->$name;
                 if ($value instanceof Node) {
-                    $stack[] = ['node' => $value, 'path' => $path . '/' . $name];
+                    $children[] = $value;
                 } elseif (is_array($value)) {
-                    foreach ($value as $index => $item) {
-                        if (!($item instanceof Node)) continue;
-                        $stack[] = [
-                            'node' => $item,
-                            'path' => $path . '/' . $name . '[' . (string) $index . ']',
-                        ];
+                    foreach ($value as $item) {
+                        if ($item instanceof Node) $children[] = $item;
                     }
                 }
             }
-        }
-
-        usort($tryNodes, static function (array $a, array $b): int {
-            return strcmp($a['path'], $b['path']);
-        });
-        foreach ($tryNodes as $entry) {
-            $key = (string) spl_object_id($entry['node']);
-            $scope->reserveTempSlot('try:' . $key . ':exception');
-            $scope->reserveTempSlot('try:' . $key . ':saved_exception');
+            for ($i = count($children) - 1; $i >= 0; $i--) {
+                $stack[] = $children[$i];
+            }
         }
     }
+
     private function compileTryCatch(Stmt\TryCatch $node): void
     {
         $asm = $this->asm;
