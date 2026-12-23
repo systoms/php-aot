@@ -11835,6 +11835,8 @@ final class Compiler
     {
         $stack = [];
         foreach ($nodes as $node) if ($node instanceof Node) $stack[] = $node;
+        $tryNodes = [];
+        $ordinal = 0;
         while (!empty($stack)) {
             $node = array_pop($stack);
             if ($node instanceof Stmt\Function_ || $node instanceof Stmt\ClassMethod
@@ -11843,9 +11845,11 @@ final class Compiler
                 continue;
             }
             if ($node instanceof Stmt\TryCatch) {
-                $key = (string) spl_object_id($node);
-                $scope->reserveTempSlot('try:' . $key . ':exception');
-                $scope->reserveTempSlot('try:' . $key . ':saved_exception');
+                $tryNodes[] = [
+                    'node' => $node,
+                    'position' => (int) $node->getAttribute('startFilePos', -1),
+                    'ordinal' => $ordinal++,
+                ];
             }
             foreach ($this->subNodeNames($node) as $name) {
                 $value = $node->$name;
@@ -11854,6 +11858,23 @@ final class Compiler
                     foreach ($value as $item) if ($item instanceof Node) $stack[] = $item;
                 }
             }
+        }
+
+        // AST traversal details can differ between the bootstrap PHP parser
+        // and the self-hosted parser. Source positions make frame-slot
+        // assignment stable across stage1/stage2 compilation.
+        usort($tryNodes, static function (array $a, array $b): int {
+            $ap = $a['position'];
+            $bp = $b['position'];
+            if ($ap >= 0 && $bp >= 0 && $ap !== $bp) return $ap <=> $bp;
+            if ($ap >= 0 && $bp < 0) return -1;
+            if ($ap < 0 && $bp >= 0) return 1;
+            return $a['ordinal'] <=> $b['ordinal'];
+        });
+        foreach ($tryNodes as $entry) {
+            $key = (string) spl_object_id($entry['node']);
+            $scope->reserveTempSlot('try:' . $key . ':exception');
+            $scope->reserveTempSlot('try:' . $key . ':saved_exception');
         }
     }
 
