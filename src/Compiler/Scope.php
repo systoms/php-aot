@@ -111,6 +111,18 @@ final class Scope
         return $this->vars[$name];
     }
 
+    /**
+     * Reserve a unique anonymous frame slot for compiler-generated state.
+     * Unlike fixed scratch slots, this slot cannot alias another nested
+     * construct emitted while the current construct is suspended.
+     */
+    public function reserveTempSlot(): int
+    {
+        $slot = $this->nextSlot;
+        $this->nextSlot -= 8;
+        return $slot;
+    }
+
     public function slot(string $name): int
     {
         if (!isset($this->vars[$name])) {

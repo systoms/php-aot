@@ -520,6 +520,36 @@ SRC
     'tryfinally' => ["<?php try { echo \"a\"; } finally { echo \"b\"; }", "ab", 0],
     'catchfinally' => ["<?php try { throw \"x\"; } catch (Exception \$e) { echo \"c\"; } finally { echo \"f\"; }", "cf", 0],
     'nestedtry' => ["<?php try { try { throw \"in\"; } finally { echo \"f\"; } } catch (Exception \$e) { echo \$e; }", "fin", 0],
+    'nested_finally_caught_exception_preserves_pending_outer_exception' => [<<<'SRC'
+<?php
+try {
+    try {
+        try {
+            try {
+                try {
+                    throw new Exception('outer');
+                } finally {
+                    try {
+                        try {
+                            throw new Exception('inner');
+                        } finally {
+                            echo 'inner-finally|';
+                        }
+                    } catch (Exception $e) {
+                        echo 'caught-inner|';
+                    }
+                }
+            } finally {
+            }
+        } finally {
+        }
+    } finally {
+    }
+} catch (Exception $e) {
+    echo $e->getMessage();
+}
+SRC
+, 'inner-finally|caught-inner|outer', 0],
     'tryreturn' => ["<?php function f(){ try { return 42; } catch (Exception \$e) { return 0; } } echo f(); try { throw \"x\"; } catch (Exception \$e) { echo \"caught\"; }", "42caught", 0],
     'trybreak' => ["<?php \$s=0; for(\$i=0;\$i<5;\$i++){ try { if(\$i==2) continue; if(\$i==4) break; \$s=\$s+\$i; } catch(Exception \$e){} } echo \$s;", "4", 0],
     'catchthrowfinally' => ["<?php try { throw \"a\"; } catch (Exception \$e) { echo \"c\"; throw \"b\"; } finally { echo \"f\"; }", "cf", 255],

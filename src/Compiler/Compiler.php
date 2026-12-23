@@ -11837,9 +11837,11 @@ final class Compiler
             return;
         }
 
-        $depthIndex = min($outerDepth, 4);
-        $excSlot = $s->scratch(20 + $depthIndex * 2);
-        $savedExcSlot = $s->scratch(21 + $depthIndex * 2);
+        // Each try node needs independent storage: finally bodies are
+        // compiled at their enclosing lexical depth and may contain nested
+        // try nodes whose exception paths execute before this one resumes.
+        $excSlot = $s->reserveTempSlot();
+        $savedExcSlot = $s->reserveTempSlot();
 
         $end = $s->label('try_end');
         $catchLabel = $s->label('try_catch');
