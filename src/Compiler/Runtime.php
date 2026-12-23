@@ -1468,6 +1468,10 @@ final class Runtime
             $asm->push(X64::RDI);
             $asm->push(X64::RSI);
             $asm->push(X64::RBX);
+            $asm->push(X64::R12);
+            // Keep the original OS payload pointer across allocator/copy calls.
+            // RDI/RSI/RCX/RDX/R8/R9/R10/R11 are caller-clobbered.
+            $asm->movRR(X64::R12, X64::RCX);
             // usable = [ptr - 16] (the size class written by rt_os_alloc).
             $asm->movRR(X64::R10, X64::RCX);
             $asm->subImm(X64::R10, 16);
@@ -1478,23 +1482,38 @@ final class Runtime
             $asm->movRR(X64::RDI, X64::RCX);      // ptr
             $asm->movRR(X64::RSI, X64::RDX);      // oldsize
             $asm->movRR(X64::RCX, X64::R8);       // newsize
-            $asm->subImm(X64::RSP, 32);             // keep SysV call-site RSP 16-byte aligned
+            $asm->subImm(X64::RSP, 40);             // six saved regs: align SysV call site
             $asm->call('rt_os_alloc');
-            $asm->addImm(X64::RSP, 32);
+            $asm->addImm(X64::RSP, 40);
             $asm->testRR(X64::RAX, X64::RAX);
             $asm->je('rt_os_realloc_done');
             $asm->movRR(X64::RBX, X64::RAX);      // new ptr
             $asm->movRR(X64::R8, X64::RSI);       // n = oldsize
             $asm->movRR(X64::RDX, X64::RDI);      // src = ptr
             $asm->movRR(X64::RCX, X64::RBX);      // dst = new
-            $asm->subImm(X64::RSP, 32);             // keep SysV call-site RSP 16-byte aligned
+            $asm->subImm(X64::RSP, 40);             // keep SysV call-site RSP 16-byte aligned
             $asm->call('rt_os_memcpy');
-            $asm->addImm(X64::RSP, 32);
+            $asm->addImm(X64::RSP, 40);
+            // size classes >= 1 MiB are dedicated mappings: mmap length is
+            // exactly size_class + 16. Smaller classes share the 1 MiB arena.
+            // Only unmap after replacement allocation and copy both succeeded.
+            $asm->movRR(X64::R10, X64::R12);
+            $asm->subImm(X64::R10, 16);           // old mapping base / OS header
+            $asm->movRFromMem0(X64::R11, X64::R10); // old size class
+            $asm->cmpImm(X64::R11, 1048576);
+            $asm->jb('rt_os_realloc_old_kept');
+            $asm->movRR(X64::RDI, X64::R10);
+            $asm->movRR(X64::RSI, X64::R11);
+            $asm->addImm(X64::RSI, 16);
+            $asm->movImm(X64::RAX, 11);            // SYS_munmap
+            $asm->syscall();
+            $asm->label('rt_os_realloc_old_kept');
             $asm->movRR(X64::RAX, X64::RBX);
             $asm->jmp('rt_os_realloc_done');
             $asm->label('rt_os_realloc_inplace');
             $asm->movRR(X64::RAX, X64::RCX);      // return ptr unchanged
             $asm->label('rt_os_realloc_done');
+            $asm->pop(X64::R12);
             $asm->pop(X64::RBX);
             $asm->pop(X64::RSI);
             $asm->pop(X64::RDI);
