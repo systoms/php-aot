@@ -7918,7 +7918,7 @@ if ($selftestTarget === 'elf') {
         runElfOsReallocRuntimeProbe($dir);
         echo "PASS  elf_os_realloc_runtime_probe\n";
         $pass++;
-    } catch (\\Throwable $e) {
+    } catch (\Throwable $e) {
         echo "FAIL  elf_os_realloc_runtime_probe: " . $e->getMessage() . "\n";
         $fail++;
     }
