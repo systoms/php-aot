@@ -11845,12 +11845,12 @@ final class Compiler
 
         while (!empty($stack)) {
             $node = array_pop($stack);
-            if ($node instanceof Stmt\\Function_ || $node instanceof Stmt\\ClassMethod
-                || $node instanceof Expr\\Closure || $node instanceof Expr\\ArrowFunction
-                || $node instanceof Stmt\\ClassLike) {
+            if ($node instanceof Stmt\Function_ || $node instanceof Stmt\ClassMethod
+                || $node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction
+                || $node instanceof Stmt\ClassLike) {
                 continue;
             }
-            if ($node instanceof Stmt\\TryCatch) {
+            if ($node instanceof Stmt\TryCatch) {
                 $key = (string) spl_object_id($node);
                 $scope->reserveTempSlot('try:' . $key . ':exception');
                 $scope->reserveTempSlot('try:' . $key . ':saved_exception');
