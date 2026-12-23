@@ -684,7 +684,7 @@ $box = new FinallyFreshHookBox();
 echo implode(',', $box->snapshot());
 SRC
     , 'fresh', 0],
-    , 'finally_return_final_property_hook_local_fresh_result' => [<<<'SRC'
+    'finally_return_final_property_hook_local_fresh_result' => [<<<'SRC'
 <?php
 final class FinallyLocalFreshHookBox {
     private array $storage = ['before'];
