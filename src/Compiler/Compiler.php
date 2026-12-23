@@ -136,6 +136,8 @@ final class Compiler
     private $methodsNeedingLsb = [];
     /** @var array<string,bool> getter hooks currently being ownership-classified */
     private $borrowedHookAnalysis = [];
+    /** @var bool true while proving method return ownership without local-variable dataflow */
+    private $borrowedMethodAnalysis = false;
     /** @var string|null property whose backing store is accessed inside a hook body */
     private $hookBackingProp = null;
     /** @var array<string,bool> realpaths already included with *_once */
@@ -4029,6 +4031,8 @@ final class Compiler
         // __get(), and ArrayAccess::offsetGet().
         $oldScope = $this->scope;
         $oldClass = $this->currentClass;
+        $oldBorrowedMethodAnalysis = $this->borrowedMethodAnalysis;
+        $this->borrowedMethodAnalysis = true;
         $this->scope = new Scope('borrowed_method_analysis');
         $this->scope->setType('this', $class);
         $this->currentClass = $class;
@@ -4066,6 +4070,7 @@ final class Compiler
         } finally {
             $this->scope = $oldScope;
             $this->currentClass = $oldClass;
+            $this->borrowedMethodAnalysis = $oldBorrowedMethodAnalysis;
         }
     }
 
@@ -4123,7 +4128,7 @@ final class Compiler
         // A throwing branch cannot produce the pending return value.
         if ($expr instanceof Expr\Throw_) return true;
 
-        if ($expr instanceof Expr\Variable
+        if (($expr instanceof Expr\Variable && !$this->borrowedMethodAnalysis)
             || $expr instanceof Expr\StaticPropertyFetch
             || $this->isDirectBorrowedPropertyRead($expr)
             || $this->isBorrowedPropertyHookRead($expr)
