@@ -1478,18 +1478,18 @@ final class Runtime
             $asm->movRR(X64::RDI, X64::RCX);      // ptr
             $asm->movRR(X64::RSI, X64::RDX);      // oldsize
             $asm->movRR(X64::RCX, X64::R8);       // newsize
-            $asm->subImm(X64::RSP, 40);
+            $asm->subImm(X64::RSP, 32);             // keep SysV call-site RSP 16-byte aligned
             $asm->call('rt_os_alloc');
-            $asm->addImm(X64::RSP, 40);
+            $asm->addImm(X64::RSP, 32);
             $asm->testRR(X64::RAX, X64::RAX);
             $asm->je('rt_os_realloc_done');
             $asm->movRR(X64::RBX, X64::RAX);      // new ptr
             $asm->movRR(X64::R8, X64::RSI);       // n = oldsize
             $asm->movRR(X64::RDX, X64::RDI);      // src = ptr
             $asm->movRR(X64::RCX, X64::RBX);      // dst = new
-            $asm->subImm(X64::RSP, 40);
+            $asm->subImm(X64::RSP, 32);             // keep SysV call-site RSP 16-byte aligned
             $asm->call('rt_os_memcpy');
-            $asm->addImm(X64::RSP, 40);
+            $asm->addImm(X64::RSP, 32);
             $asm->movRR(X64::RAX, X64::RBX);
             $asm->jmp('rt_os_realloc_done');
             $asm->label('rt_os_realloc_inplace');
