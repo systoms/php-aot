@@ -378,6 +378,97 @@ function runBumpAllocatorRuntimeProbe(string $dir): void
     }
 }
 
+/**
+ * Execute the ELF OS allocator realloc path directly. This distinguishes
+ * capacity-preserving in-place shrink from allocate-copy growth and verifies
+ * that the old payload survives a move across size classes.
+ */
+function runElfOsReallocRuntimeProbe(string $dir): void
+{
+    $asm = new X64();
+    $data = new DataSection();
+    $data->add(str_repeat("\0", 8), '__aot_class_table');
+    $data->add(str_repeat("\0", 8), '__aot_class_props');
+    Runtime::emit($asm, $data, 'elf');
+
+    $asm->label('_start');
+    // A 32-byte block must remain in place when the requested size shrinks.
+    $asm->movImm(X64::RCX, 32);
+    $asm->call('rt_os_alloc');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('elf_realloc_probe_fail_alloc');
+    $asm->movRR(X64::R12, X64::RAX);
+    $asm->movImm(X64::R11, 0x12345678);
+    $asm->movMem0FromR(X64::RAX, X64::R11);
+
+    $asm->movRR(X64::RCX, X64::RAX);
+    $asm->movImm(X64::RDX, 32);
+    $asm->movImm(X64::R8, 24);
+    $asm->call('rt_os_realloc');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('elf_realloc_probe_fail_shrink');
+    $asm->cmpRR(X64::RAX, X64::R12);
+    $asm->jne('elf_realloc_probe_fail_inplace');
+    $asm->movRFromMem0(X64::R11, X64::RAX);
+    $asm->cmpImm(X64::R11, 0x12345678);
+    $asm->jne('elf_realloc_probe_fail_payload');
+
+    // Growing beyond the 32-byte class must move and preserve the old bytes.
+    $asm->movRR(X64::RCX, X64::RAX);
+    $asm->movImm(X64::RDX, 32);
+    $asm->movImm(X64::R8, 64);
+    $asm->call('rt_os_realloc');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('elf_realloc_probe_fail_grow');
+    $asm->cmpRR(X64::RAX, X64::R12);
+    $asm->je('elf_realloc_probe_fail_move');
+    $asm->movRFromMem0(X64::R11, X64::RAX);
+    $asm->cmpImm(X64::R11, 0x12345678);
+    $asm->jne('elf_realloc_probe_fail_payload');
+    $asm->movRR(X64::R10, X64::RAX);
+    $asm->subImm(X64::R10, 16);
+    $asm->movRFromMem0(X64::R11, X64::R10);
+    $asm->cmpImm(X64::R11, 64);
+    $asm->jne('elf_realloc_probe_fail_capacity');
+
+    $asm->movImm(X64::RCX, 0);
+    $asm->call('rt_os_exit');
+    $asm->byte(0xCC);
+
+    foreach ([
+        'elf_realloc_probe_fail_alloc' => 1,
+        'elf_realloc_probe_fail_shrink' => 2,
+        'elf_realloc_probe_fail_inplace' => 3,
+        'elf_realloc_probe_fail_payload' => 4,
+        'elf_realloc_probe_fail_grow' => 5,
+        'elf_realloc_probe_fail_move' => 6,
+        'elf_realloc_probe_fail_capacity' => 7,
+    ] as $label => $exitCode) {
+        $asm->label($label);
+        $asm->movImm(X64::RCX, $exitCode);
+        $asm->call('rt_os_exit');
+        $asm->byte(0xCC);
+    }
+
+    $imports = Runtime::imports('elf');
+    $layout = ELF::layout($imports, strlen($asm->code()), strlen($data->blob()));
+    $overrides = [];
+    foreach ($data->offsets() as $label => $offset) {
+        $overrides[$label] = $layout['dataFileOff'] + $offset;
+    }
+    $asm->link(0x1000, $overrides);
+    $binary = ELF::build($asm->code(), $imports, $data->blob(), $asm->labels()['_start']);
+    $exe = $dir . '/elf_os_realloc_probe';
+    if (file_put_contents($exe, $binary) !== strlen($binary)) {
+        throw new RuntimeException('could not write ELF OS realloc probe executable');
+    }
+    $result = runExe($exe, 'elf');
+    @unlink($exe);
+    if ($result['code'] !== 0) {
+        throw new RuntimeException('ELF OS realloc runtime probe failed with exit code ' . $result['code']);
+    }
+}
+
 $tests = [
     'arithmetic' => ["<?php echo 40+2;", "42", 0],
     'submuldiv'  => ["<?php echo 20-3; echo 6*7; echo 100/4; echo 17%5;", "1742252", 0],
@@ -7822,6 +7913,16 @@ if (!is_dir($dir) && !@mkdir($dir, 0777, true) && !is_dir($dir)) {
 
 $pass = 0;
 $fail = 0;
+if ($selftestTarget === 'elf') {
+    try {
+        runElfOsReallocRuntimeProbe($dir);
+        echo "PASS  elf_os_realloc_runtime_probe\n";
+        $pass++;
+    } catch (\\Throwable $e) {
+        echo "FAIL  elf_os_realloc_runtime_probe: " . $e->getMessage() . "\n";
+        $fail++;
+    }
+}
 if ($selftestTarget === 'pe') {
     try {
         runBumpAllocatorRuntimeProbe($dir);
