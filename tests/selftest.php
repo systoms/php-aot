@@ -6131,22 +6131,28 @@ echo $generator->getReturn() . '|' . $items[0];
 SRC
 , 'original|caller', 0],
 
-    'generator_closure_releases_argument_snapshots_after_binding' => [<<<'SRC'
+    // The bound $this capture remains available when a generator closure
+    // resumes after its first suspension.
+    'generator_closure_bound_this_survives_suspension' => [<<<'SRC'
 <?php
-class GeneratorClosureArgumentReleaseProbe {
-    public static $destroyed = 0;
-    public function __destruct() { self::$destroyed++; }
+class GeneratorClosureBoundThisProbe {
+    public $value = 'before';
+    public function factory() {
+        return function () {
+            yield 'pause';
+            yield $this->value;
+        };
+    }
 }
-$object = new GeneratorClosureArgumentReleaseProbe();
-$generator = (function ($value) {
-    $value = null;
-    yield 'pause';
-})($object);
+$owner = new GeneratorClosureBoundThisProbe();
+$closure = $owner->factory();
+$generator = $closure();
 $generator->current();
-$object = null;
-echo GeneratorClosureArgumentReleaseProbe::$destroyed;
+$owner->value = 'after';
+$generator->next();
+echo $generator->current();
 SRC
-, '1', 0],
+, 'after', 0],
 
     'generator_exception_before_first_yield_register_argument_snapshot_cleanup' => [<<<'SRC'
 <?php

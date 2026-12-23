@@ -2800,6 +2800,8 @@ final class Compiler
 
         if ($thisSlot !== null) {
             $asm->movToBp($scope->slot($thisSlot), X64::RCX);
+            // The frame owns its receiver slot independently of the caller.
+            $this->emitShareSlot($scope->slot($thisSlot));
         }
         $this->emitParamBinding($params, $scope, $argRegs);
         if ($isGenerator) {
@@ -3842,14 +3844,16 @@ final class Compiler
 
         // Save the closure object and protect capture/parameter binding.
         $asm->movToBp($scope->slot('__closure'), X64::RCX);
+        // The closure receiver is a frame-owned value, not a borrowed alias.
+        $this->emitShareSlot($scope->slot('__closure'));
         $frameExceptionLabel = $scope->label('frame_exception');
         $this->emitFrameHandlerPush($scope, $frameExceptionLabel);
         foreach ($clo['captures'] as $i => $capName) {
             $asm->movRFromBp(X64::R10, $scope->slot('__closure'));
             $asm->movRFromMem32(X64::R10, X64::R10, Value::CLOSURE_CAPTURES_OFFSET + $i * 8);
             $asm->movToBp($scope->slot($capName), X64::R10);
-            if (!isset($byRefSet[$capName]) && $capName !== 'this') {
-                // The local slot becomes another owner of the captured array.
+            if (!isset($byRefSet[$capName])) {
+                // The local slot becomes another owner of the captured value.
                 $this->emitShareSlot($scope->slot($capName));
             }
         }
