@@ -4756,6 +4756,25 @@ final class Compiler
      * Uses scratch slots for array ptr / index / length. The iteration value is
      * read via rt_array_get so it works with the tagged array representation.
      */
+    /** Collect simple variables bound by reference in a nested list pattern. */
+    private function byRefListTargetNames(Expr\List_ $list): array
+    {
+        $names = [];
+        $stack = [$list];
+        while (!empty($stack)) {
+            $current = array_pop($stack);
+            foreach ($current->items as $item) {
+                if (!($item instanceof Node\ArrayItem)) continue;
+                if ($item->byRef && $item->value instanceof Expr\Variable
+                    && is_string($item->value->name)) {
+                    $names[$item->value->name] = true;
+                }
+                if ($item->value instanceof Expr\List_) $stack[] = $item->value;
+            }
+        }
+        return array_keys($names);
+    }
+
     /** Whether a destructuring target contains a by-reference item. */
     private function listContainsByRefItem(Expr\List_ $list): bool
     {
@@ -4841,6 +4860,18 @@ final class Compiler
             $this->compileExpr($node->expr);
             $asm->movToBp($ptrSlot, X64::RAX);
             $this->emitShareSlot($ptrSlot);
+        }
+
+        // Bind reference targets before entering the loop body. This must
+        // happen after evaluating the iterable: even an empty array leaves
+        // the loop variable boxed, while code before the foreach still uses
+        // its original unboxed representation.
+        if ($byRefVariable) {
+            $this->emitBoxVar($node->valueVar->name);
+        } elseif ($byRefDestructure) {
+            foreach ($this->byRefListTargetNames($node->valueVar) as $targetName) {
+                $this->emitBoxVar($targetName);
+            }
         }
 
         $iterCls = $this->inferClass($node->expr);
@@ -12545,28 +12576,6 @@ final class Compiler
                 || $n instanceof Stmt\Interface_ || $n instanceof Stmt\Trait_
                 || $n instanceof Stmt\Enum_) {
                 continue;
-            }
-            // A by-reference foreach variable is used as a box throughout
-            // the surrounding routine, including after the loop. Pre-box it
-            // before code generation so an empty iterable (whose body never
-            // executes) still leaves a valid boxed variable representation.
-            if ($n instanceof Stmt\Foreach_ && !empty($n->byRef)) {
-                if ($n->valueVar instanceof Expr\Variable && is_string($n->valueVar->name)) {
-                    $names[$n->valueVar->name] = true;
-                } elseif ($n->valueVar instanceof Expr\List_) {
-                    $listStack = [$n->valueVar];
-                    while (!empty($listStack)) {
-                        $list = array_pop($listStack);
-                        foreach ($list->items as $item) {
-                            if (!($item instanceof Node\ArrayItem)) continue;
-                            if ($item->byRef && $item->value instanceof Expr\Variable
-                                && is_string($item->value->name)) {
-                                $names[$item->value->name] = true;
-                            }
-                            if ($item->value instanceof Expr\List_) $listStack[] = $item->value;
-                        }
-                    }
-                }
             }
             if ($n instanceof Expr\Closure) {
                 foreach ($n->uses as $use) {
