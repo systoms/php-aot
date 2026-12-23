@@ -41,6 +41,13 @@ check finally_nested '123' 'try { echo "1"; try { echo "2"; } finally { echo "3"
 # --- file I/O via syscalls (openat/read/write/lseek/close) ---
 check file_roundtrip 'hello|5|1|' 'file_put_contents("/tmp/aot_fio.txt","hello"); $d=file_get_contents("/tmp/aot_fio.txt"); echo $d,"|",filesize("/tmp/aot_fio.txt"),"|",file_exists("/tmp/aot_fio.txt"),"|",file_exists("/tmp/aot_nope.txt");'
 
+# --- isolate argv/cwd/realpath before the combined regression case ---
+check argv_count       '1' 'echo count(argv());'
+check argv0_nonempty   '1' 'echo strlen(argv()[0]) > 0;'
+check cwd_nonempty     '1' 'echo strlen(getcwd()) > 0;'
+check realpath_abs     '1' 'echo realpath("/a/b/../c/./d") === "/c/d";'
+check realpath_relative '1' 'echo realpath(".") === getcwd();'
+
 # --- argv() / getcwd() (informational: exact values depend on invocation) ---
 echo "--- argv / cwd / realpath (informational) ---"
 cat > "$TMP/info.php" <<'PHP'
