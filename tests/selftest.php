@@ -398,10 +398,45 @@ function runElfOsReallocRuntimeProbe(string $dir): void
     $asm->testRR(X64::RAX, X64::RAX);
     $asm->je('elf_realloc_probe_fail_alloc');
     $asm->movRR(X64::R12, X64::RAX);
+    // Small allocations carved from a shared chunk must not claim a standalone mapping.
+    $asm->movRR(X64::R10, X64::RAX);
+    $asm->subImm(X64::R10, 32);
+    $asm->movRFromMem0(X64::R11, X64::R10);
+    $asm->cmpImm(X64::R11, 32);
+    $asm->jne('elf_realloc_probe_fail_small_capacity');
+    $asm->movRFromMem32(X64::R11, X64::R10, 8);
+    $asm->testRR(X64::R11, X64::R11);
+    $asm->jne('elf_realloc_probe_fail_shared_base');
+    $asm->movRFromMem32(X64::R11, X64::R10, 16);
+    $asm->testRR(X64::R11, X64::R11);
+    $asm->jne('elf_realloc_probe_fail_shared_length');
+    $asm->movRFromMem32(X64::R11, X64::R10, 24);
+    $asm->testRR(X64::R11, X64::R11);
+    $asm->jne('elf_realloc_probe_fail_shared_kind');
     $asm->movImm(X64::R11, 0x12345678);
     $asm->movMem0FromR(X64::RAX, X64::R11);
 
-    $asm->movRR(X64::RCX, X64::RAX);
+    // A 1 MiB size class receives a dedicated mapping with explicit provenance.
+    $asm->movImm(X64::RCX, 1048576);
+    $asm->call('rt_os_alloc');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('elf_realloc_probe_fail_standalone_alloc');
+    $asm->movRR(X64::R10, X64::RAX);
+    $asm->subImm(X64::R10, 32);
+    $asm->movRFromMem0(X64::R11, X64::R10);
+    $asm->cmpImm(X64::R11, 1048576);
+    $asm->jne('elf_realloc_probe_fail_standalone_capacity');
+    $asm->movRFromMem32(X64::R11, X64::R10, 8);
+    $asm->cmpRR(X64::R11, X64::R10);
+    $asm->jne('elf_realloc_probe_fail_standalone_base');
+    $asm->movRFromMem32(X64::R11, X64::R10, 16);
+    $asm->cmpImm(X64::R11, 1048608);
+    $asm->jne('elf_realloc_probe_fail_standalone_length');
+    $asm->movRFromMem32(X64::R11, X64::R10, 24);
+    $asm->cmpImm(X64::R11, 1);
+    $asm->jne('elf_realloc_probe_fail_standalone_kind');
+
+    $asm->movRR(X64::RCX, X64::R12);
     $asm->movImm(X64::RDX, 32);
     $asm->movImm(X64::R8, 24);
     $asm->call('rt_os_realloc');
@@ -426,7 +461,7 @@ function runElfOsReallocRuntimeProbe(string $dir): void
     $asm->cmpImm(X64::R11, 0x12345678);
     $asm->jne('elf_realloc_probe_fail_payload');
     $asm->movRR(X64::R10, X64::RAX);
-    $asm->subImm(X64::R10, 16);
+    $asm->subImm(X64::R10, 32);
     $asm->movRFromMem0(X64::R11, X64::R10);
     $asm->cmpImm(X64::R11, 64);
     $asm->jne('elf_realloc_probe_fail_capacity');
@@ -443,6 +478,15 @@ function runElfOsReallocRuntimeProbe(string $dir): void
         'elf_realloc_probe_fail_grow' => 5,
         'elf_realloc_probe_fail_move' => 6,
         'elf_realloc_probe_fail_capacity' => 7,
+        'elf_realloc_probe_fail_small_capacity' => 8,
+        'elf_realloc_probe_fail_shared_base' => 9,
+        'elf_realloc_probe_fail_shared_length' => 10,
+        'elf_realloc_probe_fail_shared_kind' => 11,
+        'elf_realloc_probe_fail_standalone_alloc' => 12,
+        'elf_realloc_probe_fail_standalone_capacity' => 13,
+        'elf_realloc_probe_fail_standalone_base' => 14,
+        'elf_realloc_probe_fail_standalone_length' => 15,
+        'elf_realloc_probe_fail_standalone_kind' => 16,
     ] as $label => $exitCode) {
         $asm->label($label);
         $asm->movImm(X64::RCX, $exitCode);

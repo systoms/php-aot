@@ -1333,7 +1333,7 @@ final class Runtime
             $asm->ret();
         }
 
-        // ---- rt_os_alloc(RCX=size) -> 16-byte-aligned pointer ----
+        // ---- rt_os_alloc(RCX=size) -> 16-byte-aligned pointer with 32-byte ELF header ----
         if (self::$target === 'elf') {
             $asm->label('rt_os_alloc');
             $asm->push(X64::R9);
@@ -1354,9 +1354,9 @@ final class Runtime
             $asm->je('rt_os_alloc_size_overflow');
             $asm->jmp('rt_os_alloc_class');
             $asm->label('rt_os_alloc_class_done');
-            // total = size_class + 16 (both 16-aligned).
+            // total = size_class + 32 (capacity and provenance header; payload stays 16-aligned).
             $asm->movRR(X64::R10, X64::RBX);
-            $asm->addImm(X64::R10, 16);
+            $asm->addImm(X64::R10, 32);
             $asm->leaRip(X64::R9, '__aot_linux_cur');
             $asm->movRFromMem0(X64::R11, X64::R9);
             $asm->movRR(X64::RAX, X64::R11);
@@ -1368,8 +1368,13 @@ final class Runtime
             $asm->ja('rt_os_alloc_slow');
             $asm->movMem0FromR(X64::R9, X64::RAX);   // cur += total
             $asm->movMem0FromR(X64::R11, X64::RBX);  // [block] = size_class
+            // Existing-chunk allocations have no independently releasable mapping.
+            $asm->zero(X64::R10);
+            $asm->movMem32FromR(X64::R11, 8, X64::R10);  // mapping base = 0
+            $asm->movMem32FromR(X64::R11, 16, X64::R10); // mapping length = 0
+            $asm->movMem32FromR(X64::R11, 24, X64::R10); // kind = shared chunk
             $asm->movRR(X64::RAX, X64::R11);
-            $asm->addImm(X64::RAX, 16);              // return block + 16
+            $asm->addImm(X64::RAX, 32);              // return block + 32
             $asm->pop(X64::RBX);
             $asm->pop(X64::RSI);
             $asm->pop(X64::RDI);
@@ -1377,9 +1382,9 @@ final class Runtime
             $asm->pop(X64::R9);
             $asm->ret();
             $asm->label('rt_os_alloc_slow');
-            // chunk = max(size_class + 16, 1 MiB)
+            // chunk = max(size_class + 32, 1 MiB)
             $asm->movRR(X64::R11, X64::RBX);
-            $asm->addImm(X64::R11, 16);
+            $asm->addImm(X64::R11, 32);
             $asm->movImm(X64::R8, 1048576);
             $asm->cmpRR(X64::R11, X64::R8);
             $asm->jae('rt_os_alloc_big');
@@ -1404,7 +1409,7 @@ final class Runtime
             $asm->movRR(X64::R8, X64::RAX);       // block
             $asm->movRR(X64::R9, X64::R8);
             $asm->addRR(X64::R9, X64::RBX);       // block + size_class
-            $asm->addImm(X64::R9, 16);            // + header = cur
+            $asm->addImm(X64::R9, 32);            // + header = cur
             $asm->leaRip(X64::RDI, '__aot_linux_cur');
             $asm->movMem0FromR(X64::RDI, X64::R9);
             $asm->movRR(X64::R9, X64::R8);
@@ -1413,8 +1418,24 @@ final class Runtime
             $asm->leaRip(X64::RDI, '__aot_linux_end');
             $asm->movMem0FromR(X64::RDI, X64::R9);
             $asm->movMem0FromR(X64::R8, X64::RBX);// [block] = size_class
+            // A mapping larger than the shared 1 MiB chunk is dedicated to this block.
+            // Record its exact mmap provenance; shared chunks carry zeroes.
+            $asm->cmpImm(X64::R10, 1048576);
+            $asm->ja('rt_os_alloc_record_standalone');
+            $asm->zero(X64::R10);
+            $asm->movMem32FromR(X64::R8, 8, X64::R10);
+            $asm->movMem32FromR(X64::R8, 16, X64::R10);
+            $asm->movMem32FromR(X64::R8, 24, X64::R10);
+            $asm->jmp('rt_os_alloc_header_done');
+            $asm->label('rt_os_alloc_record_standalone');
+            $asm->movMem32FromR(X64::R8, 8, X64::R8);  // mapping base
+            $asm->movRFromMem0(X64::R10, X64::RSP);    // mapping length
+            $asm->movMem32FromR(X64::R8, 16, X64::R10);
+            $asm->movImm(X64::R10, 1);
+            $asm->movMem32FromR(X64::R8, 24, X64::R10); // dedicated mapping
+            $asm->label('rt_os_alloc_header_done');
             $asm->movRR(X64::RAX, X64::R8);
-            $asm->addImm(X64::RAX, 16);           // return block + 16
+            $asm->addImm(X64::RAX, 32);           // return block + 32
             $asm->addImm(X64::RSP, 8);            // pop saved chunk
             $asm->pop(X64::RBX);
             $asm->pop(X64::RSI);
@@ -1468,9 +1489,9 @@ final class Runtime
             $asm->push(X64::RDI);
             $asm->push(X64::RSI);
             $asm->push(X64::RBX);
-            // usable = [ptr - 16] (the size class written by rt_os_alloc).
+            // capacity = [ptr - 32]; the remaining header words record mapping provenance.
             $asm->movRR(X64::R10, X64::RCX);
-            $asm->subImm(X64::R10, 16);
+            $asm->subImm(X64::R10, 32);
             $asm->movRFromMem0(X64::R10, X64::R10);
             // If newsize fits the current class, grow in place (no copy/leak).
             $asm->cmpRR(X64::R10, X64::R8);
