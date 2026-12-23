@@ -11833,11 +11833,10 @@ final class Compiler
      */
     private function reserveTryExceptionSlots(array $nodes, Scope $scope): void
     {
-        // Keep a canonical structural path for every node. Source positions
-        // are the primary order, but synthetic nodes (and parser-generated
-        // nodes without positions) need a deterministic tie-breaker too.
-        // A traversal ordinal is insufficient because bootstrap and
-        // self-hosted AST walkers may visit siblings in different orders.
+        // Use only the structural AST path for ordering. Source-position
+        // attributes are not guaranteed to be preserved identically by the
+        // bootstrap and self-hosted parsers; mixing positioned and synthetic
+        // nodes can therefore reorder otherwise identical try constructs.
         $stack = [];
         foreach ($nodes as $index => $node) {
             if ($node instanceof Node) {
@@ -11858,11 +11857,7 @@ final class Compiler
                 continue;
             }
             if ($node instanceof Stmt\TryCatch) {
-                $tryNodes[] = [
-                    'node' => $node,
-                    'position' => (int) $node->getAttribute('startFilePos', -1),
-                    'path' => $path,
-                ];
+                $tryNodes[] = ['node' => $node, 'path' => $path];
             }
             foreach ($this->subNodeNames($node) as $name) {
                 $value = $node->$name;
@@ -11881,11 +11876,6 @@ final class Compiler
         }
 
         usort($tryNodes, static function (array $a, array $b): int {
-            $ap = $a['position'];
-            $bp = $b['position'];
-            if ($ap >= 0 && $bp >= 0 && $ap !== $bp) return $ap <=> $bp;
-            if ($ap >= 0 && $bp < 0) return -1;
-            if ($ap < 0 && $bp >= 0) return 1;
             return strcmp($a['path'], $b['path']);
         });
         foreach ($tryNodes as $entry) {
