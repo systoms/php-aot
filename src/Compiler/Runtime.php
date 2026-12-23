@@ -1489,33 +1489,15 @@ final class Runtime
             $asm->push(X64::RDI);
             $asm->push(X64::RSI);
             $asm->push(X64::RBX);
-            $asm->push(X64::R12);
-            $asm->push(X64::R13);
-            // Preserve old requested copy length and validate dedicated-map provenance.
-            $asm->movRR(X64::RSI, X64::RDX);
-            $asm->movRR(X64::R12, X64::RCX);
-            $asm->subImm(X64::R12, 32);
-            $asm->movRFromMem0(X64::R10, X64::R12); // old capacity
-            $asm->movRFromMem32(X64::R13, X64::R12, 8); // mapping base
-            $asm->movRFromMem32(X64::R11, X64::R12, 24); // allocation kind
-            $asm->cmpImm(X64::R11, 1);
-            $asm->jne('rt_os_realloc_no_old_mapping');
-            $asm->cmpRR(X64::R13, X64::R12);
-            $asm->jne('rt_os_realloc_no_old_mapping');
-            $asm->movRFromMem32(X64::R11, X64::R12, 16); // mapping length
-            $asm->movRR(X64::RDX, X64::R10);
-            $asm->addImm(X64::RDX, 32);
-            $asm->jb('rt_os_realloc_no_old_mapping');
-            $asm->cmpRR(X64::R11, X64::RDX);
-            $asm->jne('rt_os_realloc_no_old_mapping');
-            $asm->jmp('rt_os_realloc_mapping_checked');
-            $asm->label('rt_os_realloc_no_old_mapping');
-            $asm->zero(X64::R13); // shared chunks are never unmapped
-            $asm->label('rt_os_realloc_mapping_checked');
-            // If newsize fits the current class, grow in place (no copy/release).
+            // capacity = [ptr - 32]; the remaining header words record mapping provenance.
+            $asm->movRR(X64::R10, X64::RCX);
+            $asm->subImm(X64::R10, 32);
+            $asm->movRFromMem0(X64::R10, X64::R10);
+            // If newsize fits the current class, grow in place (no copy/leak).
             $asm->cmpRR(X64::R10, X64::R8);
             $asm->jae('rt_os_realloc_inplace');
             $asm->movRR(X64::RDI, X64::RCX);      // ptr
+            $asm->movRR(X64::RSI, X64::RDX);      // oldsize
             $asm->movRR(X64::RCX, X64::R8);       // newsize
             $asm->subImm(X64::RSP, 32);             // keep SysV call-site RSP 16-byte aligned
             $asm->call('rt_os_alloc');
@@ -1529,21 +1511,11 @@ final class Runtime
             $asm->subImm(X64::RSP, 32);             // keep SysV call-site RSP 16-byte aligned
             $asm->call('rt_os_memcpy');
             $asm->addImm(X64::RSP, 32);
-            // The replacement is populated; now release only a verified old dedicated mapping.
-            $asm->testRR(X64::R13, X64::R13);
-            $asm->je('rt_os_realloc_old_mapping_done');
-            $asm->movRFromMem32(X64::RSI, X64::R12, 16);
-            $asm->movRR(X64::RDI, X64::R13);
-            $asm->movImm(X64::RAX, 11); // SYS_munmap
-            $asm->syscall();             // failure leaves a safe leak, not a failed realloc
-            $asm->label('rt_os_realloc_old_mapping_done');
             $asm->movRR(X64::RAX, X64::RBX);
             $asm->jmp('rt_os_realloc_done');
             $asm->label('rt_os_realloc_inplace');
             $asm->movRR(X64::RAX, X64::RCX);      // return ptr unchanged
             $asm->label('rt_os_realloc_done');
-            $asm->pop(X64::R13);
-            $asm->pop(X64::R12);
             $asm->pop(X64::RBX);
             $asm->pop(X64::RSI);
             $asm->pop(X64::RDI);
