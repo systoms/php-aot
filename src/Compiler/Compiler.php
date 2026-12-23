@@ -2853,6 +2853,13 @@ final class Compiler
         $max = 0;
         $walk = function ($node, int $depth) use (&$walk, &$max): void {
             if (!($node instanceof Node)) return;
+            // Nested routines and classes own independent frames and reserve
+            // their pending-return slots when their bodies are emitted.
+            if ($node instanceof Stmt\Function_ || $node instanceof Stmt\ClassMethod
+                || $node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction
+                || $node instanceof Stmt\ClassLike) {
+                return;
+            }
             if ($node instanceof Stmt\TryCatch && $node->finally !== null) {
                 $depth++;
             }
@@ -3809,6 +3816,18 @@ final class Compiler
         }
         $this->predeclareVariables($scanNodes, $scope);
 
+        // Closures have independent frames just like named routines. Reserve
+        // their pending-return slots before sizing this frame.
+        $pendingReturnSlots = $this->maxFinallyNesting($scanNodes);
+        if ($pendingReturnSlots > 40) {
+            throw new \RuntimeException('Nested finally return preservation exceeds the supported scratch-slot depth');
+        }
+        for ($i = 0; $i < $pendingReturnSlots; $i++) {
+            $scope->reserveOwnedScratch(120 + $i);
+        }
+        $oldPendingReturnDepth = $this->pendingReturnDepth;
+        $this->pendingReturnDepth = 0;
+
         $oldGoto = $this->gotoLabels;
         $this->gotoLabels = [];
         $asm->label($label);
@@ -3874,6 +3893,7 @@ final class Compiler
 
         $this->currentReturnLabel = $oldReturn;
         $this->tryDepth = $oldTryDepth;
+        $this->pendingReturnDepth = $oldPendingReturnDepth;
         $this->gotoLabels = $oldGoto;
         $this->scope = $oldScope;
         $this->inGeneratorBody = $oldGenBody;

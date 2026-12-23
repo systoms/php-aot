@@ -811,6 +811,16 @@ function overridePendingArrayReturn() {
 echo implode(',', overridePendingArrayReturn());
 SRC
     , 'override', 0],
+    'finally_return_closure_array_snapshot' => [<<<'SRC'
+<?php
+$closure = function () {
+    $value = ['before'];
+    try { return $value; }
+    finally { $value[] = 'after'; }
+};
+echo implode(',', $closure());
+SRC
+    , 'before', 0],
     'finally_fresh_array_return_keeps_single_owner' => [<<<'SRC'
 <?php
 function freshArrayReturnAcrossFinally() {
