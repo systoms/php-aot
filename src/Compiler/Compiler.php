@@ -91,6 +91,8 @@ final class Compiler
     private $continueDepthStack = [];
     /** @var int number of active exception handlers at the current point */
     private $tryDepth = 0;
+    /** @var int nested try-state slot depth while emitting a frame */
+    private $trySlotDepth = 0;
     /** @var array<int,Node[]> active finally bodies keyed by handler depth */
     private $finallyByDepth = [];
     /** @var int nested pending-return owner depth while emitting inline finally bodies */
@@ -530,6 +532,7 @@ final class Compiler
         $this->breakDepthStack = [];
         $this->continueDepthStack = [];
         $this->tryDepth = 0;
+        $this->trySlotDepth = 0;
         $this->foreachDepth = 0;
         $this->currentClass = null;
         $this->currentReturnLabel = null;
@@ -2762,6 +2765,8 @@ final class Compiler
         $this->currentReturnLabel = $retLabel;
         $oldTryDepth = $this->tryDepth;
         $this->tryDepth = 0;
+        $oldTrySlotDepth = $this->trySlotDepth;
+        $this->trySlotDepth = 0;
         $scanNodes = $stmts ?? [];
         foreach ($params as $param) {
             if ($param->default !== null) $scanNodes[] = $param->default;
@@ -2844,6 +2849,7 @@ final class Compiler
 
         $this->currentReturnLabel = $oldReturn;
         $this->tryDepth = $oldTryDepth;
+        $this->trySlotDepth = $oldTrySlotDepth;
         $this->pendingReturnDepth = $oldPendingReturnDepth;
         $this->gotoLabels = $oldGoto;
         $this->scope = $oldScope;
@@ -3810,6 +3816,8 @@ final class Compiler
         $this->currentReturnLabel = $retLabel;
         $oldTryDepth = $this->tryDepth;
         $this->tryDepth = 0;
+        $oldTrySlotDepth = $this->trySlotDepth;
+        $this->trySlotDepth = 0;
         $scanNodes = $clo['stmts'] ?? [];
         if (isset($clo['arrowExpr']) && $clo['arrowExpr'] !== null) {
             $scanNodes = array_merge($scanNodes, [$clo['arrowExpr']]);
@@ -3909,6 +3917,7 @@ final class Compiler
 
         $this->currentReturnLabel = $oldReturn;
         $this->tryDepth = $oldTryDepth;
+        $this->trySlotDepth = $oldTrySlotDepth;
         $this->pendingReturnDepth = $oldPendingReturnDepth;
         $this->gotoLabels = $oldGoto;
         $this->scope = $oldScope;
@@ -3930,6 +3939,8 @@ final class Compiler
         $this->currentReturnLabel = $retLabel;
         $oldTryDepth = $this->tryDepth;
         $this->tryDepth = 0;
+        $oldTrySlotDepth = $this->trySlotDepth;
+        $this->trySlotDepth = 0;
         $this->predeclareVariables($this->mainAst, $scope);
         $this->reserveTryExceptionSlots($this->mainAst, $scope);
         foreach ($this->globalVars as $gname => $glabel) {
@@ -3968,6 +3979,7 @@ final class Compiler
 
         $this->currentReturnLabel = $oldReturn;
         $this->tryDepth = $oldTryDepth;
+        $this->trySlotDepth = $oldTrySlotDepth;
         $this->gotoLabels = $oldGoto;
     }
 
@@ -11833,13 +11845,12 @@ final class Compiler
      */
     private function reserveTryExceptionSlots(array $nodes, Scope $scope): void
     {
-        // Walk the AST in canonical pre-order. Push children in reverse so the
-        // LIFO worklist visits source-order children without relying on sorting,
-        // callbacks, or string-comparison behavior in the self-hosted runtime.
+        // Count try nodes, but do not assign slots in traversal order. The
+        // self-hosted runtime must reserve identical frame offsets even if
+        // associative-array iteration details differ between host and stage1.
+        $count = 0;
         $stack = [];
-        $rootKeys = array_keys($nodes);
-        for ($i = count($rootKeys) - 1; $i >= 0; $i--) {
-            $node = $nodes[$rootKeys[$i]];
+        foreach ($nodes as $node) {
             if ($node instanceof Node) $stack[] = $node;
         }
 
@@ -11850,26 +11861,28 @@ final class Compiler
                 || $node instanceof Stmt\ClassLike) {
                 continue;
             }
-            if ($node instanceof Stmt\TryCatch) {
-                $key = (string) spl_object_id($node);
-                $scope->reserveTempSlot('try:' . $key . ':exception');
-                $scope->reserveTempSlot('try:' . $key . ':saved_exception');
+            if ($node instanceof Stmt\TryCatch
+                && (!empty($node->catches) || $node->finally !== null)) {
+                $count++;
             }
-
-            $names = $this->subNodeNames($node);
-            for ($nameIndex = count($names) - 1; $nameIndex >= 0; $nameIndex--) {
-                $name = $names[$nameIndex];
+            foreach ($this->subNodeNames($node) as $name) {
                 $value = $node->$name;
                 if ($value instanceof Node) {
                     $stack[] = $value;
                 } elseif (is_array($value)) {
-                    $childKeys = array_keys($value);
-                    for ($childIndex = count($childKeys) - 1; $childIndex >= 0; $childIndex--) {
-                        $child = $value[$childKeys[$childIndex]];
+                    foreach ($value as $child) {
                         if ($child instanceof Node) $stack[] = $child;
                     }
                 }
             }
+        }
+
+        // Slots are keyed by compile-time nesting depth. Sibling try nodes
+        // safely reuse a pair; nested try/finally constructs never do.
+        for ($depth = 0; $depth < $count; $depth++) {
+            $key = 'try:depth:' . $depth;
+            $scope->reserveTempSlot($key . ':exception');
+            $scope->reserveTempSlot($key . ':saved_exception');
         }
     }
 
@@ -11886,10 +11899,12 @@ final class Compiler
             return;
         }
 
-        // These slots were reserved during the pre-frame-size AST scan.
-        $trySlotKey = (string) spl_object_id($node);
-        $excSlot = $s->tempSlot('try:' . $trySlotKey . ':exception');
-        $savedExcSlot = $s->tempSlot('try:' . $trySlotKey . ':saved_exception');
+        // Reuse slots across siblings, but keep every nested try independent.
+        $slotDepth = $this->trySlotDepth;
+        $slotKey = 'try:depth:' . $slotDepth;
+        $excSlot = $s->tempSlot($slotKey . ':exception');
+        $savedExcSlot = $s->tempSlot($slotKey . ':saved_exception');
+        $this->trySlotDepth++;
 
         $end = $s->label('try_end');
         $catchLabel = $s->label('try_catch');
@@ -11996,6 +12011,7 @@ final class Compiler
             $asm->addImm(X64::RSP, 32);
         }
         $asm->label($end);
+        $this->trySlotDepth--;
     }
 
     /**
