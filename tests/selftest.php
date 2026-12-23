@@ -436,6 +436,20 @@ function runElfOsReallocRuntimeProbe(string $dir): void
     $asm->cmpImm(X64::R11, 1);
     $asm->jne('elf_realloc_probe_fail_standalone_kind');
 
+    // Dedicated bump allocations may be unmapped; shared-chunk pointers may not.
+    $asm->movImm(X64::RCX, 1048576);
+    $asm->call('rt_alloc_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('elf_realloc_probe_fail_bump_alloc');
+    $asm->movRR(X64::RCX, X64::RAX);
+    $asm->call('rt_free_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('elf_realloc_probe_fail_bump_free');
+    $asm->movRR(X64::RCX, X64::R12);
+    $asm->call('rt_free_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->jne('elf_realloc_probe_fail_shared_free');
+
     $asm->movRR(X64::RCX, X64::R12);
     $asm->movImm(X64::RDX, 32);
     $asm->movImm(X64::R8, 24);
@@ -487,6 +501,9 @@ function runElfOsReallocRuntimeProbe(string $dir): void
         'elf_realloc_probe_fail_standalone_base' => 14,
         'elf_realloc_probe_fail_standalone_length' => 15,
         'elf_realloc_probe_fail_standalone_kind' => 16,
+        'elf_realloc_probe_fail_bump_alloc' => 17,
+        'elf_realloc_probe_fail_bump_free' => 18,
+        'elf_realloc_probe_fail_shared_free' => 19,
     ] as $label => $exitCode) {
         $asm->label($label);
         $asm->movImm(X64::RCX, $exitCode);

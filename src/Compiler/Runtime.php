@@ -1342,7 +1342,7 @@ final class Runtime
             $asm->push(X64::RSI);
             $asm->push(X64::RBX);
             // size_class = next power of two >= requested size (min 32). The
-            // 16-byte header in front of the block stores this capacity so
+            // 32-byte header in front of the block stores capacity and mapping provenance so
             // rt_os_realloc can grow in place instead of alloc+copy+leak on
             // every append (the byte-by-byte code buffer would leak O(n^2)).
             $asm->movImm(X64::RBX, 32);
@@ -1844,15 +1844,45 @@ final class Runtime
     }
 
     /**
-     * rt_free_bump(RCX=payload) -> HeapFree result, or zero for unsupported
-     * pointers. PE-only: accepts standalone big-block descriptors, never
-     * shared bump chunks. ELF arena allocations are intentionally rejected.
+     * rt_free_bump(RCX=payload) -> 1 on release, zero if unsupported/failed.
+     * PE accepts standalone HeapAlloc descriptors; ELF accepts only dedicated
+     * mmap blocks with matching base/length metadata. Shared chunks are rejected.
      */
     private static function emitFreeBump(X64 $asm): void
     {
         $asm->label('rt_free_bump');
         if (self::$target === 'elf') {
+            // Only a live dedicated mapping can be released. Shared-chunk
+            // payloads have zero provenance and must never reach munmap.
+            $asm->push(X64::RDI);
+            $asm->push(X64::RSI);
             $asm->zero(X64::RAX);
+            $asm->movRR(X64::R10, X64::RCX);
+            $asm->testRR(X64::R10, X64::R10);
+            $asm->je('rt_free_bump_elf_done');
+            $asm->subImm(X64::R10, 32);
+            $asm->movRFromMem32(X64::RDI, X64::R10, 8);
+            $asm->cmpRR(X64::RDI, X64::R10);
+            $asm->jne('rt_free_bump_elf_done');
+            $asm->movRFromMem32(X64::RSI, X64::R10, 16);
+            $asm->testRR(X64::RSI, X64::RSI);
+            $asm->je('rt_free_bump_elf_done');
+            $asm->movRFromMem0(X64::R8, X64::R10);
+            $asm->addImm(X64::R8, 32);
+            $asm->jb('rt_free_bump_elf_done');
+            $asm->cmpRR(X64::RSI, X64::R8);
+            $asm->jne('rt_free_bump_elf_done');
+            $asm->movRFromMem32(X64::R11, X64::R10, 24);
+            $asm->cmpImm(X64::R11, 1);
+            $asm->jne('rt_free_bump_elf_done');
+            $asm->movImm(X64::RAX, 11);
+            $asm->syscall();
+            $asm->testRR(X64::RAX, X64::RAX);
+            $asm->jne('rt_free_bump_elf_done');
+            $asm->movImm(X64::RAX, 1);
+            $asm->label('rt_free_bump_elf_done');
+            $asm->pop(X64::RSI);
+            $asm->pop(X64::RDI);
             $asm->ret();
             return;
         }
