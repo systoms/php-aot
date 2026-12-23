@@ -2767,6 +2767,7 @@ final class Compiler
             if ($param->default !== null) $scanNodes[] = $param->default;
         }
         $this->predeclareVariables($scanNodes, $scope);
+        $this->reserveTryExceptionSlots($scanNodes, $scope);
 
         // Reserve managed scratch slots before frame sizing. Each nested
         // finally can suspend one pending return while compiling another.
@@ -3817,6 +3818,7 @@ final class Compiler
             if ($param->default !== null) $scanNodes[] = $param->default;
         }
         $this->predeclareVariables($scanNodes, $scope);
+        $this->reserveTryExceptionSlots($scanNodes, $scope);
 
         // Closures have independent frames just like named routines. Reserve
         // their pending-return slots before sizing this frame.
@@ -3929,6 +3931,7 @@ final class Compiler
         $oldTryDepth = $this->tryDepth;
         $this->tryDepth = 0;
         $this->predeclareVariables($this->mainAst, $scope);
+        $this->reserveTryExceptionSlots($this->mainAst, $scope);
         foreach ($this->globalVars as $gname => $glabel) {
             $scope->aliasGlobal($gname, $glabel);
         }
@@ -11824,6 +11827,36 @@ final class Compiler
         $this->tryDepth = $savedDepth;
     }
 
+    /**
+     * Reserve independent exception-state slots for every try node in this
+     * frame before frameSize() is emitted. Nested routines own their slots.
+     */
+    private function reserveTryExceptionSlots(array $nodes, Scope $scope): void
+    {
+        $stack = [];
+        foreach ($nodes as $node) if ($node instanceof Node) $stack[] = $node;
+        while (!empty($stack)) {
+            $node = array_pop($stack);
+            if ($node instanceof Stmt\Function_ || $node instanceof Stmt\ClassMethod
+                || $node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction
+                || $node instanceof Stmt\ClassLike) {
+                continue;
+            }
+            if ($node instanceof Stmt\TryCatch) {
+                $key = (string) spl_object_id($node);
+                $scope->reserveTempSlot('try:' . $key . ':exception');
+                $scope->reserveTempSlot('try:' . $key . ':saved_exception');
+            }
+            foreach ($this->subNodeNames($node) as $name) {
+                $value = $node->$name;
+                if ($value instanceof Node) $stack[] = $value;
+                elseif (is_array($value)) {
+                    foreach ($value as $item) if ($item instanceof Node) $stack[] = $item;
+                }
+            }
+        }
+    }
+
     private function compileTryCatch(Stmt\TryCatch $node): void
     {
         $asm = $this->asm;
@@ -11837,11 +11870,10 @@ final class Compiler
             return;
         }
 
-        // Each try node needs independent storage: finally bodies are
-        // compiled at their enclosing lexical depth and may contain nested
-        // try nodes whose exception paths execute before this one resumes.
-        $excSlot = $s->reserveTempSlot();
-        $savedExcSlot = $s->reserveTempSlot();
+        // These slots were reserved during the pre-frame-size AST scan.
+        $trySlotKey = (string) spl_object_id($node);
+        $excSlot = $s->tempSlot('try:' . $trySlotKey . ':exception');
+        $savedExcSlot = $s->tempSlot('try:' . $trySlotKey . ':saved_exception');
 
         $end = $s->label('try_end');
         $catchLabel = $s->label('try_catch');

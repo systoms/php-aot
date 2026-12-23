@@ -83,6 +83,9 @@ final class Scope
     /** @var array<int,bool> scratch slots that hold managed frame-owned PHP values */
     private $ownedScratchSlots = [];
 
+    /** @var array<string,int> compiler temporary slots reserved before frame sizing */
+    private $tempSlots = [];
+
     /** @var int number of scratch slots reserved for temporary expression values */
     const SCRATCH_SLOTS = 160;
 
@@ -116,11 +119,22 @@ final class Scope
      * Unlike fixed scratch slots, this slot cannot alias another nested
      * construct emitted while the current construct is suspended.
      */
-    public function reserveTempSlot(): int
+    public function reserveTempSlot(string $key): int
     {
+        if (isset($this->tempSlots[$key])) return $this->tempSlots[$key];
         $slot = $this->nextSlot;
         $this->nextSlot -= 8;
+        $this->tempSlots[$key] = $slot;
         return $slot;
+    }
+
+    /** Return a compiler temporary slot reserved before frame sizing. */
+    public function tempSlot(string $key): int
+    {
+        if (!isset($this->tempSlots[$key])) {
+            throw new \RuntimeException("Temporary frame slot was not reserved: {$key}");
+        }
+        return $this->tempSlots[$key];
     }
 
     public function slot(string $name): int
