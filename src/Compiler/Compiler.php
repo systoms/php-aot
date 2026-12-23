@@ -12546,6 +12546,28 @@ final class Compiler
                 || $n instanceof Stmt\Enum_) {
                 continue;
             }
+            // A by-reference foreach variable is used as a box throughout
+            // the surrounding routine, including after the loop. Pre-box it
+            // before code generation so an empty iterable (whose body never
+            // executes) still leaves a valid boxed variable representation.
+            if ($n instanceof Stmt\Foreach_ && !empty($n->byRef)) {
+                if ($n->valueVar instanceof Expr\Variable && is_string($n->valueVar->name)) {
+                    $names[$n->valueVar->name] = true;
+                } elseif ($n->valueVar instanceof Expr\List_) {
+                    $listStack = [$n->valueVar];
+                    while (!empty($listStack)) {
+                        $list = array_pop($listStack);
+                        foreach ($list->items as $item) {
+                            if (!($item instanceof Node\ArrayItem)) continue;
+                            if ($item->byRef && $item->value instanceof Expr\Variable
+                                && is_string($item->value->name)) {
+                                $names[$item->value->name] = true;
+                            }
+                            if ($item->value instanceof Expr\List_) $listStack[] = $item->value;
+                        }
+                    }
+                }
+            }
             if ($n instanceof Expr\Closure) {
                 foreach ($n->uses as $use) {
                     if (!empty($use->byRef) && $use->var instanceof Expr\Variable
