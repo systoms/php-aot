@@ -899,7 +899,7 @@ SRC
     'elseifchain' => ["<?php function h(\$a,\$b){ if(\$a>\$b) return \"G\"; elseif(\$a<\$b) return \"L\"; else return \"E\"; } echo h(3,1),h(1,3),h(2,2);", "GLE", 0],
     'useroverride' => ["<?php function strtolower(\$s){ return \"U:\" . \$s; } echo strtolower(\"Abc\");", "U:Abc", 0],
     'stdstrings1' => ["<?php echo substr(\"hello\",1,3),\"|\",substr(\"hello\",-2),\"|\",substr(\"hello\",2,0),\"|\"; echo strtoupper(\"aBc\"),\",\",strtolower(\"AbC\"),\"|\"; echo trim(\"  x  \"),\",\",trim(\"--x--\",\"-\"),\",\",ltrim(\"  y\"),\",\",rtrim(\"z  \"),\"|\"; echo str_repeat(\"ab\",3),\",\",str_replace(\"l\",\"L\",\"hello\"),\"|\"; echo \"\" . strpos(\"hello\",\"l\") . \",\" . strpos(\"hello\",\"l\",3) . \",\" . (strpos(\"hello\",\"z\")===false?\"N\":\"F\") . \"|\"; echo implode(\"-\", explode(\",\", \"a,b,c\")),\",\",implode(\"+\", [1,2,3]),\"|\"; echo (str_contains(\"abc\",\"bc\")?\"T\":\"F\") . (str_starts_with(\"abc\",\"ab\")?\"T\":\"F\") . (str_ends_with(\"abc\",\"bc\")?\"T\":\"F\"),\"|\";", "ell|lo||ABC,abc|x,x,y,z|ababab,heLLo|2,3,N|a-b-c,1+2+3|TTT|", 0],
-    'string_realloc_releases_previous_dedicated_mapping' => [<<<'SRC'
+    'string_realloc_preserves_large_payload' => [<<<'SRC'
 <?php
 $value = str_repeat('a', 1048575);
 $value .= str_repeat('b', 1048576);

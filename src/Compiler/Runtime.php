@@ -1490,21 +1490,6 @@ final class Runtime
             $asm->subImm(X64::RSP, 40);
             $asm->call('rt_os_memcpy');
             $asm->addImm(X64::RSP, 40);
-            // A size class >= 1 MiB owns a dedicated mmap region: rt_os_alloc
-            // maps exactly size_class + 16 bytes and publishes cur == end.
-            // Once the replacement is allocated and copied, the old mapping
-            // can therefore be unmapped without touching a shared arena chunk.
-            $asm->movRR(X64::R10, X64::RDI);
-            $asm->subImm(X64::R10, 16);           // old OS allocation header
-            $asm->movRFromMem0(X64::R11, X64::R10); // old size class
-            $asm->cmpImm(X64::R11, 1048576);
-            $asm->jb('rt_os_realloc_old_kept');
-            $asm->movRR(X64::RDI, X64::R10);      // mmap base
-            $asm->movRR(X64::RSI, X64::R11);
-            $asm->addImm(X64::RSI, 16);           // exact dedicated mapping length
-            $asm->movImm(X64::RAX, 11);            // SYS_munmap
-            $asm->syscall();
-            $asm->label('rt_os_realloc_old_kept');
             $asm->movRR(X64::RAX, X64::RBX);
             $asm->jmp('rt_os_realloc_done');
             $asm->label('rt_os_realloc_inplace');
