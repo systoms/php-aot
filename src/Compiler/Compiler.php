@@ -3855,6 +3855,16 @@ final class Compiler
         }
         // User args in RDX,R8,R9.
         $this->emitParamBinding($clo['params'], $scope, [X64::RDX, X64::R8, X64::R9]);
+        if ($isGen) {
+            // The bound parameter slots now own their values. Drop the
+            // generator wrapper's temporary argument snapshots, just as for
+            // named generator routines; the closure slot retains its input
+            // ownership for the lifetime of this body frame.
+            $asm->movRR(X64::RCX, X64::R13);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_gen_release_args');
+            $asm->addImm(X64::RSP, 32);
+        }
         $this->applyParamDefaults($clo['params'], $scope);
         $this->boxByRefParams($clo['params'], $scope);
         $scan = $clo['stmts'] ?? [];
