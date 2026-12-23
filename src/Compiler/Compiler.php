@@ -5009,6 +5009,15 @@ final class Compiler
         $nextKeySlot = $byRef ? $s->scratch($keyBase + 1) : 0;
         $nextNextKeySlot = $byRef ? $s->scratch($keyBase + 2) : 0;
         $prevKeySlot = $byRef ? $s->scratch($keyBase + 3) : 0;
+        if ($byRef) {
+            // Empty arrays skip the body, but the common epilogue still
+            // releases all four cursor keys. Initialize them so an empty
+            // by-reference foreach never releases uninitialized stack data.
+            foreach ([$keySlot, $nextKeySlot, $nextNextKeySlot, $prevKeySlot] as $slot) {
+                $asm->movImm(X64::RAX, Value::NULL_);
+                $asm->movToBp($slot, X64::RAX);
+            }
+        }
         $deletedCurrent = $byRef ? $s->label('fe_inc_deleted_current') : null;
         $incDone = $byRef ? $s->label('fe_inc_done') : null;
         $incNoAnchor = $byRef ? $s->label('fe_inc_no_anchor') : null;
