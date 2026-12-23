@@ -6154,6 +6154,25 @@ echo $generator->current();
 SRC
 , 'after', 0],
 
+    // Instance generator frames must own $this after wrapper argument cleanup.
+    'generator_method_bound_this_survives_suspension' => [<<<'SRC'
+<?php
+class GeneratorMethodBoundThisProbe {
+    public $value = 'before';
+    public function values() {
+        yield 'pause';
+        yield $this->value;
+    }
+}
+$owner = new GeneratorMethodBoundThisProbe();
+$generator = $owner->values();
+$generator->current();
+$owner->value = 'after';
+$generator->next();
+echo $generator->current();
+SRC
+, 'after', 0],
+
     'generator_exception_before_first_yield_register_argument_snapshot_cleanup' => [<<<'SRC'
 <?php
 function failBeforeFirstYieldWithRegisterArgument($items) {
