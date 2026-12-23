@@ -675,6 +675,16 @@ $box = new ExternalBorrowedHookBox();
 echo implode(',', externalHookSnapshot($box));
 SRC
     , 'before', 0],
+    'finally_return_local_fresh_array_snapshot' => [<<<'SRC'
+<?php
+function localFreshSnapshot() {
+    $value = ['before'];
+    try { return $value; }
+    finally { $value[] = 'after'; }
+}
+echo implode(',', localFreshSnapshot());
+SRC
+    , 'before', 0],
     'finally_return_final_property_hook_borrowed_snapshot' => [<<<'SRC'
 <?php
 final class FinallyBorrowedHookBox {

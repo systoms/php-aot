@@ -4129,7 +4129,7 @@ final class Compiler
         // A throwing branch cannot produce the pending return value.
         if ($expr instanceof Expr\Throw_) return true;
 
-        if (($expr instanceof Expr\Variable && !$this->borrowedMethodAnalysis)
+        if (($expr instanceof Expr\Variable && $this->varNameOf($expr) === 'this')
             || $expr instanceof Expr\StaticPropertyFetch
             || $this->isDirectBorrowedPropertyRead($expr)
             || $this->isBorrowedPropertyHookRead($expr)
