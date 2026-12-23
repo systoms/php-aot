@@ -11852,12 +11852,12 @@ final class Compiler
             $entry = array_pop($stack);
             $node = $entry['node'];
             $path = $entry['path'];
-            if ($node instanceof Stmt\\Function_ || $node instanceof Stmt\\ClassMethod
-                || $node instanceof Expr\\Closure || $node instanceof Expr\\ArrowFunction
-                || $node instanceof Stmt\\ClassLike) {
+            if ($node instanceof Stmt\Function_ || $node instanceof Stmt\\ClassMethod
+                || $node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction
+                || $node instanceof Stmt\ClassLike) {
                 continue;
             }
-            if ($node instanceof Stmt\\TryCatch) {
+            if ($node instanceof Stmt\TryCatch) {
                 $tryNodes[] = [
                     'node' => $node,
                     'position' => (int) $node->getAttribute('startFilePos', -1),
