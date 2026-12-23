@@ -11833,64 +11833,43 @@ final class Compiler
      */
     private function reserveTryExceptionSlots(array $nodes, Scope $scope): void
     {
-        // Build canonical structural paths, then sort them with an explicit
-        // insertion sort. The self-hosted usort implementation is not suitable
-        // for compiler layout decisions because its callback ordering has
-        // differed between bootstrap stages.
+        // Walk the AST in canonical pre-order. Push children in reverse so the
+        // LIFO worklist visits source-order children without relying on sorting,
+        // callbacks, or string-comparison behavior in the self-hosted runtime.
         $stack = [];
-        foreach ($nodes as $index => $node) {
-            if ($node instanceof Node) {
-                $stack[] = [
-                    'node' => $node,
-                    'path' => str_pad((string) $index, 12, '0', STR_PAD_LEFT),
-                ];
-            }
+        $rootKeys = array_keys($nodes);
+        for ($i = count($rootKeys) - 1; $i >= 0; $i--) {
+            $node = $nodes[$rootKeys[$i]];
+            if ($node instanceof Node) $stack[] = $node;
         }
-        $tryNodes = [];
+
         while (!empty($stack)) {
-            $entry = array_pop($stack);
-            $node = $entry['node'];
-            $path = $entry['path'];
-            if ($node instanceof Stmt\Function_ || $node instanceof Stmt\ClassMethod
-                || $node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction
-                || $node instanceof Stmt\ClassLike) {
+            $node = array_pop($stack);
+            if ($node instanceof Stmt\\Function_ || $node instanceof Stmt\\ClassMethod
+                || $node instanceof Expr\\Closure || $node instanceof Expr\\ArrowFunction
+                || $node instanceof Stmt\\ClassLike) {
                 continue;
             }
-            if ($node instanceof Stmt\TryCatch) {
-                $tryNodes[] = ['node' => $node, 'path' => $path];
+            if ($node instanceof Stmt\\TryCatch) {
+                $key = (string) spl_object_id($node);
+                $scope->reserveTempSlot('try:' . $key . ':exception');
+                $scope->reserveTempSlot('try:' . $key . ':saved_exception');
             }
-            foreach ($this->subNodeNames($node) as $name) {
+
+            $names = $this->subNodeNames($node);
+            for ($nameIndex = count($names) - 1; $nameIndex >= 0; $nameIndex--) {
+                $name = $names[$nameIndex];
                 $value = $node->$name;
                 if ($value instanceof Node) {
-                    $stack[] = ['node' => $value, 'path' => $path . '/' . $name];
+                    $stack[] = $value;
                 } elseif (is_array($value)) {
-                    foreach ($value as $index => $item) {
-                        if (!($item instanceof Node)) continue;
-                        $stack[] = [
-                            'node' => $item,
-                            'path' => $path . '/' . $name . '[' . (string) $index . ']',
-                        ];
+                    $childKeys = array_keys($value);
+                    for ($childIndex = count($childKeys) - 1; $childIndex >= 0; $childIndex--) {
+                        $child = $value[$childKeys[$childIndex]];
+                        if ($child instanceof Node) $stack[] = $child;
                     }
                 }
             }
-        }
-
-        // Stable, callback-free lexical ordering of structural paths.
-        $count = count($tryNodes);
-        for ($i = 1; $i < $count; $i++) {
-            $entry = $tryNodes[$i];
-            $j = $i - 1;
-            while ($j >= 0 && strcmp($tryNodes[$j]['path'], $entry['path']) > 0) {
-                $tryNodes[$j + 1] = $tryNodes[$j];
-                $j--;
-            }
-            $tryNodes[$j + 1] = $entry;
-        }
-
-        foreach ($tryNodes as $entry) {
-            $key = (string) spl_object_id($entry['node']);
-            $scope->reserveTempSlot('try:' . $key . ':exception');
-            $scope->reserveTempSlot('try:' . $key . ':saved_exception');
         }
     }
 
