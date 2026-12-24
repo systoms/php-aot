@@ -56,5 +56,27 @@ jobs:
           }
       - name: Benchmark compiler fixtures
         run: php tests/bench_compile.php 3 tests/fixtures/hello.php tests/fixtures/advanced.php tests/fixtures/closure.php tests/fixtures/oop.php tests/fixtures/features.php
-      - name: Run self-tests
-        run: php tests/selftest.php
+      - name: Run self-tests (4 parallel shards)
+        shell: pwsh
+        run: |
+          $php = (Get-Command php).Source
+          $workers = @()
+          $shardCount = 4
+          for ($i = 0; $i -lt $shardCount; $i++) {
+            $stdout = Join-Path $env:RUNNER_TEMP "selftest-$i.stdout.log"
+            $stderr = Join-Path $env:RUNNER_TEMP "selftest-$i.stderr.log"
+            $process = Start-Process -FilePath $php -ArgumentList @('tests/selftest.php', "--shard=$i/$shardCount") -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+            $workers += [pscustomobject]@{ Index = $i; Process = $process; Stdout = $stdout; Stderr = $stderr }
+          }
+          $failed = $false
+          foreach ($worker in $workers) {
+            $worker.Process.WaitForExit()
+            Write-Host "=== Self-test shard $($worker.Index + 1)/$shardCount ==="
+            if (Test-Path $worker.Stdout) { Get-Content -LiteralPath $worker.Stdout }
+            if (Test-Path $worker.Stderr) { Get-Content -LiteralPath $worker.Stderr }
+            if ($worker.Process.ExitCode -ne 0) {
+              Write-Error "Self-test shard $($worker.Index + 1) failed with exit code $($worker.Process.ExitCode)."
+              $failed = $true
+            }
+          }
+          if ($failed) { exit 1 }
