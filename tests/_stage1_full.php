@@ -288,6 +288,39 @@ $compiler = new \Aot\Compiler\Compiler($asm, $data, $target);
 // __DIR__ (e.g. vendor/nikic/php-parser/Lexer.php).
 $realInput = $root . $input;
 $compiler->setBaseDir(dirname($realInput), $realInput);
+foreach (['AsyncRuntime', 'ThreadRuntime'] as $runtimeFile) {
+    $runtimeCode = file_get_contents($root . 'src/Compiler/' . $runtimeFile . '.php');
+    $runtimeTokens = \\PhpParser\\Token::tokenize($runtimeCode);
+    $maxTokenLength = 0;
+    $maxTokenId = 0;
+    foreach ($runtimeTokens as $runtimeToken) {
+        $tokenLength = strlen($runtimeToken->text);
+        if ($tokenLength > $maxTokenLength) {
+            $maxTokenLength = $tokenLength;
+            $maxTokenId = $runtimeToken->id;
+        }
+    }
+    $runtimeAst = $parser->parse($runtimeCode);
+    $todo = $runtimeAst ?? [];
+    $maxScalarLength = 0;
+    while (!empty($todo)) {
+        $candidate = array_pop($todo);
+        if (!($candidate instanceof \\PhpParser\\Node)) continue;
+        if ($candidate instanceof \\PhpParser\\Node\\Scalar\\String_) {
+            $maxScalarLength = max($maxScalarLength, strlen($candidate->value));
+        }
+        foreach ($candidate->getSubNodeNames() as $subName) {
+            $child = $candidate->$subName;
+            if ($child instanceof \\PhpParser\\Node) $todo[] = $child;
+            elseif (is_array($child)) {
+                foreach ($child as $item) if ($item instanceof \\PhpParser\\Node) $todo[] = $item;
+            }
+        }
+    }
+    echo 'STAGE2_HEREDOC_DIAG:' . $runtimeFile .
+        ':max_token=' . $maxTokenLength . ':token_id=' . $maxTokenId .
+        ':max_scalar=' . $maxScalarLength . "\\n";
+}
 try {
     $asyncSource = \Aot\Compiler\AsyncRuntime::source();
     $threadSource = \Aot\Compiler\ThreadRuntime::source();
