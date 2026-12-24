@@ -5544,10 +5544,30 @@ SRC, 'C:1;', 0],
 $t = token_get_all("<?php \$x = <<<'PHP'\nhello\nPHP;\necho 1;");
 $out = '';
 foreach ($t as $x) {
-    if (!is_string($x) && $x[0] === 387) $out = $out . 'END:' . $x[1] . ';';
+    if (!is_string($x) && $x[0] === T_END_HEREDOC) $out = $out . 'END:' . $x[1] . ';';
 }
 echo $out;
 SRC, 'END:PHP;', 0],
+    'long_nowdoc_token_ids_and_body' => [<<<'SRC'
+<?php
+$unit = 'literal $value \\\\path' . "\n" . 'second line' . "\n";
+$body = str_repeat($unit, 1400) . 'final line';
+$code = "<?php \$value = <<<'AOT_LONG'\n" . $body . "\nAOT_LONG;";
+$t = token_get_all($code);
+$start = null;
+$bodyToken = null;
+$end = null;
+foreach ($t as $x) {
+    if (is_string($x)) continue;
+    if ($x[0] === T_START_HEREDOC) $start = $x;
+    elseif ($x[0] === T_ENCAPSED_AND_WHITESPACE) $bodyToken = $x;
+    elseif ($x[0] === T_END_HEREDOC) $end = $x;
+}
+echo 'S:' . (($start !== null && strpos($start[1], 'AOT_LONG') !== false) ? 'T' : 'F') . ';';
+echo 'B:' . (($bodyToken !== null && $bodyToken[1] === $body . "\n") ? 'T' : 'F') . ';';
+echo 'L:' . (($bodyToken !== null) ? strlen($bodyToken[1]) : 0) . ';';
+echo 'E:' . (($end !== null && $end[1] === 'AOT_LONG') ? 'T' : 'F') . ';';
+SRC, 'S:T;B:T;L:47611;E:T;', 0],
     'stack_align' => [<<<'SRC'
 <?php
 $p = 'tests/_selftest_align.bin';
