@@ -14320,9 +14320,11 @@ final class Compiler
         }
         $src .= "\n" . $threadSrc;
         $parser = (new \PhpParser\ParserFactory())->createForNewestSupportedVersion();
+        $parseError = '';
         try {
             $extra = $parser->parse($src) ?? [];
         } catch (\PhpParser\Error $e) {
+            $parseError = $e->getMessage();
             $extra = [];
         }
         $prepend = [];
@@ -14330,6 +14332,11 @@ final class Compiler
             if ($n instanceof Stmt\ClassLike && !isset($existing[$n->name->toString()])) {
                 $prepend[] = $n;
             }
+        }
+        if (getenv('AOT_DEBUG_TRACE')) {
+            echo 'AOT_RUNTIME_INJECTION:parsed=' . count($extra) .
+                ':classes=' . count($prepend) .
+                ':error=' . str_replace("\n", ' ', $parseError) . "\n";
         }
         return array_merge($prepend, $ast);
     }
