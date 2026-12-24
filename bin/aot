@@ -113,6 +113,8 @@ if ($cmd === 'compile' || $cmd === 'run') {
     if (getenv('AOT_DEBUG_TRACE')) {
         out('AOT_TRACE code_bytes=' . strlen($code) .
             ' data_bytes=' . strlen($data->blob()) .
+            ' data_size=' . $data->size() .
+            ' data_items=' . count($data->labelNames()) .
             ' imports=' . count($imports) .
             ' labels=' . count($asm->labels()));
     }
