@@ -14319,7 +14319,11 @@ final class Compiler
             $threadSrc = substr($threadSrc, 5);
         }
         $src .= "\n" . $threadSrc;
-        $parser = (new \PhpParser\ParserFactory())->createForNewestSupportedVersion();
+        // Keep runtime injection on the same non-Emulative PHP 8 parser used
+        // by parseIncludedFile(). The newest-version Emulative lexer can
+        // retag fully-qualified names in these runtime sources and make the
+        // Php8 grammar reject the injected declarations.
+        $parser = new \PhpParser\Parser\Php8(new \PhpParser\Lexer());
         $parseError = '';
         try {
             $extra = $parser->parse($src) ?? [];
