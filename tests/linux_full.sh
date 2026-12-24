@@ -54,6 +54,9 @@ run_compiler() {
       -ex "thread apply all bt full" \
       --args "$compiler" --target=linux tests/_stage1_full.php "$output"
   else
+    if [[ "${AOT_GDB_ON_CRASH:-0}" == "1" ]]; then
+      echo "WARNING: gdb is unavailable; running without a native backtrace" >&2
+    fi
     "$compiler" --target=linux tests/_stage1_full.php "$output"
   fi
   if [[ ! -s "$output" ]]; then
