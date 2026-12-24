@@ -289,7 +289,9 @@ $compiler = new \Aot\Compiler\Compiler($asm, $data, $target);
 $realInput = $root . $input;
 $compiler->setBaseDir(dirname($realInput), $realInput);
 try {
-    $compiler->compileProgram($ast);
+        echo 'STAGE2_RUNTIME_SOURCE_LENGTHS:async=' . strlen(\\Aot\\Compiler\\AsyncRuntime::source()) .
+        ':thread=' . strlen(\\Aot\\Compiler\\ThreadRuntime::source()) . "\\n";
+$compiler->compileProgram($ast);
 } catch (\Throwable $e) {
     echo 'CFAIL:' . $e->getMessage() . ';';
     exit(2);
