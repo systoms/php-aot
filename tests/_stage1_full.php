@@ -298,6 +298,8 @@ $imports = \Aot\Compiler\Runtime::imports($target);
 $code2 = $asm->code();
 echo 'STAGE2_LAYOUT:code_bytes=' . strlen($code2) .
     ' data_bytes=' . strlen($data->blob()) .
+    ' data_size=' . $data->size() .
+    ' data_items=' . count($data->labelNames()) .
     ' imports=' . count($imports) .
     ' labels=' . count($asm->labels()) . ';';
 if ($target === 'elf') {
