@@ -67,7 +67,11 @@ if ($cmd === 'compile' || $cmd === 'run') {
     $realInput = realpath($input);
     $compiler->setBaseDir(dirname($realInput !== false ? $realInput : $input), $realInput !== false ? $realInput : $input);
     try {
-        $compiler->compileProgram($ast);
+                if (getenv('AOT_DEBUG_TRACE')) {
+            out('RUNTIME_SOURCE_LENGTHS:async=' . strlen(\\Aot\\Compiler\\AsyncRuntime::source()) .
+                ':thread=' . strlen(\\Aot\\Compiler\\ThreadRuntime::source()));
+        }
+$compiler->compileProgram($ast);
     } catch (\Throwable $e) {
         $message = $e->getMessage();
         if (getenv('AOT_DEBUG_TRACE')) $message .= PHP_EOL . $e->getTraceAsString();
