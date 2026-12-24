@@ -7149,9 +7149,76 @@ final class Runtime
     private static function emitStringLen(X64 $asm): void
     {
         $asm->label('rt_strlen');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 64);
+        $asm->movToBp(-8, X64::RCX);
+
+        // strlen() is weakly coercive in PHP: null/false become an empty
+        // string, true becomes "1", and integers become decimal strings.
+        // Do not dereference tagged immediates as though they were heap
+        // strings; self-hosted compiler code legitimately calls strlen on
+        // nullable values (for example an unset/optional string).
+        $asm->cmpImm(X64::RCX, Value::NULL_);
+        $asm->je('rt_strlen_zero');
+        $asm->cmpImm(X64::RCX, Value::FALSE_);
+        $asm->je('rt_strlen_zero');
+        $asm->cmpImm(X64::RCX, Value::TRUE_);
+        $asm->je('rt_strlen_one');
+
+        // Unwrap a reference box before checking the underlying value.
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->andImm(X64::R10, 0xF);
+        $asm->jne('rt_strlen_scalar');
+        $asm->cmpImm(X64::RCX, 16);
+        $asm->jb('rt_strlen_zero');
+        $asm->movRFromMem0(X64::R10, X64::RCX);
+        $asm->cmpImm(X64::R10, Value::TYPE_REF);
+        $asm->jne('rt_strlen_type');
+        $asm->movRFromMem32(X64::RCX, X64::RCX, Value::REF_VALUE_OFFSET);
+        $asm->movToBp(-8, X64::RCX);
+
+        $asm->label('rt_strlen_type');
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->andImm(X64::R10, 1);
+        $asm->jne('rt_strlen_scalar');
+        $asm->cmpImm(X64::RCX, 16);
+        $asm->jb('rt_strlen_zero');
+        $asm->movRFromMem0(X64::R10, X64::RCX);
+        $asm->cmpImm(X64::R10, Value::TYPE_STRING);
+        $asm->je('rt_strlen_string');
+        $asm->jmp('rt_strlen_zero');
+
+        $asm->label('rt_strlen_string');
         $asm->movRFromMem32(X64::RAX, X64::RCX, 8);
+        $asm->jmp('rt_strlen_tag');
+
+        $asm->label('rt_strlen_scalar');
+        $asm->movRFromBp(X64::RCX, -8);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_to_string');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-16, X64::RAX);
+        $asm->movRFromMem32(X64::RAX, X64::RAX, 8);
+        $asm->movToBp(-24, X64::RAX);
+        $asm->movRFromBp(X64::RCX, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::RAX, -24);
+        $asm->jmp('rt_strlen_tag');
+
+        $asm->label('rt_strlen_zero');
+        $asm->zero(X64::RAX);
+        $asm->jmp('rt_strlen_tag');
+        $asm->label('rt_strlen_one');
+        $asm->movImm(X64::RAX, 1);
+
+        $asm->label('rt_strlen_tag');
         $asm->shlImm(X64::RAX, 1);
         $asm->orImm(X64::RAX, 1);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
         $asm->ret();
     }
 
