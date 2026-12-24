@@ -9118,6 +9118,7 @@ $abandoned = new Thread(function() use ($a) {
 });
 $abandoned->start();
 unset($abandoned);
+Thread::sleep(5);
 echo "A";
 SRC
 , 'D|1|11|0|AB', 0],
@@ -9685,6 +9686,7 @@ function selectSelftestShard(array $tests, int $shard, int $shardCount): array
 $selftestTarget = 'pe';
 $selftestShard = 0;
 $selftestShardCount = 1;
+$t = '';
 for ($i = 1; $i < $argc; $i++) {
     // Accept both the split form (--target linux) and the common equals
     // form (--target=linux) used by tests/linux_full.sh.
