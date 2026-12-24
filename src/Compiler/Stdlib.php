@@ -4943,7 +4943,7 @@ function token_get_all($code, $flags = 0) {
             }
             while ($j < $n && __aot_byte($code, $j) !== 10) $j = $j + 1;
             if ($j < $n) { $j = $j + 1; $line = $line + 1; }
-            $tokens[] = [386, substr($code, $start, $j - $start), $line];
+            $tokens[] = [T_START_HEREDOC, substr($code, $start, $j - $start), $line];
             // body until line that is the label
             $bodyStart = $j;
             $endLineStart = -1;
@@ -4965,13 +4965,13 @@ function token_get_all($code, $flags = 0) {
             }
             if ($endLineStart < 0) {
                 // Unterminated heredoc: keep body as-is and stop.
-                if ($i > $bodyStart) $tokens[] = [314, substr($code, $bodyStart, $i - $bodyStart), $line];
+                if ($i > $bodyStart) $tokens[] = [T_ENCAPSED_AND_WHITESPACE, substr($code, $bodyStart, $i - $bodyStart), $line];
                 continue;
             }
-            if ($endLineStart > $bodyStart) $tokens[] = [314, substr($code, $bodyStart, $endLineStart - $bodyStart), $line];
+            if ($endLineStart > $bodyStart) $tokens[] = [T_ENCAPSED_AND_WHITESPACE, substr($code, $bodyStart, $endLineStart - $bodyStart), $line];
             // T_END_HEREDOC text is the bare label (no ';'); rewind to just after
             // the label so the trailing ';' and newline are tokenized normally.
-            $tokens[] = [387, $label, $line];
+            $tokens[] = [T_END_HEREDOC, $label, $line];
             $i = $endLineStart + $endLead + strlen($label);
             continue;
         }
