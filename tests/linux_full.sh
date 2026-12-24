@@ -44,7 +44,18 @@ rm -f "$STAGE2" "$STAGE3"
 run_compiler() {
   local compiler=$1 output=$2 label=$3
   echo "    building $label"
-  "$compiler" --target=linux tests/_stage1_full.php "$output"
+  if [[ "${AOT_GDB_ON_CRASH:-0}" == "1" ]] && command -v gdb >/dev/null 2>&1; then
+    # Run the native self-host compiler under gdb in CI so a regression gives
+    # an actionable native backtrace instead of only exit status 139.
+    gdb --quiet --batch \
+      -ex "set pagination off" \
+      -ex "set confirm off" \
+      -ex run \
+      -ex "thread apply all bt full" \
+      --args "$compiler" --target=linux tests/_stage1_full.php "$output"
+  else
+    "$compiler" --target=linux tests/_stage1_full.php "$output"
+  fi
   if [[ ! -s "$output" ]]; then
     echo "ERROR: $label was not produced or is empty: $output" >&2
     return 1
