@@ -9665,9 +9665,26 @@ SRC
 
 ];
 
+// Optional sharding lets CI run independent fixture groups concurrently.
+// Test names are distributed deterministically; each fixture has a unique name,
+// so parallel workers do not share generated executables or output files.
+function selectSelftestShard(array $tests, int $shard, int $shardCount): array
+{
+    $selected = [];
+    $index = 0;
+    foreach ($tests as $name => $test) {
+        if (($index++ % $shardCount) === $shard) {
+            $selected[$name] = $test;
+        }
+    }
+    return $selected;
+}
+
 // Optional --target=linux runs the suite against the ELF64 backend (inside
 // WSL/Linux). Default 'pe' targets Windows PE32+.
 $selftestTarget = 'pe';
+$selftestShard = 0;
+$selftestShardCount = 1;
 for ($i = 1; $i < $argc; $i++) {
     // Accept both the split form (--target linux) and the common equals
     // form (--target=linux) used by tests/linux_full.sh.
@@ -9675,6 +9692,18 @@ for ($i = 1; $i < $argc; $i++) {
         $t = strtolower($argv[++$i]);
     } elseif (strncmp($argv[$i], '--target=', 9) === 0) {
         $t = strtolower(substr($argv[$i], 9));
+    } elseif (strncmp($argv[$i], '--shard=', 8) === 0) {
+        $parts = explode('/', substr($argv[$i], 8), 2);
+        if (count($parts) !== 2 || !ctype_digit($parts[0]) || !ctype_digit($parts[1])) {
+            fwrite(STDERR, "ERROR: invalid --shard value; expected INDEX/COUNT\\n");
+            exit(2);
+        }
+        $selftestShard = (int) $parts[0];
+        $selftestShardCount = (int) $parts[1];
+        if ($selftestShardCount < 1 || $selftestShard >= $selftestShardCount) {
+            fwrite(STDERR, "ERROR: --shard index must be between 0 and COUNT-1\\n");
+            exit(2);
+        }
     } else {
         continue;
     }
@@ -9683,6 +9712,10 @@ for ($i = 1; $i < $argc; $i++) {
 
 // PATH_SEPARATOR and PHP_EOL are host-platform values. The ELF selftest
 // runs on Linux, while the PE selftest runs on Windows.
+$tests = selectSelftestShard($tests, $selftestShard, $selftestShardCount);
+
+echo "Running self-tests shard " . ($selftestShard + 1) . "/{$selftestShardCount}\\n";
+
 if ($selftestTarget === 'elf' && isset($tests['stdlib_extras'])) {
     $tests['stdlib_extras'][1] = str_replace('1;|13,10,|8', '1:|10,|8', $tests['stdlib_extras'][1]);
 }
@@ -9695,7 +9728,7 @@ if (!is_dir($dir) && !@mkdir($dir, 0777, true) && !is_dir($dir)) {
 
 $pass = 0;
 $fail = 0;
-if ($selftestTarget === 'elf') {
+if ($selftestShard === 0 && $selftestTarget === 'elf') {
     try {
         runElfOsReallocRuntimeProbe($dir);
         echo "PASS  elf_os_realloc_runtime_probe\n";
@@ -9705,7 +9738,7 @@ if ($selftestTarget === 'elf') {
         $fail++;
     }
 }
-if ($selftestTarget === 'pe') {
+if ($selftestShard === 0 && $selftestTarget === 'pe') {
     try {
         runBumpAllocatorRuntimeProbe($dir);
         echo "PASS  bump_allocator_standalone_release\n";
@@ -9785,6 +9818,8 @@ $errorTests = [
     'err_never_function_return' => ['<?php function bad(): never { return; }', 'Return type never on function bad cannot be proven to terminate on every path'],
     'err_byref_generator_yield_from' => ['<?php function &bad() { yield from [1, 2]; }', 'Cannot use "yield from" inside a by-reference generator']
 ];
+$errorTests = selectSelftestShard($errorTests, $selftestShard, $selftestShardCount);
+
 foreach ($errorTests as $name => [$src, $needle]) {
     try {
         compileSource($src, $dir, $selftestTarget);
