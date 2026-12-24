@@ -48,5 +48,11 @@ jobs:
         env:
           AOT_DEBUG_TRACE: '1'
         run: php -d memory_limit=2048M bin/aot compile tests/_stage1_full.php -o tests/_stage1_linux --target linux
+      - name: Install native crash debugger
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gdb
       - name: Verify Linux self-host fixed point and full self-tests
+        env:
+          AOT_GDB_ON_CRASH: '1'
         run: bash tests/linux_full.sh selftest
