@@ -9716,7 +9716,7 @@ for ($i = 1; $i < $argc; $i++) {
 // runs on Linux, while the PE selftest runs on Windows.
 $tests = selectSelftestShard($tests, $selftestShard, $selftestShardCount);
 
-echo "Running self-tests shard " . ($selftestShard + 1) . "/{$selftestShardCount}\\n";
+echo "Running self-tests shard " . ($selftestShard + 1) . "/{$selftestShardCount}\n";
 
 if ($selftestTarget === 'elf' && isset($tests['stdlib_extras'])) {
     $tests['stdlib_extras'][1] = str_replace('1;|13,10,|8', '1:|10,|8', $tests['stdlib_extras'][1]);
