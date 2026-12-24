@@ -300,7 +300,7 @@ $code2 = $asm->code();
         $traceNames = $data->labelNames();
         $traceOffsets = $data->labelOffsetList();
         $traceCount = count($traceNames);
-        for ($traceIndex = 0; $traceIndex < $traceCount; $traceIndex += 256) {
+        for ($traceIndex = 0; $traceIndex < $traceCount; $traceIndex += 16) {
             $traceNext = ($traceIndex + 1 < $traceCount) ? $traceOffsets[$traceIndex + 1] : $data->size();
             echo 'STAGE2_DATA_CHECKPOINT:' . $traceIndex . ':' . $traceNames[$traceIndex] . ':' .
                 $traceOffsets[$traceIndex] . ':' . ($traceNext - $traceOffsets[$traceIndex]) . "\n";
