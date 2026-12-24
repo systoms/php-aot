@@ -5557,17 +5557,21 @@ $t = token_get_all($code);
 $start = null;
 $bodyToken = null;
 $end = null;
-foreach ($t as $x) {
+$startIndex = -1;
+$bodyIndex = -1;
+$endIndex = -1;
+foreach ($t as $i => $x) {
     if (is_string($x)) continue;
-    if ($x[0] === T_START_HEREDOC) $start = $x;
-    elseif ($x[0] === T_ENCAPSED_AND_WHITESPACE) $bodyToken = $x;
-    elseif ($x[0] === T_END_HEREDOC) $end = $x;
+    if ($x[0] === T_START_HEREDOC) { $start = $x; $startIndex = $i; }
+    elseif ($x[0] === T_ENCAPSED_AND_WHITESPACE) { $bodyToken = $x; $bodyIndex = $i; }
+    elseif ($x[0] === T_END_HEREDOC) { $end = $x; $endIndex = $i; }
 }
 echo 'S:' . (($start !== null && strpos($start[1], 'AOT_LONG') !== false) ? 'T' : 'F') . ';';
+echo 'O:' . (($startIndex >= 0 && $startIndex < $bodyIndex && $bodyIndex < $endIndex) ? 'T' : 'F') . ';';
 echo 'B:' . (($bodyToken !== null && $bodyToken[1] === $body . "\n") ? 'T' : 'F') . ';';
 echo 'L:' . (($bodyToken !== null) ? strlen($bodyToken[1]) : 0) . ';';
 echo 'E:' . (($end !== null && $end[1] === 'AOT_LONG') ? 'T' : 'F') . ';';
-SRC, 'S:T;B:T;L:47611;E:T;', 0],
+SRC, 'S:T;O:T;B:T;L:47611;E:T;', 0],
     'stack_align' => [<<<'SRC'
 <?php
 $p = 'tests/_selftest_align.bin';
