@@ -303,11 +303,23 @@ foreach (['AsyncRuntime', 'ThreadRuntime'] as $runtimeFile) {
     $runtimeAst = $parser->parse($runtimeCode);
     $todo = $runtimeAst ?? [];
     $maxScalarLength = 0;
+    $nodeCounts = [];
+    $stringNodeCounts = [];
+    $maxStringPartLength = 0;
     while (!empty($todo)) {
         $candidate = array_pop($todo);
         if (!($candidate instanceof \PhpParser\Node)) continue;
+        $nodeClass = get_class($candidate);
+        $nodeCounts[$nodeClass] = ($nodeCounts[$nodeClass] ?? 0) + 1;
         if ($candidate instanceof \PhpParser\Node\Scalar\String_) {
             $maxScalarLength = max($maxScalarLength, strlen($candidate->value));
+        }
+        if ($candidate instanceof \PhpParser\Node\Scalar\Encapsed
+            || $candidate instanceof \PhpParser\Node\Scalar\EncapsedStringPart) {
+            $stringNodeCounts[$nodeClass] = ($stringNodeCounts[$nodeClass] ?? 0) + 1;
+            if (isset($candidate->value) && is_string($candidate->value)) {
+                $maxStringPartLength = max($maxStringPartLength, strlen($candidate->value));
+            }
         }
         foreach ($candidate->getSubNodeNames() as $subName) {
             $child = $candidate->$subName;
@@ -319,7 +331,10 @@ foreach (['AsyncRuntime', 'ThreadRuntime'] as $runtimeFile) {
     }
     echo 'STAGE2_HEREDOC_DIAG:' . $runtimeFile .
         ':max_token=' . $maxTokenLength . ':token_id=' . $maxTokenId .
-        ':max_scalar=' . $maxScalarLength . "\n";
+        ':max_scalar=' . $maxScalarLength .
+        ':max_string_part=' . $maxStringPartLength .
+        ':string_nodes=' . json_encode($stringNodeCounts) .
+        ':ast_nodes=' . count($nodeCounts) . "\n";
 }
 try {
     $asyncSource = \Aot\Compiler\AsyncRuntime::source();
