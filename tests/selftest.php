@@ -9112,13 +9112,17 @@ $t->start();
 echo $t->detach() ? "D" : "x", "|";
 echo Thread::reapDetached(), "|", $a->get(), "|";
 echo Thread::reapDetached(), "|";
-$abandoned = new Thread(function() use ($a) {
+$finished = new Atomic(0);
+$abandoned = new Thread(function() use ($finished) {
     Thread::sleep(3);
     echo "B";
+    $finished->add(1);
 });
 $abandoned->start();
 unset($abandoned);
-Thread::sleep(5);
+while ($finished->get() === 0) {
+    Thread::sleep(1);
+}
 echo "A";
 SRC
 , 'D|1|11|0|AB', 0],
