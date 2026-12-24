@@ -5571,7 +5571,22 @@ echo 'O:' . (($startIndex >= 0 && $startIndex < $bodyIndex && $bodyIndex < $endI
 echo 'B:' . (($bodyToken !== null && $bodyToken[1] === $body . "\n") ? 'T' : 'F') . ';';
 echo 'L:' . (($bodyToken !== null) ? strlen($bodyToken[1]) : 0) . ';';
 echo 'E:' . (($end !== null && $end[1] === 'AOT_LONG') ? 'T' : 'F') . ';';
-SRC, 'S:T;O:T;B:T;L:47611;E:T;', 0],
+$heredocBody = str_repeat('plain heredoc content' . "\n", 1600) . 'last line';
+$heredocCode = "<?php \$value = <<<AOT_HEREDOC\n" . $heredocBody . "\nAOT_HEREDOC;";
+$heredocTokens = token_get_all($heredocCode);
+$heredocParts = [];
+foreach ($heredocTokens as $x) {
+    if (!is_string($x) && ($x[0] === T_START_HEREDOC || $x[0] === T_ENCAPSED_AND_WHITESPACE || $x[0] === T_END_HEREDOC)) {
+        $heredocParts[] = $x;
+    }
+}
+echo 'H:' . ((count($heredocParts) === 3
+    && $heredocParts[0][0] === T_START_HEREDOC
+    && $heredocParts[1][0] === T_ENCAPSED_AND_WHITESPACE
+    && $heredocParts[1][1] === $heredocBody . "\n"
+    && $heredocParts[2][0] === T_END_HEREDOC
+    && $heredocParts[2][1] === 'AOT_HEREDOC') ? 'T' : 'F') . ';';
+SRC, 'S:T;O:T;B:T;L:47611;E:T;H:T;', 0],
     'stack_align' => [<<<'SRC'
 <?php
 $p = 'tests/_selftest_align.bin';
