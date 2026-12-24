@@ -14454,8 +14454,13 @@ final class Compiler
             && (strpos($path, 'AsyncRuntime.php') !== false || strpos($path, 'ThreadRuntime.php') !== false)) {
             $debugTokens = token_get_all($code);
             foreach ($debugTokens as $debugToken) {
-                if (is_array($debugToken) && ($debugToken[0] === 386 || $debugToken[0] === 387 || $debugToken[0] === 314)) {
+                if (!is_array($debugToken)) continue;
+                $debugTokenName = token_name($debugToken[0]);
+                if ($debugTokenName === 'T_START_HEREDOC'
+                    || $debugTokenName === 'T_END_HEREDOC'
+                    || $debugTokenName === 'T_ENCAPSED_AND_WHITESPACE') {
                     echo 'RUNTIME_HEREDOC_TOKEN:file=' . basename($path)
+                        . ':name=' . $debugTokenName
                         . ':id=' . $debugToken[0]
                         . ':len=' . strlen($debugToken[1])
                         . ':prefix=' . bin2hex(substr($debugToken[1], 0, 24)) . "\\n";
