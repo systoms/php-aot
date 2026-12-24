@@ -289,8 +289,8 @@ $compiler = new \Aot\Compiler\Compiler($asm, $data, $target);
 $realInput = $root . $input;
 $compiler->setBaseDir(dirname($realInput), $realInput);
 try {
-    $asyncSource = \\Aot\\Compiler\\AsyncRuntime::source();
-    $threadSource = \\Aot\\Compiler\\ThreadRuntime::source();
+    $asyncSource = \Aot\Compiler\AsyncRuntime::source();
+    $threadSource = \Aot\Compiler\ThreadRuntime::source();
     echo 'STAGE2_RUNTIME_SOURCE_LENGTHS:async=' . strlen($asyncSource) .
         ':thread=' . strlen($threadSource) .
         ':async_prefix=' . bin2hex(substr($asyncSource, 0, 48)) .
