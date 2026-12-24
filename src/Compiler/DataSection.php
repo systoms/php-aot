@@ -102,6 +102,19 @@ final class DataSection
         return $this->add($s . "\0", $label);
     }
 
+    /** Whether a label has already been added. */
+    public function has(string $label): bool
+    {
+        if ($this->mask < 0) return false;
+        $h = self::hashStr($label) & $this->mask;
+        while (true) {
+            $si = $this->slots[$h];
+            if ($si === 0) return false;
+            if ($this->names[$si - 1] === $label) return true;
+            $h = ($h + 1) & $this->mask;
+        }
+    }
+
     /** Offset of a label within the assembled data blob. */
     public function offset(string $label): int
     {

@@ -426,6 +426,7 @@ function strtoupper($s) {
 }
 
 function _aot_trim_charlist_contains($chars, $char) {
+    if (!is_string($chars)) $chars = '' . $chars;
     $needle = ord($char);
     $n = strlen($chars);
     $i = 0;
@@ -1965,6 +1966,30 @@ function array_map($callback, ...$arrays) {
         else $out[] = $callback(...$row);
     }
     return $out;
+}
+
+function array_walk(&$array, $callback, $arg = null) {
+    if (!is_array($array)) {
+        throw new TypeError('array_walk(): Argument #1 ($array) must be of type array');
+    }
+    foreach ($array as $key => &$value) {
+        $callback($value, $key, $arg);
+    }
+    return true;
+}
+
+function array_walk_recursive(&$array, $callback, $arg = null) {
+    if (!is_array($array)) {
+        throw new TypeError('array_walk_recursive(): Argument #1 ($array) must be of type array');
+    }
+    foreach ($array as $key => &$value) {
+        if (is_array($value)) {
+            array_walk_recursive($value, $callback, $arg);
+        } else {
+            $callback($value, $key, $arg);
+        }
+    }
+    return true;
 }
 
 function array_filter($array, $callback = null, $mode = 0) {

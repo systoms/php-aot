@@ -7,6 +7,11 @@ a bytecode VM.
 
 ## Existing baseline
 
+> Note: this section records the pre-expansion baseline that motivated the
+> workstreams below. The implemented state (reference counting, cycle
+> collection, container/string/entry/node/stack reclamation, and size-class
+> recycling) is documented in the later implementation sections.
+
 - The allocator is process-lifetime: `rt_alloc` and `rt_alloc_bump` allocate
   memory, while `rt_release` only decrements managed array, string, and object
   ownership counters.
@@ -19,31 +24,42 @@ a bytecode VM.
 - Runtime state such as `__aot_handler_head`, allocator cursors, and counters is
   currently process-global. It must not be shared unsafely by multiple OS threads.
 
-### Windows standalone bump-allocation descriptor (implemented)
+### Unified bump-allocation block header and size-class recycling (implemented)
 
-PE bump allocations at or above 16 KiB are independent HeapAlloc blocks. They
-now reserve a 32-byte descriptor immediately before the aligned payload:
+Every `rt_alloc_bump` payload now reserves a 32-byte block header immediately
+before the aligned payload (the layout was later unified across chunk cells,
+PE standalone blocks, and ELF dedicated mappings):
 
 | Offset | Field |
 | ---: | --- |
-| 0 | Descriptor magic (0x42554D50) |
-| 8 | Aligned payload size |
-| 16 | Allocation kind (2 = standalone bump block) |
-| 24 | Owning process-heap handle |
+| 0 | Block magic, u32 (0x42554D50) |
+| 4 | Allocation info, u32: low byte = size-class index (0..11), bits 8..15 = kind (0 = reusable chunk/size-class cell, 1 = ELF dedicated mmap, 2 = PE standalone HeapAlloc) |
+| 8 | Auxiliary u64: GC registry node pointer for containers (0 otherwise) |
+| 16 | PE standalone: owning process-heap handle |
+| 24 | Standalone: aligned payload size |
 
-The payload pointer remains 16-byte aligned and callers retain the existing
-pointer ABI. The new `rt_free_bump` helper validates the descriptor magic and
-kind before calling HeapFree with the recorded heap handle. Shared 256 KiB bump
-chunks do not carry this descriptor and are not accepted by the helper.
-Allocation failure and descriptor-size overflow return null.
+Payloads at or below 64 KiB are rounded to a power-of-two size class
+(32, 64, ..., 65536 bytes) and carved from bump chunks; `rt_free_bump` pushes
+them onto one of 12 per-class free lists (`__aot_bump_free`) and subsequent
+allocations of that class pop from the list before carving a new cell. This is
+the first time a PUSH/POP data structure is used by the runtime's native
+allocator; the payload's first qword holds the free-list link while the block
+is dead.
 
-This is a target-specific primitive, not yet a general object finalizer:
-there are currently no managed-object call sites that invoke
-`rt_free_bump`. The helper does not make arbitrary or stale pointers safe;
-callers must provide a live pointer returned by the standalone allocation path.
-ELF continues to use its mmap allocator and deliberately reports this
-single-block free operation as unsupported. Chunk-level Linux reclamation and
-the ownership-to-free integration remain separate work.
+`rt_free_bump` validates the block magic and dispatches on kind: reusable cells
+are pushed to the matching class free list; PE standalone blocks are returned
+with `HeapFree` and their recorded heap handle; ELF dedicated mappings are
+validated against the OS provenance header (base/length/size-class) and
+unmapped with `SYS_munmap`. Allocation failure and descriptor-size overflow
+return null. Callers must pass a live payload returned by `rt_alloc_bump`;
+the helper is not a general-purpose arbitrary-pointer free.
+
+The block header also backs generator-stack reclamation. Generator wrappers
+allocate their private 256 KiB stack through `rt_alloc_bump` (above the 64 KiB
+threshold: a PE standalone block or an ELF dedicated mmap mapping), and
+`rt_gen_free_stack` releases it once the generator becomes terminal
+(returned, failed, or closed), including close-CREATED and exception-barrier
+paths. Created and suspended generators keep their stack.
 
 ## Stage 1 — ownership, cleanup, and exception safety
 
@@ -511,21 +527,14 @@ inner generator when forwarding a send/throw value. The slot is released and
 cleared on normal completion, uncaught exception escape, and when
 `next()` discards a pending send/throw value before resuming.
 
-This is deliberately narrower than object lifetime management:
-`rt_share`/`rt_release` now adjust reference counts for arrays, strings, and
-objects, including exception objects stored in this slot. However, reaching
-zero only updates the object's count; it does not invoke `__destruct()`, release
-property payloads, or reclaim object storage. Object destruction/finalization
-is therefore still not implemented. The known-failure fixture
-`tests/known_failures/generator_nested_yield_from_destroy_finally.php`
-therefore remains unsupported: dropping the last user-visible generator
-reference does not currently close the generator or unwind delegated
-generators' pending `finally` blocks.
-
-The sent-slot changes do not reclaim the generator object, private stack,
-captured-argument buffer, or arena-owned barrier. Those allocations remain
-process-lifetime until a target-aware allocator/free protocol and an
-idempotent generator finalizer are implemented.
+The paragraph above records the state at the time of the sent-slot audit.
+Later sections implement object last-owner finalization (`__destruct()`,
+property payload release, container reclamation), generator close-unwind,
+generator stack release, and allocator recycling. The former known-failure
+fixtures `generator_suspended_destroy_finally.php` and
+`generator_nested_yield_from_destroy_finally.php` are now part of
+`tests/selftest.php` as `generator_suspended_destroy_unwind` and
+`generator_nested_yield_from_destroy_unwind`.
 
 ### Nested delegated return ownership coverage
 
@@ -934,7 +943,11 @@ This verifies the supported alias/reachability behavior across an ordinary
 reference release. It does **not** verify final-release destruction, stack
 reclamation, destructor execution, or complete GC support; those remain
 separate lifecycle gaps.
-### Generator close-unwind design contract (not yet implemented)
+### Generator close-unwind design contract (implemented later; contract preserved)
+
+> Note: the close-unwind path described in this contract is now implemented
+> via the dedicated close action/`CLOSE_TOKEN` mechanism and generator
+> lifecycle flags; see the generator close and object finalization sections.
 
 The reserved handler close-continuation field is not sufficient by itself to
 close a suspended generator. Close must be a separate control-flow operation
@@ -1334,10 +1347,13 @@ instead of calling the OS realloc routine directly. The legacy old-size
 argument remains in the call ABI but is not trusted.
 
 This is an initial realloc protocol, not a complete release implementation.
-`rt_alloc_bump` allocations (objects, array headers, closures, reference
-boxes, and handler nodes) remain arena-owned and are intentionally rejected by
-`rt_realloc`. Physical release, owner-chunk descriptors, double-release
-detection, and generator-stack reclamation remain separate unfinished work.
+`rt_alloc_bump` allocations are still intentionally rejected by `rt_realloc`
+(they are fixed-layout blocks freed only through `rt_free_bump`); see the
+storage-reclamation sections below for container headers, inline array entries,
+registry nodes, handler nodes, generator stacks, heap strings, and external
+array entry buffers, all of which now have physical release paths. Double-release
+detection for arbitrary caller mistakes remains out of scope (the runtime
+validates headers but does not globally track live bump cells).
 
 
 ### Runtime realloc metadata size and nested-call correction
@@ -1770,11 +1786,11 @@ When the generator closure body starts, it reads the closure capture slots into
 its own frame. Ordinary by-value captures (other than $this) acquire another
 owner for the frame slot. Those frame owners are released by the closure body's
 normal epilogue or frame exception handler. While the generator is suspended,
-however, those frame slots remain live on its private stack. Dropping the last
-user-visible generator reference does not currently re-enter that stack,
-execute its pending finally blocks, or release those suspended frame owners.
-A completed or failed generator does pass through the body cleanup path; the
-unclosed suspended-generator case is the distinct gap.
+those frame slots remain live on its private stack. At the time of this audit,
+dropping the last user-visible generator reference did not re-enter that stack;
+the implemented generator close/finalizer now closes suspended generators,
+runs pending finally blocks, and releases frame owners (see the later
+implemented sections).
 
 The generator object is an ordinary object with a counted object owner, but
 rt_release() only decrements that count; it does not invoke __destruct().
@@ -1818,6 +1834,11 @@ final-release event, and physical reclamation are four different things:
 - **Physical reclamation** returns memory to an allocator. The current bump
   arena cannot individually reclaim its fixed-size allocations, even if a
   future logical finalizer can release their children.
+
+#### Historical heap-kind matrix (pre-finalization audit; superseded by implemented sections)
+
+The table below records the state observed during the audit, before container
+finalization, recursive release, and physical reclamation were implemented.
 
 #### Current heap-kind matrix
 
@@ -1930,9 +1951,9 @@ No runtime ownership code is changed by this inventory.
 
 The compiler has two distinct storage classes beyond ordinary frame slots:
 
-- Global variables and top-level globals are writable data-section words.
-  A routine's `global $name` binds its scope name to that shared word.
-- Static locals and class static properties are also data-section words.
+- `global` statements and dynamic variable names are unsupported; top-level
+  variables live in ordinary module-scope frame slots.
+- Static locals and class static properties are data-section words.
   Static locals are initialized lazily; global constants and class static
   defaults are initialized by `__aot_static_init`.
 
@@ -1941,15 +1962,15 @@ Their current owner behavior is not the same as frame cleanup:
 - `Scope::releaseSlots()` deliberately excludes names backed by global
   aliases. `emitFrameSlotReleases()` therefore does not release those values
   when the routine returns or unwinds.
-- Reassignment through a global/static alias does call
+- Reassignment through a static-local/static-property alias does call
   `emitReleaseVarOld()`, then shares the incoming value before storing it.
   Thus replacement can balance the old payload owner, but the persistent
   storage word itself has no shutdown/final-release pass.
 - `__aot_static_init` shares evaluated global-constant and static-property
-  defaults before publishing them. Global variables are initialized to null.
-  Static locals publish a shared value on first initialization and retain it
-  in their data word. These words live for the process/module lifetime under
-  the current runtime model; no module teardown walks them.
+  defaults before publishing them. Static locals publish a shared value on
+  first initialization and retain it in their data word. These words live for
+  the process/module lifetime under the current runtime model; no module
+  teardown walks them.
 - This is a process-lifetime retention boundary, not evidence that an owner is
   lost on every routine return. A future shutdown phase must classify each
   global/static word, account for aliases/boxes, and run only after user code
@@ -2153,8 +2174,12 @@ a transferred/fresh owner. Other consumers pass RAX onward or operate on it
 without first storing it, so the convention cannot be inferred from assignment
 alone. The current behavior can therefore produce both under-owned values
 across cleanup boundaries and extra owner counts for fresh return values.
-Because physical reclamation is not implemented, these problems may appear as
-COW/refcount imbalance rather than an immediate invalid memory access.
+At the time of this audit physical reclamation was not implemented, so these
+problems appeared as COW/refcount imbalance rather than an immediate invalid
+memory access. Now that heap strings, external array-entry buffers, container
+blocks, and nodes are physically reclaimed, such an imbalance can surface as
+an invalid memory access; the ownership rules described in the following
+paragraphs remain mandatory.
 
 The concrete pending-return hazard is now handled by frame-owned
 scratch slots. Before emitting a routine frame, the compiler measures its
@@ -2177,10 +2202,10 @@ an extra retain. This is a targeted pending-return lifetime fix; it does
 not establish a general borrowed/owned/transferred expression-result ABI.
 
 
-By-reference function/method/closure returns remain unsupported,
-but the compiler now rejects these declarations during validation before
-emitting a by-value RAX result. A reference-returning callable needs a distinct
-reference-box result contract and caller-side alias binding.
+By-reference function/method/closure returns are now implemented through the
+reference-box result contract described in “By-reference returns (implemented)”
+below; declarations are emitted with that contract instead of being rejected
+during validation.
 
 The remaining return-value ownership work is broader than pending returns.
 The compiler still needs an explicit expression-result ownership state (at
@@ -2290,3 +2315,873 @@ Magic property access can invoke `__get()` rather than reading an object slot. I
 ### Pending-return classifier null-expression guard
 
 A bare `return;` has no expression node. The pending-return ownership classifier accepts a nullable expression, so every expression-specific predicate it calls must also tolerate `null`. The magic-property predicate now follows that contract and conservatively returns false for a missing expression. A regression selftest compiles and runs a bare return through a `finally` block; no pending managed owner is created for the absent return value.
+
+## Implementation update — close/unwind, finalization, async and thread APIs
+
+The following workstreams from the plan above are now implemented and covered
+by end-to-end self-tests.
+
+### Generator close and destruction unwinding (implemented)
+
+`Generator::close()` and last-reference destruction converge on
+`rt_gen_close`, an idempotent lifecycle operation:
+
+- CREATED generators are marked CLOSED and release captured argument/sent
+  slots without entering the body or running finally blocks.
+- SUSPENDED generators resume their private stack with a dedicated close
+  action. The runtime throws an internal `CLOSE_TOKEN` (not a valid PHP value)
+  that the compiler routes past every `catch` clause directly to pending
+  `finally` blocks, which run in LIFO order. The resume barrier recognizes the
+  token as normal close completion, restores the caller's handler chain and
+  callee-saved registers, and returns to the close caller.
+- `yield from` delegates the close request to the inner generator before
+  continuing the outer unwind, recursively for multiple levels. Exceptions
+  thrown by an inner or outer finally block replace the token and propagate to
+  the caller after cleanup.
+- RUNNING generators reject re-entrant close; COMPLETED, FAILED and CLOSED
+  generators treat close as a no-op. A yield executed by finally code during
+  force-close raises the PHP-compatible error.
+- Generator objects carry a lifecycle flag in the object header, so the
+  generic last-owner finalizer closes them instead of walking mixed raw/tagged
+  generator fields as PHP properties.
+
+Regression coverage includes the former known-failure fixtures
+(`generator_suspended_destroy_finally.php`,
+`generator_nested_yield_from_destroy_finally.php`), explicit close on created,
+suspended, completed, throwing and delegated generators, catch bypass, LIFO
+finally order, repeated close idempotence, and exception propagation.
+
+### Object last-owner finalization (implemented)
+
+Fresh objects start with one owning reference that is immediately adopted by
+a frame-local temporary-owner stack slot (see the unified temporary ownership
+section below); assignment and container insertion acquire their own shared
+owner and the statement cleanup drops the temporary. When the reference count reaches zero,
+`rt_finalize_object` pins the object with a FINALIZING flag, invokes the
+resolved `__destruct()` vtable entry (if any) while properties are still
+intact, marks DESTRUCTED before user code runs, clears the flag, and releases
+declared property slots once. Destructors that resurrect the object keep it
+alive; a later final release skips `__destruct()` and releases properties.
+Exceptions thrown by a destructor are captured with a local handler, cleanup
+still completes, and the exception propagates to the caller. Generator
+objects follow the close path above. Top-level frame slots are released at
+module shutdown so still-live destructors and suspended generator finally
+blocks run at exit.
+
+### Ownership and COW corrections (implemented)
+
+- `rt_array_cow` creates the detached copy with refs=1 and leaves the old
+  header count unchanged; the raw writeback path now releases the old slot
+  owner exactly once (including boxed variables, globals, properties, static
+  properties and array buckets). This removes the previous double-release on
+  nested COW writeback.
+- Synthetic names bound to borrowed temp slots (by-reference property lvalue
+  boxing and first-class callable receiver capture) no longer release the
+  borrowed receiver during frame cleanup.
+- Reference rebinding (`$x =& $y`, `$x =& $arr[0]`) releases an ordinary or
+  preboxed-but-unshared target's previous owner before installing the new box
+  pointer; aliased targets keep their old group's payload intact.
+- Fresh-owned array literal elements and array-dimension assignments release
+  their temporary expression owner after the container acquires its shared
+  owner.
+- Self-assignment on variables and static properties skips transient
+  release/share so last-owner finalization cannot trigger mid-assignment.
+
+### Cooperative async runtime (implemented, single-threaded)
+
+Injected builtin classes (user declarations with the same names win):
+
+- `CancellationToken`: `cancel()`, `isCancelled()`,
+  `isCancellationRequested()`, `throwIfCancelled()`, `onCancel($cb)`,
+  `register($cb)`, `CancellationToken::none()`; `CancelledException` extends
+  `RuntimeException`.
+- `Future` / `Promise`: one-shot `resolve()`/`fulfill()`/`reject()` (second
+  settlement is a documented no-op returning false), `then()`, `catch()`,
+  `finally()`, `isPending()`, `isFulfilled()`, `isRejected()`, `isDone()`,
+  `getResult()`, `getException()`, static `resolved()`/`rejected()`/
+  `completed()`. Callback exceptions reject the derived future.
+- `Task`: states CREATED/READY/RUNNING/SUSPENDED/COMPLETED/FAILED/CANCELLED,
+  `step()`, `start` through Scheduler, `getState()`, `getStateName()`,
+  `getStatus()`, `getFuture()`, `isDone()`, `isCancelled()`, `getResult()`,
+  `getException()`, `cancel()`, `onComplete($cb)`, `requestCancel()`.
+  Generator tasks yield: a `Future`/`Promise` to await, a `Channel` to
+  receive, a positive integer delay in logical milliseconds, a
+  `CancellationToken` checkpoint, or any other value as a cooperative
+  requeue checkpoint. Cancellation closes the generator (running finally
+  blocks) and rejects the task future with `CancelledException`.
+- `Scheduler`: FIFO ready queue with a task queued at most once, `enqueue()`,
+  `schedule()`, `spawn($callable, $token)`, `createTask()`, `tick()`,
+  `run()`, `runAll()`, `runUntilIdle()`, `isEmpty()`, `queueSize()`,
+  `pendingCount()`, `now()`, `addTimer()`, `scheduleAfter()`. Equal-deadline
+  timers fire in stable registration order; a monotonic logical millisecond
+  clock advances to the next deadline when the ready queue is empty, so no
+  blocking sleep is performed on the event-loop thread.
+- `EventLoop extends Scheduler`: adds `stop()`, `reset()`, `poll($timeoutMs = 0)`,
+  `timer()`/`delay()`/`createTimer()`, `runOnce()`, `registerReadable()`/
+  `addReadable()`/`unregisterReadable()`/`notifyReadable()` and `readableCount()`.
+  Real OS descriptor readiness is supported through
+  `registerFd()`/`addFd()`/`unregisterFd()`/`fdCount()`/`watchFile($path,$cb)`/
+  `pollIoReady()`/`pollIo($timeoutMs = 0)`/`waitReadable($fd,$timeoutMs = 0)`:
+  `poll()`, `tick()`, and `run()` poll registered descriptors alongside timers
+  and ready tasks, invoking ready callbacks with the descriptor. The runtime
+  helpers `__aot_fd_open($path)`, `__aot_fd_close($fd)`,
+  `__aot_poll_read($fd, $timeoutMs)` and
+  `__aot_poll_wait($packedDescriptors, $timeoutMs)` return tagged
+  descriptors/bools; `__aot_pipe_new()` returns a packaged read/write
+  descriptor pair (`__aot_pipe_read_fd` / `__aot_pipe_write_fd`), and
+  `__aot_fd_write($fd, $data)` / `__aot_fd_read($fd, $maxLen)` transfer bytes.
+  ELF uses `pipe`/`openat`/`close`/`poll`/`read`/`write` syscalls (revents
+  checked for readable/hup/error, `POLLNVAL` rejected); PE uses
+  `CreatePipe`/`CreateFileA`/`CloseHandle`/`PeekNamedPipe`/
+  `WaitForSingleObject`/`ReadFile`/`WriteFile` (pipe readiness is determined by
+  `PeekNamedPipe` byte availability, falling back to handle wait for regular
+  files). Fast-path readiness checks are non-blocking; `poll($timeoutMs)` with
+  a positive timeout aggregates up to 64 registered descriptors into one OS
+  wait (`SYS_poll` on ELF, repeated `PeekNamedPipe`/wait checks with 1 ms
+  `Sleep` steps on PE) when no descriptor is immediately ready and no timer
+  fired, then dispatches ready callbacks. Polling is level-triggered; callbacks
+  that finish with a stream unregister the descriptor and close it.
+- `Timer`: CREATED/SCHEDULED/FIRED/CANCELLED lifecycle, deadline/sequence
+  accessors, `cancel()`, `isDue($now)`, `fire()`.
+- `Channel`: bounded (capacity > 0) or unbounded (capacity <= 0) queue with
+  `send()`/`trySend()`/`put()`/`offer()` (non-blocking bool), `receive()`/
+  `tryReceive()`/`recv()`/`take()`, `sendAsync()`/`receiveAsync()` returning
+  Futures, `close()` (idempotent; rejects pending senders, resolves pending
+  receivers with null, allows draining buffered values), `isClosed()`,
+  `isEmpty()`, `isFull()`, `count()`/`length()`, `capacity()`.
+
+### Threading and synchronization API (cooperative OS-thread backend)
+
+Workers are real OS threads (`CreateThread` on PE, raw `clone` + private mmap
+stack + `nanosleep`/`SYS_exit` on ELF) scheduled cooperatively under one
+runtime token (`__aot_thread_token`). Exactly one thread executes compiled
+code or runtime helpers while it owns the token, so refcounts, allocator
+structures, GC registry state and shared object graphs remain race-free
+without per-instruction locking; the token is handed off only at blocking
+points (thread spawn handshake, `Thread::yieldNow()`/`Thread::sleep()`,
+contended `Mutex::lock()`, `ConditionVariable::wait()`, `Thread::join()`).
+Each thread stores its exception-handler head, current exception, GC frame
+head and late-static-binding slot in a 96-byte per-thread context saved and
+restored around token handoffs. Mid-execution `gc_collect_cycles()` is a
+no-op while worker threads exist (cycle collection only walks the current
+thread's roots); refcount reclamation still runs normally.
+
+- `Mutex`: per-thread-owner reentrant `lock()` (same owner increments depth,
+  other owners yield while locked), `unlock()`, non-reentrant `tryLock()`,
+  `isLocked()`, and exception-safe `synchronized($callback)`.
+- `ConditionVariable`: `notify()`/`notifyOne()`/`notifyAll()`,
+  `getSequence()`, and blocking `wait($mutex, $timeoutMs = null)` that
+  releases the mutex, yields until the sequence changes or the cooperative
+  millisecond budget expires, then reacquires the mutex. A zero timeout is a
+  non-blocking sequence check.
+- `Atomic`: `get()`, `set()`, `add()`, `sub()`, `increment()`/`decrement()`,
+  `exchange()`/`swap()`, `compareAndSet()`/`compareExchange()`,
+  `getAndAdd()` (atomic under the runtime token).
+- `ThreadLocal`: per-thread map keyed by `__aot_thread_id()`, so each
+  worker/main thread observes its own values.
+- `Thread`: `start()` spawns an OS thread and performs a start handshake so
+  the worker has taken the token once (running until it blocks or finishes),
+  `join()`/`wait()` yields until finished and releases OS resources
+  (PE handle close / ELF worker stack `munmap`), `detach()` (which also
+  releases an already-finished handle), `isStarted()`, `isRunning()`,
+  `isFinished()`, `isAlive()`, `isDetached()`, `getState()`, `getResult()`,
+  `getException()`, `getExitStatus()`/`exitStatus()`; static `sleep($ms)` and
+  `yieldNow()` are cooperative yield helpers, and `reapDetached()` reclaims
+  finished detached/abandoned worker stacks and handles (returning the count
+  reaped). `__aot_thread_all` links every spawned thread context;
+  `rt_thread_cleanup_ctx()` performs idempotent OS cleanup and unlinks the
+  context, while `rt_thread_reap_all()` waits briefly with token handoffs for
+  live workers and cleans all finished contexts. It is invoked both by
+  `Thread::reapDetached()` and at the start of module shutdown before user
+  roots are released, so detached or discarded `Thread` objects no longer
+  leak ELF stacks or PE handles.
+- Runtime intrinsics `__aot_thread_spawn`, `__aot_thread_yield`,
+  `__aot_thread_release`, `__aot_thread_reap_detached` and `__aot_thread_id`
+  are compiler-internal; the public surface is the injected classes above.
+
+Scheduling is cooperative: a thread that never calls a blocking primitive or
+yield helper runs to completion before another thread runs (there is no
+timer preemption). Nested spawns, shared by-reference captures, captured
+`$this` in worker closures, per-thread exception state across blocking
+locks, and dynamic worker-returned `Thread` objects are covered by
+`thread_parallel_join_and_exception`,
+`thread_shared_state_mutex_condition_atomic` and
+`thread_nested_and_handler_isolation`.
+
+### Unified temporary ownership and owned call returns (implemented)
+
+Expression results now follow one ownership contract across branches, loops,
+and call boundaries:
+
+- Each routine/closure/main frame owns a stack of 64 temporary-owner slots
+  plus a runtime watermark in its native frame. Fresh allocations (`new`,
+  `clone`, closures, generator calls) and user-function/method/static/closure
+  call results adopt one owner into the next slot at the runtime watermark.
+  Conditional branches therefore never expose stale slots; short-circuit
+  operators, ternaries, loops, switch cases, and object-foreach iterator calls
+  all restore the watermark precisely.
+- Statements capture the runtime watermark at entry and restore it on exit
+  through `rt_temp_cleanup`, which releases and clears only the slots that were
+  actually adopted. Frame epilogue and exception cleanup restore the watermark
+  to zero as well, so unwinding frames release temporaries exactly once.
+- User routines, methods, closures, arrow functions, and generator bodies all
+  return an owned reference: the return expression is shared once, the
+  statement's temporaries are released, and frame slots are dropped. Callers
+  adopt that owner into their own temporary stack; assignment shares it and
+  statement cleanup releases the temporary. Generator intrinsic accessors
+  (`current`, `key`, `send`, `throw`, `getReturn`, `yield from` result) return
+  borrowed pointers and rely on the compiled `Generator` method wrappers for
+  the owned-return share.
+- Variadic parameter arrays acquire an owning reference in their parameter
+  slot, so by-reference boxing (`array_pop($args)`) and COW checks see a
+  normally owned container.
+- `rt_throw` keeps one owned reference in `__aot_exc`; replacing a pending
+  exception releases the old owner. Finally blocks that must rethrow a saved
+  pending exception acquire an owner for the saved value while running and
+  transfer it back through `rt_throw_take`, preserving the outer exception
+  even when a nested finally throws and catches a different exception.
+
+### Closure last-owner finalization (implemented)
+
+Closure headers now carry a 32-bit owner count and a raw capture count:
+`[type][code][refs:u32][capCount:u32][caps...]`. `rt_share`/`rt_release`
+dispatch `TYPE_CLOSURE`; the last owner invokes `rt_finalize_closure`, which
+clears the count and releases every captured value exactly once. Creation and
+closure-body binding acquire owning references for by-reference captures too,
+so their `TYPE_REF` box pointers are released through the same last-owner
+path. Closures stored in variables, arrays, or object properties now release
+their captured objects when the last closure owner disappears.
+
+### Recursive array finalization (implemented)
+
+The array header has a flags word at offset 56. When an array's reference
+count reaches zero, `rt_finalize_array` pins it with a FINALIZING flag,
+snapshots and clears the entry table, and releases each key and value exactly
+once. Re-entrant release back to the same array is a guarded no-op, so array
+containers nested in object properties, COW copies, and array-to-object cycles
+finalize deterministically without double releases. If a destructor
+resurrects the array by acquiring a new owner, the finalizer keeps the updated
+count instead of forcing zero.
+
+### Reference-box owner counting and final-alias reclamation (implemented)
+
+Reference boxes now have the header `[type=6][refs:u32][flags:u32][value]`
+(`REF_REFS_OFFSET=8`, `REF_FLAGS_OFFSET=12`, `REF_VALUE_OFFSET=16`,
+`REF_BOX_SIZE=24`). Every storage cell holding an untagged box pointer owns one
+reference: boxed local/global/static variable slots, array buckets holding
+`TYPE_REF` entries, closure by-reference capture slots, closure-body capture
+locals, by-reference parameter slots, and temporary lvalue boxes.
+
+- `rt_box_ensure` promotes a slot value in place: an existing box pointer is
+  returned unchanged (the storage already owns it), while a raw value transfers
+  its slot owner into a fresh refs=1 box.
+- `rt_box_arg` creates a fresh refs=1 box that owns a shared payload owner; when
+  given an existing box pointer (a new by-reference binding) it increments the
+  box count for the new owner.
+- `rt_share`/`rt_release` dispatch `TYPE_REF` like objects/arrays/closures.
+  Dropping the last owner invokes `rt_finalize_ref`, which pins the box with a
+  FINALIZING flag, clears the payload to NULL, releases the payload exactly
+  once, and either marks the box dead or keeps a live refcount if payload
+  destruction resurrected it. Re-entrant releases during finalization are
+  ignored by the flag guard.
+- Frame epilogue/exception cleanup releases boxed slots (previously skipped),
+  and every overwrite, `unset()`, alias rebind (`$x =& $y`,
+  `$x =& $arr[0]`), `foreach`/list by-reference binding, and array unset/COW
+  copy/replace updates the box count symmetrically. Temporary lvalue boxes for
+  by-reference property/static/missing-bucket arguments transfer their payload
+  into the lvalue and drop the temporary owner after writeback; buckets that
+  receive a fresh box release the fresh temporary owner once the bucket owns
+  its own share.
+- Parameter slots acquire their own reference before defaults are evaluated, so
+  a throwing default expression during frame cleanup can never drop a box or
+  value owner that the callee had not yet counted. By-reference parameters then
+  promote that owned slot value through `rt_box_ensure`.
+- At normal module shutdown the entry stub releases global-variable labels,
+  static-local labels, and class static-property labels (clearing each label
+  before the release call so destructors cannot observe a stale pointer). This
+  finalizes objects, closures, arrays, and reference boxes kept alive only by
+  persistent storage, while preserving `module_main`'s return value for the
+  process exit code.
+- By-value array reads (`rt_array_val_at`, used by by-value `foreach`) unbox
+  `TYPE_REF` entries so iteration observes the referenced value rather than the
+  internal cell pointer.
+
+Regression coverage includes alias/unset/rebind finalization, array-bucket
+references across COW copies and array copy functions (`array_values`,
+`array_merge`, `array_slice`, `array_chunk`, spread), by-reference
+`foreach`/list destructuring on arrays/properties/maps, generator and function
+by-reference parameters, closure `use (&$x)` capture lifetimes, and throwing
+default expressions.
+
+### Shutdown cycle reclamation (implemented)
+
+Every managed container allocation (object, array header and COW array copy,
+closure, reference box) is appended in creation order to an intrusive registry
+(`__aot_gc_head` / `__aot_gc_tail` via `rt_gc_register`). At normal module
+shutdown the entry stub releases user persistent storage (globals, static
+locals, class static properties); declared/runtime constants and enum case
+singletons are kept alive and marked live through `rt_gc_mark`, which traverses
+reachable container graphs and sets per-container mark bits (objects bit 7,
+arrays bit 1, closures/boxes bit 1 of their flags words).
+
+With all user roots gone, any registered container whose reference count is
+still non-zero and which was not marked reachable can only belong to a
+reference cycle (or have been resurrected during shutdown destruction). The
+sweep walks the registry in creation order and hands each such container to its
+existing last-owner finalizer in two passes: objects/arrays/closures first, then
+reference boxes. Each finalizer clears outgoing references before releasing
+them and keeps its FINALIZING/dead-refs guards (the finalizer guards check the
+specific FINALIZING bits so GC mark bits do not block release after the
+sweep), so members of object cycles, self-referential arrays, array/reference
+cycles (`$a[0] =& $a`), closure/capture cycles, and cycles whose destructors
+read constants/enums are finalized once, in allocation order, and their
+destructors run. Constant and enum roots are released after the sweep.
+
+### Mid-execution cycle collection (implemented)
+
+`gc_collect_cycles()` is compiled as a builtin and calls the native
+`rt_gc_collect` helper. Collection does not require a stack/root scanner: it
+uses trial deletion over the container registry, where every counted owner
+that is not another managed container remains in the node's trial reference
+count and therefore marks it externally reachable.
+
+The collector runs in five phases:
+
+1. Every registered object, array, closure, and reference cell whose current
+   reference count is positive, non-saturated, and not `FINALIZING` is tagged
+   with a transient `GC_CAND` bit. Candidates are classified before any count
+   is modified, so edge subtraction cannot hide a later candidate.
+2. A second pass subtracts every owned outgoing edge (declared object
+   properties, array bucket values, closure captures, reference payloads,
+   generator-owned tagged slots plus stack-argument snapshots, and suspended
+   generator stack-frame owner slots) from the target node's reference count.
+   Every compiled routine/closure frame links a small stack descriptor
+   (`[previous][frame RBP][root-slot metadata]`) onto the active chain;
+   `rt_gen_resume` swaps in a generator's saved chain, `yield` and normal/
+   exceptional completion save it back into the Generator object's
+   `__g_frameHead` field and restore the caller's chain. Generator objects
+   therefore carry 25 internal properties (two new raw chain-head fields).
+   Each frame's metadata lists its owned frame slots, and the scanner also
+   reads the frame's temporary-owner watermark to include its active
+   temporary-owner stack.
+3. Nodes whose remaining trial count is still positive are externally rooted.
+   `rt_gc_live` propagates a transient `GC_LIVE` mark through the same owned
+   edges. Nodes with zero original count, finalizing nodes, and saturated
+   containers are treated as frozen roots: their edges are neither subtracted
+   nor restored, so their targets remain protected.
+4. Subtracted edges are added back exactly once before any user code runs,
+   restoring the original ownership counts; the number of `GC_CAND` nodes
+   without `GC_LIVE` is counted.
+5. Unmarked candidates are handed to the existing object/array/closure and
+   reference-cell finalizers in two passes. A destructor may resurrect an
+   object or throw: resurrection keeps the object alive, and a local handler
+   clears transient bits and the non-reentrant collector guard before
+   propagating a destructor exception to the caller.
+
+A destructor calling `gc_collect_cycles()` while the sweep is active observes
+a documented no-op returning `0`. `gc_collect_cycles()` returns the tagged
+count of unreachable managed containers discovered (including internal
+reference cells that belong to unreachable cycles). Destructors run when the
+cycle is finalized and are not run again at module shutdown. Reachable
+cycles, active temporaries, arrays under construction, and objects pinned by
+an in-progress destructor remain live.
+
+Suspended generator stack-frame locals, nested helper frames, and active
+temporary-owner stacks all participate in the trial-deletion graph, so a
+generator that is itself part of an unreachable cycle and owns a local cycle
+can be closed and collected in a single `gc_collect_cycles()` call.
+
+Container headers, registry nodes, handler nodes, heap strings, external
+array-entry buffers and generator stacks are now physically released or
+recycled through the size-class free lists described below; emptied arena
+and shared chunks are released to the OS (one empty chunk is cached for
+reuse).
+
+### Generator stack reclamation (implemented)
+
+Generator private stacks are allocated through the standalone
+`rt_alloc_bump` path (PE: 256 KiB plus descriptor larger than the 16 KiB
+threshold, ELF: size class >= 128 KiB dedicated mmap mapping) and released by
+`rt_gen_free_stack` via `rt_free_bump` when the generator becomes terminal:
+normal return, uncaught exception failure, or explicit/GC-triggered close
+(including a CREATED generator that never ran). The stored stack pointer is
+zeroed before release so repeated cleanup is idempotent; suspended generators
+and generators currently executing keep their stack. A loop creating and
+finishing thousands of generators stays at a few megabytes of working set
+instead of growing by 256 KiB per generator on PE.
+
+### Heap string and array-entry reclamation (implemented)
+
+`rt_free(payload)` validates the 32-byte `rt_alloc` Runtime header
+(magic `0x544F4154`, kind 1) before releasing a cell. On PE it calls
+`HeapFree` with the process heap and the header block; on ELF it clears the
+Runtime magic and hands the block to `rt_os_release`, which recycles shared
+1 MiB-chunk blocks and `munmap`s dedicated provenance-validated mappings. The
+helper preserves the volatile scratch registers that `rt_release` previously
+kept intact, and static literal strings are rejected because they have no
+Runtime header.
+
+- **Strings:** `rt_release` frees a heap string cell when its reference count
+  transitions from 1 to 0 (the last counted owner is gone). Static literal
+  string objects carry a huge refcount and never reach the free path.
+- **Array entry buffers:** when `rt_finalize_array` proves an array is truly
+  dead (refs <= 1 after releasing entries, not resurrected), an external entry
+  buffer (pointer different from `header + 64`) is cleared from the header
+  (`entries = null`, `capacity = 0`) and returned through `rt_free`. Arrays
+  whose entries are inline in the header block keep that storage; a resurrected
+  array keeps its buffer.
+
+Storage reclamation is now active for generator private stacks, heap string
+cells, and external array entry buffers. Measured PE peak working set stays in
+the single-digit megabytes for loops creating/dropping thousands of large
+strings or thousands of large arrays with COW copies.
+
+### Container, registry-node and handler-node reclamation (implemented)
+
+- **Container headers:** `rt_finalize_object`, `rt_finalize_array`,
+  `rt_finalize_closure`, and `rt_finalize_ref` call `rt_container_free` only
+  after proving the container truly dead (the reference count is checked again
+  after property/capture/element destruction so a destructor that resurrected
+  the container keeps its block). `rt_container_free` validates the block
+  header, removes the GC registry node, frees the node, and pushes the header
+  block onto its size-class free list. This covers objects, arrays (including
+  the inline entry storage folded into the same block), closures, and reference
+  boxes.
+- **GC registry nodes:** registry nodes are now 32-byte doubly linked records
+  `[container][next][prev][deferredNext]`; the container header's `aux` field
+  stores its node pointer for O(1) removal. While a GC registry walk is active
+  (`__aot_gc_defer` counter), `rt_container_free` clears `node.container` and
+  queues the node on `__aot_gc_deferred` instead of unlinking it, so the active
+  sweep/collector iteration is never invalidated; `rt_gc_flush_deferred` unlinks
+  and frees queued nodes after the walk (normal and exceptional exits both
+  flush). Nodes therefore recycle through the same size-class free list as
+  containers instead of accumulating for the process lifetime.
+- **Handler nodes:** bump-allocated try-handler nodes are marked by header
+  `aux = 2`; `rt_try_pop` and `rt_throw` hand them to `rt_free_bump`, which
+  clears the block magic, updates chunk accounting, and returns them to the
+  size-class free list (stack-resident frame handlers carry no bump header and
+  are skipped). The generator resume barrier is marked `aux = 1`, is never
+  freed by pop/throw, and is released by `rt_gen_free_stack` when the generator
+  becomes terminal.
+- **String coercion temporaries:** `rt_concat` and `rt_append2` detect
+  non-string-like operands via `rt_is_string_like` (string values and
+  references to strings are borrowed; all other values cause `rt_to_string` to
+  allocate a fresh unowned cell) and return fresh coercion cells through
+  `rt_free` after copying, eliminating the per-iteration leak in loops such as
+  `$s = "x" . $i;`.
+- **Call-convention fixes exposed by reclamation:** `emitCallOnObjSlots`
+  (ArrayAccess lowering) now fills omitted argument registers (`RDX/R8/R9`)
+  with the `UNDEF_` sentinel like ordinary call emission. Generator wrappers
+  share every incoming raw argument register, so stale caller-saved values from
+  the rewritten runtime helpers would otherwise be treated as values and
+  crash. X64 load/store forms with a disp32 and an RSP/R12 base now emit the
+  required SIB byte, fixing previously malformed memory operands.
+
+### PE chunk reclamation and double-free detection (implemented)
+
+PE and ELF bump chunks are linked through a 48-byte chunk header before their
+256 KiB carve area: `[next chunk @0][live-cell count u32 @8][carve cursor @16]
+[carve end @24][area capacity u32 @32][chunk magic u32 @40]`. Each chunk cell
+stores its owning chunk base in block-header `aux2` (offset 16);
+`__aot_bump_list` is the chunk-list head and `__aot_bump_chunks` counts live
+chunks. Carving scans the chunk list for the first chunk whose own carve tail
+fits the requested size class instead of keeping a single global cursor, so
+remaining tail space in older partially used chunks stays reusable after
+another chunk has been created. Allocation from a fresh carve or from a
+size-class free list increments the owning chunk's live-cell count.
+
+`rt_free_bump` clears the block magic before recycling a cell, so a repeated
+free of the same cell fails the magic validation and returns `0` instead of
+inserting the cell into a free list twice (deterministic double-free rejection
+for reusable cells; PE standalone and ELF dedicated blocks also clear magic
+before returning/unmapping, though heap reuse can overwrite freed memory).
+When the last live cell of a chunk is freed:
+
+- If only one chunk is live, the chunk is retained as a cached empty chunk
+  (its freed cells stay on the size-class free lists), avoiding per-object
+  allocate/free churn of 256 KiB blocks.
+- If more than one chunk is live, the emptied chunk is unlinked cell-by-cell
+  from all 12 size-class free lists, unlinked from the chunk list, the chunk
+  count is decremented, and the chunk block is returned with `HeapFree`. ELF chunks are dedicated 256 KiB mappings
+  allocated through `rt_os_alloc(262144)` and are released with `SYS_munmap` using the recorded mapping base/length.
+
+`rt_bump_chunks()` (exposed to tests as `__aot_bump_chunks()`) returns the
+live chunk count. If the release path cannot find an emptied chunk in the
+chunk list (for example after a stale ownership path reaches an already
+unlinked chunk), release is quarantined: its free cells have already been
+removed from the free lists, the chunk magic is cleared, the count is
+decremented, and the block is deliberately not freed so a stale pointer
+cannot corrupt the heap. The raw allocator probe in `tests/selftest.php` verifies
+double-free rejection, cell reuse after rejection, multi-chunk allocation
+(chunk count rises to 2), and reclamation back to the single cached chunk
+after freeing all cells, including a double-free check on a cached-chunk cell.
+
+### ELF shared 1 MiB chunk reclamation (implemented)
+
+ELF `rt_os_alloc` allocations up to the 64 KiB size class (heap strings,
+external array entry buffers and other `rt_alloc` cells) are carved from
+1 MiB `mmap` chunks. Each chunk starts with a 48-byte header `[next chunk @0]
+[live-block count u32 @8][carve cursor @16][carve end @24][area capacity u32
+@32][chunk magic u32 @40]`, linked through `__aot_linux_list`, with
+`__aot_linux_chunks` counting live chunks. Every block keeps its 32-byte OS
+header `[capacity size class @0][free-list next @8][owning chunk base @16]
+[kind @24]`: fresh shared blocks leave slots 8/16/24 zero, freed blocks store
+the free-list link and chunk base and use kind `2`, and dedicated mappings
+use kind `1` with base/length provenance.
+
+Allocation first pops a matching block from one of twelve size-class free
+lists (`__aot_linux_free`); otherwise it scans the chunk list for a carve tail
+that fits and only `mmap`s a new 1 MiB chunk when none does. `rt_os_release`
+recycles shared blocks onto their free list and decrements the owning chunk's
+live count. An emptied chunk is retained as the single cached empty chunk when
+it is the only live chunk; otherwise all of its free cells are unlinked from
+the twelve free lists, the chunk is unlinked from the list, its magic is
+cleared, the count is decremented, and the 1 MiB mapping is unmapped
+(`SYS_munmap`). A stale/unknown chunk follows the same quarantine rule as bump
+chunks (clear magic, decrement count, skip the unmap). Freed blocks carry kind
+`2` and `rt_free` clears the Runtime magic before release, so double-free
+attempts are rejected while the cell is free or recycled. When
+`rt_os_realloc` moves a block across classes it releases the old block after
+copying, so growth no longer leaks the old mapping or chunk cell.
+
+The ELF allocator probe exercises fresh shared-block header fields,
+dedicated-block provenance, allocate-copy-grow, shared and dedicated release,
+double-free rejection, fill of a second 1 MiB chunk, reclamation back to one
+cached chunk after freeing all cells, free-list reuse without creating a
+new chunk, and explicit trimming of the cached empty chunk.
+
+### Cached chunk trimming and release-path fix (implemented)
+
+`rt_bump_trim()` (exposed as `__aot_bump_trim()`) releases the single cached
+empty 256 KiB bump chunk when its live-cell count is zero: it removes that
+chunk's free cells from all twelve size-class free lists, unlinks the chunk,
+clears its magic, decrements the live-chunk count, and returns the block to
+the OS (`HeapFree` on PE, `SYS_munmap` on ELF). `rt_linux_trim()` (exposed as
+`__aot_linux_trim()`) performs the same operation for the cached empty ELF
+1 MiB shared chunk through the twelve `rt_os_alloc` free lists; on non-ELF
+targets it is a stub returning zero. Both helpers return a tagged integer
+(`1` when a chunk was trimmed, `0` when nothing was cached/idle).
+
+`gc_collect_cycles()` calls both trim helpers after its sweep and deferred-node
+flush, so a completed collection also returns idle empty chunks to the OS.
+The raw PE and ELF allocator probes verify trim release, the zero-chunk state,
+the idle second call, and that a subsequent allocation transparently creates
+a fresh chunk.
+
+The PE/ELF bump-chunk release path also now jumps to its unmap/HeapFree tail
+after unlinking an emptied chunk. Previously it fell through into the
+quarantine tail, which cleared the chunk magic and decremented the count but
+left the emptied 256 KiB block allocated; the fix makes multi-chunk release
+actually return the block/mapping to the OS.
+
+### Never return-type validation (implemented)
+
+`never` return types on functions, methods, closures, and arrow functions are
+now accepted when the compiler can prove all paths terminate. The proof is
+deliberately conservative: a routine body must contain no `return` statement
+and its statement sequence must end in a `throw`/`exit` expression, an
+`if`/`else` whose both branches terminate, a `switch` with a `default` whose
+cases all terminate, or a `try`/`catch` whose `try` and every `catch`
+terminate (or whose `finally` terminates). Arrow functions require a `throw`
+or `exit` expression. Unprovable bodies and any `return` are rejected at
+compile time with
+`Return type never on <kind> <name> cannot be proven to terminate on every path`.
+Regression coverage includes throwing functions with branching, methods,
+closures, and compile-error fixtures for fall-through and `return;`.
+
+### Runtime dynamic method names (implemented)
+
+`$obj->$name($a, $b, $c)` with a runtime method-name expression now compiles
+when the call has at most three positional arguments (no unpacking or named
+arguments). The receiver, runtime name string, and each argument expression
+are evaluated once into temp slots; the name is compared with the compiled
+method names for the inferred receiver class (or all compiled methods when the
+receiver class is unknown); a match selects that method's vtable slot id and
+dispatches through `rt_dispatch` with the usual register ABI (`RCX` receiver,
+`RDX`/`R8`/`R9` arguments, omitted slots filled with `UNDEF_`). A missing
+name degrades to `NULL_` as before. Regression coverage exercises 0/1/2/3
+argument dynamic calls, default parameters, and a call through an unknown
+receiver class (`dynamic_method_name_dispatch`). Calls with more than three
+arguments, argument unpacking, or named arguments are lowered through
+`buildArgsArray` + `rt_apply_meth` (`compileDynamicMethodCallApply`), with
+`meta` computed from candidate parameter counts and variadic flags
+(`dynamic_method_name_apply_args`).
+
+### GC-walk-safe chunk and mapping release
+
+`rt_gc_sweep()` and mid-execution trial-deletion collection finalize
+containers in registry order, so a stale release from a container finalized
+later in the same walk can still reference a cell freed earlier. Emptied bump
+chunks, ELF shared 1 MiB chunks, dedicated mappings, and explicit trim/release
+paths therefore check `__aot_gc_defer` before returning memory to the OS while
+a registry walk is active: freed cells are still pushed to their size-class
+free lists, but the containing chunk/mapping stays mapped until the walk
+finishes. This prevents a stale `rt_release` type check from touching
+unmapped memory when an emptied chunk would otherwise have been trimmed or
+released mid-sweep.
+
+### By-reference returns (implemented)
+
+Routines declared `function &` now compile to a reference-box result ABI:
+
+- The callee leaves a `TYPE_REF` box pointer in `RAX` carrying one box owner
+  for the caller. `return $var` (including static locals and by-reference
+  parameters) boxes the variable in place via `rt_box_ensure` and returns a
+  shared owner of that box. `return $arr[$key]` detaches the container chain,
+  materializes (or reuses) the bucket's reference box through
+  `rt_array_find_key` / `rt_array_ref_at` / `rt_array_bind_ref`, writes the
+  detached container back, and returns an owner of the bucket box. Other
+  declared instance/static property lvalues (`$this->prop`, `ClassName::$prop`)
+  call `rt_prop_ref_ensure` to lazily promote the property slot into a shared
+  reference box (see "Property reference-box storage"), including dynamic-name
+  property lvalues via `__aot_prop_ref_dyn`.
+  Arbitrary value expressions are boxed into a private temporary box. A
+  call-expression return (calling another reference-returning routine) forwards
+  that call's box identity so aliases chain through helper functions. `return
+  $this` boxes a shared object owner in a private box rather than boxing the
+  receiver slot, matching PHP's non-rebindable `$this` behavior. Pending-return
+  handling across `finally` treats the box as an ordinary owned return value,
+  so a mutating `finally` is observed through the returned alias.
+- Callers normalize call results by their runtime representation rather than
+  only by static metadata: `rt_ref_deref` passes ordinary values through and
+  converts a `TYPE_REF` box into a caller-owned payload value by sharing the
+  payload and releasing the box owner. This runs for user function calls,
+  method dispatch (including inherited overrides that add/remove `&`, unknown
+  receivers, magic `__call`/`__invoke` and dynamic method names), closure
+  calls, spread/apply calls, and property hooks. `$x = &call()` instead
+  compiles the call in reference-result mode (`rt_box_ensure` keeps an existing
+  box or wraps an ordinary by-value result in a private box), binds a plain
+  variable via the shared box owner, and binds array buckets through
+  `rt_array_bind_ref`/`rt_array_append_arr`.
+- By-reference arrow functions (`fn&(&$a, $i) => $a[$i]`, `fn&() =>
+  $obj->method()`) reuse the same reference-result contract for their single
+  expression. By-reference generators (`function &` containing `yield`) are
+  accepted with PHP's semantics: the entry wrapper returns a `Generator`
+  object normally, while the generator body treats `return` as a by-value
+  `Generator::getReturn()` result (not a reference box); `$r = &gen()` wraps
+  the generator object in a reference box for alias binding. First-class callable wrappers
+  are emitted as reference-forwarding closures, so `$f = refFn(...); $x =
+  &$f()` aliases the original reference while value calls dereference it; the
+  `call_user_func` / `call_user_func_array` lowerings forward the
+  reference-result mode to their resolved target as well.
+
+Regression coverage includes static-local/variable return aliases, array
+bucket return aliases, static method and closure returns, by-reference capture
+and parameter round-trips, forwarding through an unknown receiver and through
+a chained reference-returning function, `finally` mutation visibility,
+temporary boxes for by-value callables, object destructor lifetime through a
+reference alias, inherited override normalization
+(`reference_return_aliasing`, `reference_return_conditional_prebox`,
+`reference_return_forwarding_and_lifetime`, `reference_return_inherited_override`,
+`reference_return_arrow_and_adapters`, `byref_generator_declaration`), and
+compile-error fixtures for the rejected declaration forms.
+
+### Property reference-box storage (implemented)
+
+Declared instance and static property slots are promoted lazily to raw
+`TYPE_REF` boxes when a reference is taken (`function &` returning
+`$this->prop` / `ClassName::$prop`, `$obj->prop =& $src`,
+`ClassName::$prop =& $src`, `$r = &$obj->prop`, or `$arr[] = &$obj->prop`).
+Runtime helpers in `Runtime.php`:
+
+- `rt_prop_ref_ensure(slot)` returns an owned box for the slot, reusing an
+  existing box or converting the slot value in place with `rt_box_ensure`.
+- `rt_prop_read(slotValue)` returns the box payload (borrowed) on reads so
+  ordinary fetches, `isset()`, `get_object_vars()` and dynamic by-name reads
+  observe the aliased value.
+- `rt_prop_store(slot, ownedValue, releaseOld)` writes into the box payload
+  when boxed (or the slot otherwise), preserving alias identity across
+  regular and transfer assignments. `releaseOld = 0` marks raw COW writeback
+  where `rt_append2` already released the old owner, so the old cell is not
+  inspected. During GC sweep (`__aot_gc_defer`) and module teardown
+  (`__aot_shutdown`) the old cell is likewise not inspected, keeping stale
+  pointers from destroyed containers from being dereferenced. An incoming
+  `UNDEF_` sentinel (the compiler's `unset()` marker) on a boxed slot instead
+  detaches that slot from its reference box (stores `UNDEF_` and drops one box
+  owner) so other aliases keep the box and its payload.
+- `rt_prop_append2(slot, rhs)` handles `.=` on declared/static property
+  lvalues directly: it selects the reference-box payload when boxed (else the
+  slot) and runs `rt_append2` in place on that destination, so compound string
+  append preserves the alias with O(n) append performance. The runtime by-name
+  helper `__aot_prop_append_dyn` extends this to dynamic-name properties and
+  receivers whose class cannot be inferred at compile time.
+- `rt_prop_bind_ref(slot, borrowedValue)` installs a shared box via
+  `rt_box_arg`, boxing the source variable in place when the RHS is a plain
+  variable.
+
+Reference assignment (`=&`) now accepts every lvalue pair:
+- Property/static-property targets can bind variables (boxed in place), array
+  buckets (the bucket's own box is promoted through the detached container
+  chain by `emitAssignRefArrayDimBox`, including nested and `$arr[]` append
+  buckets), other properties (promoted with `rt_prop_ref_ensure` and shared),
+  and reference-returning or ordinary call results (`compileCallExprWantRef`,
+  which keeps reference results or wraps by-value results in a box). The same
+  rules cover dynamic property names and receivers of unknown class.
+- Array-bucket targets can bind properties, variables, other buckets, and
+  call results; property arrays (`$obj->arr[0] =& $x`, nested chains) and COW
+  copies remain isolated because the container chain is detached before
+  promotion.
+- `unset()` of a declared instance/static property whose slot holds a
+  reference box now detaches the slot instead of writing `UNDEF_` into the
+  shared payload, so surviving aliases still hold the last value and
+  re-assigning the property starts a fresh slot.
+
+Regression: `reference_assignment_property_and_bucket_targets` (prop/static
+prop/bucket/variable/append/nested/dynamic/call/COW/unset combinations).
+
+Runtime by-name helpers `__aot_prop_ref_dyn` and `__aot_prop_bind_ref_dyn`
+resolve the receiver's runtime class id and property name, so dynamic-name
+instance property references (`$obj->{$name} =& $src`, `$r = &$obj->{$name}`)
+and by-reference returns of dynamic-name properties also work. Reference
+boxes in property slots are covered by the existing refcount/GC traversal for
+`TYPE_REF`.
+
+### Static-context late static binding (implemented)
+
+`static::m()`, `static::class` and `new static` now work in static methods as
+well as instance methods. `emitLoadLsbClass` resolves the current runtime class
+from `$this` (instance context) or the frame-local `__aot_lsb_class` slot
+(falling back to the declaring class at entry). `emitBeginStaticLsb` /
+`emitEndStaticLsb` save and restore `__aot_lsb_class` around static calls so
+nested explicit calls do not clobber the caller's LSB class; `static::` static
+calls dispatch through `rt_dispatch` using the matched method slot and the
+runtime LSB class, while `self::`/`parent::` inherit the caller's LSB and
+explicit `C::` calls set the slot to `C`. `static::class` emits
+`__aot_class_id_name` to map a tagged class id to its name string. Regression:
+`static_context_late_static_binding`.
+
+### By-reference generator iteration (implemented)
+
+Generators declared `function &` now support PHP's by-reference iteration
+semantics:
+
+- The generator object records the declaration in a new raw `OFF_BYREF` field
+  (`GEN_PROPS = 26`, injected property `$__g_byRef`). The generator wrapper
+  sets it from the function/method/closure `byRef` flag, while the body still
+  treats `return` as a by-value `getReturn()` result.
+- In a by-reference generator body, `compileYield()` materializes the yielded
+  value as a `TYPE_REF` box (`emitYieldRefBox`): variables are boxed in place
+  via `rt_box_ensure`, array buckets are promoted and written back through the
+  detached container chain (`emitRefArrayDimBox`, shared with `function &`
+  returns), declared/static properties use `rt_prop_ref_ensure` (including the
+  dynamic-name helper path), and non-lvalue expressions use a private temporary
+  box. `rt_gen_yield` stores the box as an ordinary owned value in `OFF_CUR`;
+  the caller-side temporary owner is released after the yield returns.
+- Ordinary reads (`rt_gen_current`, `rt_gen_send`, `rt_gen_throw`) dereference
+  a boxed current slot to a borrowed payload through `rt_gen_deref_cur`, so
+  `current()`/`send()`/`throw()` keep returning values while the generator
+  retains its box owner. `rt_gen_release_slots` releases the box on terminal
+  cleanup and `rt_gen_current_ref` returns an owning box reference for the
+  reference-iteration path.
+- `foreach ($gen as &$v)` (and keyed/list forms with a variable target) binds
+  the loop variable to the yielded box via `rt_gen_current_ref` and
+  `emitStoreBoxPtrToVar`. Iterating a by-value generator by reference throws
+  `Exception: You can only iterate a generator by-reference if it declared
+  that it yields by-reference`; iterating an ordinary `Iterator` by reference
+  throws `Error: An iterator cannot be used with foreach by reference`.
+  `IteratorAggregate::getIterator()` returning a by-reference generator is
+  accepted, matching PHP.
+- Because a conditional `yield $x` must not leave later code compiled with a
+  boxed-variable assumption on a path that never boxed `$x`, generator bodies
+  scan their yields (`preboxYieldRefVars`) and box yielded variables
+  unconditionally at entry (static locals are marked for lazy boxing, globals
+  keep their shared boxes).
+- `yield from` inside a by-reference generator is rejected at compile time with
+  `Cannot use "yield from" inside a by-reference generator`, matching PHP 7.4.
+  A by-value generator may still delegate to a by-reference generator; the
+  delegated box is dereferenced by the outer `current()`/`send()` reads.
+
+Regression coverage: `byref_generator_iteration` (variable/array/nested
+array/property/static property mutation through `foreach (&$v)`, by-value
+reads, literal and conditional yields, closure capture, `IteratorAggregate`,
+and both error messages) plus the compile-error fixture
+`err_byref_generator_yield_from`.
+
+### Dynamic closure calls with by-reference parameters (implemented)
+
+Dynamically typed callable calls (`$cb($x)` where the callable came from a
+parameter, array element, property, function return, etc.) now honor the
+callee's declared by-reference parameters:
+
+- Every closure header records a `u32` by-reference parameter mask at
+  `CLOSURE_BYREF_OFFSET` (offset 28, the existing padding slot between flags
+  and captures) written by `compileClosureCreate()`: bit `i` is set when
+  parameter `i` is declared `&`, and a by-reference variadic parameter sets
+  every bit from its index onward. Positional parameters past index 31 are
+  outside the mask (documented boundary).
+- When the callable's signature is statically known (`Scope::getCallableByRef`
+  for a locally assigned closure), the existing compile-time boxing path is
+  used. Otherwise `compileFuncCall` passes the closure slot as a dynamic mask
+  source to `emitCallArgsSlots()`, which emits a runtime bit test per argument:
+  - plain variables are boxed in place (`emitBoxVar`, compile-time boxed state
+    stays accurate) and the sharing branch passes the raw box pointer;
+  - lvalue arguments (array element, instance/static property) take the
+    `emitByRefLvalueBind` snapshot-plus-writeback path, guarded by a runtime
+    flag slot so `emitByRefFixups` only writes back and releases the temporary
+    box when the reference branch actually ran (identity deduplication is
+    disabled for guarded bindings);
+  - non-lvalue expressions keep passing their value, which the callee wraps on
+    entry as before. `$this` is never boxed because legacy raw-`$this` call
+    paths assume it stays a plain object pointer.
+  - dynamic closure calls now also flush `pendingRefFixups` after the call,
+    matching ordinary direct calls for property/static-property arguments.
+- First-class callables (`fn(...)`, `C::m(...)`, `$obj->m(...)`) keep their
+  variadic forwarding wrapper, but the wrapper's closure header stores the
+  target's resolved by-reference mask (`firstClassByRefMask`). Callers
+  therefore pass shared boxes into the wrapper's `$args` array; spread
+  forwarding preserves the reference boxes and the target boxes/uses them on
+  entry. A first-class callable created from a runtime callable variable
+  (`$cb(...)`) cannot resolve the target signature at compile time and keeps a
+  zero mask.
+- `array_walk()` / `array_walk_recursive()` are implemented in the standard
+  library on top of `foreach (&$value)` and the dynamic by-reference closure
+  call path (callback values can be mutated by reference; nested arrays are
+  traversed recursively; a non-array first argument throws `TypeError`).
+  `_aot_trim_charlist_contains()` now coerces a non-string character list to
+  string, fixing `trim("0x0", 0)` crashes and allowing string callbacks such
+  as `array_walk($arr, "trim")`.
+
+Regression coverage: `dynamic_closure_byref_params` (array-held closure,
+unknown callback parameter, array-element/instance-property/static-property
+lvalues, returned closure, `use (&$x)` capture, mixed value/reference and
+two-reference parameter masks, by-value isolation, non-lvalue argument) and
+`first_class_callable_byref_params` (function/static-method/instance-method
+first-class callables with a by-reference parameter), plus
+`array_walk_callbacks` (by-ref value mutation, user argument, key passing,
+recursive walk, string `"trim"` callback, empty array, and `TypeError`).
+
+### Removed variable features (unsupported)
+
+`global` statements, dynamic variable names (`$$name`, `${expr}`), and
+`compact()`/`extract()` are intentionally unsupported. `Stmt\Global_` nodes
+are skipped as unsupported statements instead of aliasing a shared data slot,
+and non-string variable names are no longer resolved (constant or runtime):
+`varNameOf()` accepts only literal string variable names, dynamic reads/
+assignments/unset fall into the ordinary unsupported-node path (reads degrade
+to `NULL`), and `compact()`/`extract()` calls are skipped like other unknown
+functions. `Scope::aliasGlobal()` remains only for `static` local variables.
+The former `rt_dyn_unset` helper and hidden `__aot_dynvars` local dictionary
+were removed.
+
+### Remaining boundaries
+
+- Both PE and ELF bump chunks reuse their per-chunk carve tails, keep at most
+  one empty cached chunk, and release additional emptied chunks (PE via
+  `HeapFree`, ELF via `munmap`); explicit trim releases that cached chunk
+  too. ELF shared 1 MiB `rt_os_alloc` chunks recycle blocks through twelve
+  size-class free lists, retain one cached empty chunk, unmap additional empty
+  1 MiB chunks, and expose the same explicit trim. Partially used chunks
+  cannot be coalesced without relocating live cells; global free lists and
+  per-chunk tail scanning already backfill freed cells and tails across all
+  chunks so drained chunks are released normally, but merging two partially
+  live chunks remains future work. Double-free rejection is deterministic for
+  reusable chunk cells while their chunk is alive; stale pointers into
+  already-released blocks are not globally tracked.
+- `Thread` uses real OS threads under a cooperative global runtime token
+  (no timer preemption; mid-execution cycle GC is skipped while workers
+  exist). Detached or abandoned workers are reaped explicitly via
+  `Thread::reapDetached()` and at module shutdown (bounded wait of ~1 s for
+  still-running workers; a worker that never yields or finishes within that
+  budget keeps its stack until process exit). True preemptive parallelism
+  with per-instruction/atomic refcounts or per-thread allocator arenas
+  remains future work.

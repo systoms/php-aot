@@ -10,6 +10,8 @@ require 'E:/study/aot/src/Backend/PE.php';
 require 'E:/study/aot/src/Backend/ELF.php';
 require 'E:/study/aot/src/Compiler/Runtime.php';
 require 'E:/study/aot/src/Compiler/GeneratorRuntime.php';
+require 'E:/study/aot/src/Compiler/AsyncRuntime.php';
+require 'E:/study/aot/src/Compiler/ThreadRuntime.php';
 require 'E:/study/aot/src/Compiler/Stdlib.php';
 require 'E:/study/aot/src/Compiler/Compiler.php';
 

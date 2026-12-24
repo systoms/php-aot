@@ -1,0 +1,702 @@
+<?php
+
+namespace Aot\Compiler;
+
+/**
+ * Cooperative single-threaded async runtime classes injected into every
+ * compiled program (Task, Future/Promise, Scheduler, EventLoop, Timer,
+ * Channel, CancellationToken). The source is parsed and compiled together
+ * with the user program; user declarations with the same names win.
+ */
+final class AsyncRuntime
+{
+    public static function source(): string
+    {
+        return <<<'AOT_ASYNC'
+<?php
+class CancelledException extends RuntimeException {}
+
+class CancellationToken {
+    private $cancelled = false;
+    private $callbacks = [];
+    function cancel() {
+        if ($this->cancelled) return;
+        $this->cancelled = true;
+        $cbs = $this->callbacks;
+        $this->callbacks = [];
+        foreach ($cbs as $cb) {
+            $cb();
+        }
+    }
+    function isCancelled() { return $this->cancelled; }
+    function isCancellationRequested() { return $this->cancelled; }
+    function throwIfCancelled() {
+        if ($this->cancelled) throw new CancelledException('Operation cancelled');
+    }
+    function onCancel($cb) {
+        if ($this->cancelled) { $cb(); return; }
+        $this->callbacks[] = $cb;
+    }
+    function register($cb) { $this->onCancel($cb); }
+    static function none() { return new CancellationToken(); }
+}
+
+class Future {
+    const PENDING = 0;
+    const FULFILLED = 1;
+    const REJECTED = 2;
+    private $state = 0;
+    private $result = null;
+    private $exception = null;
+    private $callbacks = [];
+    static function resolved($value) {
+        $f = new Future();
+        $f->resolve($value);
+        return $f;
+    }
+    static function rejected($exception) {
+        $f = new Future();
+        $f->reject($exception);
+        return $f;
+    }
+    static function completed($value) { return Future::resolved($value); }
+    function isPending() { return $this->state === 0; }
+    function isFulfilled() { return $this->state === 1; }
+    function isRejected() { return $this->state === 2; }
+    function isDone() { return $this->state !== 0; }
+    function done() { return $this->isDone(); }
+    function getState() { return $this->state; }
+    function getResult() { return $this->result; }
+    function getWaitId() { return $this->waitId; }
+    function setWaitId($id) { $this->waitId = $id; }
+    function setState($state) { $this->state = $state; }
+    function getException() { return $this->exception; }
+    function resolve($value) { return $this->settle(1, $value, null); }
+    function fulfill($value) { return $this->resolve($value); }
+    function reject($exception) { return $this->settle(2, null, $exception); }
+    function settle($state, $value, $exception) {
+        if ($this->state !== 0) return false;
+        $this->state = $state;
+        if ($state === 1) $this->result = $value;
+        else $this->exception = $exception;
+        $cbs = $this->callbacks;
+        $this->callbacks = [];
+        foreach ($cbs as $entry) {
+            $this->invokeCallback($entry[0], $entry[1], $entry[2]);
+        }
+        return true;
+    }
+    function invokeCallback($onFulfilled, $onRejected, $next) {
+        try {
+            if ($this->state === 1) {
+                if ($onFulfilled !== null) {
+                    $value = $onFulfilled($this->result);
+                    $next->resolve($value);
+                } else {
+                    $next->resolve($this->result);
+                }
+            } else {
+                if ($onRejected !== null) {
+                    $value = $onRejected($this->exception);
+                    $next->resolve($value);
+                } else {
+                    $next->reject($this->exception);
+                }
+            }
+        } catch (Throwable $e) {
+            $next->reject($e);
+        }
+    }
+    function then($onFulfilled = null, $onRejected = null) {
+        $next = new Future();
+        if ($this->state === 0) {
+            $this->callbacks[] = [$onFulfilled, $onRejected, $next];
+            return $next;
+        }
+        $this->invokeCallback($onFulfilled, $onRejected, $next);
+        return $next;
+    }
+    function catch($onRejected) { return $this->then(null, $onRejected); }
+    function finally($onFinally) {
+        $fulfilled = function ($value) use ($onFinally) {
+            $onFinally();
+            return $value;
+        };
+        $rejected = function ($exception) use ($onFinally) {
+            $onFinally();
+            throw $exception;
+        };
+        return $this->then($fulfilled, $rejected);
+    }
+}
+
+class Promise extends Future {}
+
+class Timer {
+    const CREATED = 0;
+    const SCHEDULED = 1;
+    const FIRED = 2;
+    const CANCELLED = 3;
+    private $deadline;
+    private $sequence;
+    private $callback;
+    private $state = 0;
+    function __construct($delayMs = 0, $callback = null, $sequence = 0) {
+        if ($delayMs < 0) $delayMs = 0;
+        $this->deadline = $delayMs;
+        $this->callback = $callback;
+        $this->sequence = $sequence;
+    }
+    function getDeadline() { return $this->deadline; }
+    function setDeadline($deadline) { $this->deadline = $deadline; }
+    function getSequence() { return $this->sequence; }
+    function setSequence($sequence) { $this->sequence = $sequence; }
+    function getState() { return $this->state; }
+    function markScheduled() { $this->state = 1; }
+    function isCancelled() { return $this->state === 3; }
+    function isFired() { return $this->state === 2; }
+    function isDue($now) { return $this->state === 1 && $now >= $this->deadline; }
+    function cancel() {
+        if ($this->state === 0 || $this->state === 1) $this->state = 3;
+    }
+    function fire() {
+        if ($this->state !== 1 && $this->state !== 0) return false;
+        $this->state = 2;
+        if ($this->callback !== null) {
+            $cb = $this->callback;
+            $cb();
+        }
+        return true;
+    }
+}
+
+class Channel {
+    private $capacity;
+    private $buffer = [];
+    private $closed = false;
+    private $sendWaiters = [];
+    private $receiveWaiters = [];
+    function __construct($capacity = 0) {
+        $this->capacity = $capacity;
+    }
+    function capacity() { return $this->capacity; }
+    function count() { return count($this->buffer); }
+    function length() { return count($this->buffer); }
+    function isEmpty() { return count($this->buffer) === 0; }
+    function isFull() { return $this->capacity > 0 && count($this->buffer) >= $this->capacity; }
+    function isClosed() { return $this->closed; }
+    function close() {
+        if ($this->closed) return;
+        $this->closed = true;
+        $sw = $this->sendWaiters;
+        $this->sendWaiters = [];
+        foreach ($sw as $entry) {
+            $entry[0]->reject(new RuntimeException('Channel closed'));
+        }
+        $rw = $this->receiveWaiters;
+        $this->receiveWaiters = [];
+        foreach ($rw as $f) {
+            $f->resolve(null);
+        }
+    }
+    function send($value) {
+        if ($this->closed) return false;
+        if (count($this->receiveWaiters) > 0) {
+            $f = array_shift($this->receiveWaiters);
+            $f->resolve($value);
+            return true;
+        }
+        if ($this->capacity > 0 && count($this->buffer) >= $this->capacity) return false;
+        $this->buffer[] = $value;
+        return true;
+    }
+    function trySend($value) { return $this->send($value); }
+    function put($value) { return $this->send($value); }
+    function receive() {
+        if (count($this->buffer) > 0) {
+            $value = array_shift($this->buffer);
+            if (count($this->sendWaiters) > 0) {
+                $entry = array_shift($this->sendWaiters);
+                $this->buffer[] = $entry[1];
+                $entry[0]->resolve(true);
+            }
+            return $value;
+        }
+        return null;
+    }
+    function tryReceive() { return $this->receive(); }
+    function offer($value) { return $this->send($value); }
+    function take() { return $this->receive(); }
+    function recv() { return $this->receive(); }
+    function sendAsync($value) {
+        if ($this->closed) return Future::rejected(new RuntimeException('Channel closed'));
+        if ($this->send($value)) return Future::resolved(true);
+        $f = new Future();
+        $this->sendWaiters[] = [$f, $value];
+        return $f;
+    }
+    function receiveAsync() {
+        if (count($this->buffer) > 0) return Future::resolved($this->receive());
+        if ($this->closed) return Future::resolved(null);
+        $f = new Future();
+        $this->receiveWaiters[] = $f;
+        return $f;
+    }
+}
+
+class Task {
+    const CREATED = 0;
+    const READY = 1;
+    const RUNNING = 2;
+    const SUSPENDED = 3;
+    const COMPLETED = 4;
+    const FAILED = 5;
+    const CANCELLED = 6;
+    private $callable;
+    private $future;
+    private $token;
+    private $state = 0;
+    private $generator = null;
+    private $started = false;
+    private $queued = false;
+    private $result = null;
+    private $exception = null;
+    private $completionCallbacks = [];
+    private $scheduler = null;
+    private $pendingValue = null;
+    private $pendingThrow = false;
+    private $waitId = 0;
+    private $cancelRequested = false;
+    function __construct($callable, $token = null) {
+        $this->callable = $callable;
+        $this->future = new Future();
+        if ($token === null) $this->token = new CancellationToken();
+        else $this->token = $token;
+        $task = $this;
+        $this->token->onCancel(function () use ($task) {
+            $task->requestCancel();
+        });
+    }
+    function getState() { return $this->state; }
+    function start() {
+        if ($this->state !== 0) return false;
+        if ($this->scheduler === null) $this->scheduler = new Scheduler();
+        return $this->scheduler->enqueue($this);
+    }
+    function getStatus() { return $this->getStateName(); }
+    function getStateName() {
+        if ($this->state === 0) return 'CREATED';
+        if ($this->state === 1) return 'READY';
+        if ($this->state === 2) return 'RUNNING';
+        if ($this->state === 3) return 'SUSPENDED';
+        if ($this->state === 4) return 'COMPLETED';
+        if ($this->state === 5) return 'FAILED';
+        return 'CANCELLED';
+    }
+    function getFuture() { return $this->future; }
+    function getToken() { return $this->token; }
+    function isDone() { return $this->state >= 4; }
+    function isCancelled() { return $this->state === 6; }
+    function isQueued() { return $this->queued; }
+    function markQueued($flag) { $this->queued = $flag; }
+    function setScheduler($scheduler) { $this->scheduler = $scheduler; }
+    function getScheduler() { return $this->scheduler; }
+    function getResult() { return $this->result; }
+    function getWaitId() { return $this->waitId; }
+    function setWaitId($id) { $this->waitId = $id; }
+    function setState($state) { $this->state = $state; }
+    function getException() { return $this->exception; }
+    function onComplete($callback) {
+        if ($this->isDone()) {
+            try { $callback($this); } catch (Throwable $e) {}
+            return;
+        }
+        $this->completionCallbacks[] = $callback;
+    }
+    function requestCancel() {
+        if ($this->isDone()) return;
+        if ($this->state === 2) {
+            $this->cancelRequested = true;
+            return;
+        }
+        $this->cancelNow();
+    }
+    function cancel() {
+        if ($this->isDone()) return false;
+        $this->requestCancel();
+        return true;
+    }
+    private function cancelNow() {
+        if ($this->isDone()) return;
+        $this->waitId = $this->waitId + 1;
+        if ($this->generator !== null) {
+            try { $this->generator->close(); } catch (Throwable $e) {}
+        }
+        $this->state = 6;
+        $this->exception = new CancelledException('Task cancelled');
+        $this->future->reject($this->exception);
+        $this->runCompletionCallbacks();
+    }
+    private function complete($result) {
+        if ($this->isDone()) return;
+        $this->state = 4;
+        $this->result = $result;
+        $this->future->resolve($result);
+        $this->runCompletionCallbacks();
+    }
+    private function fail($exception) {
+        if ($this->isDone()) return;
+        $this->state = 5;
+        $this->exception = $exception;
+        $this->future->reject($exception);
+        $this->runCompletionCallbacks();
+    }
+    private function runCompletionCallbacks() {
+        $cbs = $this->completionCallbacks;
+        $this->completionCallbacks = [];
+        foreach ($cbs as $cb) {
+            try { $cb($this); } catch (Throwable $e) {}
+        }
+    }
+    function resumeFromWait($waitId, $value, $isThrow) {
+        if ($this->isDone()) return;
+        if ($waitId !== $this->waitId) return;
+        $this->pendingValue = $value;
+        $this->pendingThrow = $isThrow;
+        $this->state = 1;
+        if ($this->scheduler !== null) {
+            $this->scheduler->enqueue($this);
+        }
+    }
+    function step() {
+        if ($this->isDone()) return;
+        if ($this->token->isCancelled()) {
+            $this->cancelNow();
+            return;
+        }
+        if ($this->cancelRequested) {
+            $this->cancelRequested = false;
+            $this->cancelNow();
+            return;
+        }
+        $this->state = 2;
+        try {
+            if (!$this->started) {
+                $this->started = true;
+                if ($this->callable instanceof Generator) {
+                    $this->generator = $this->callable;
+                } else {
+                    $fn = $this->callable;
+                    $result = $fn();
+                    if ($result instanceof Generator) {
+                        $this->generator = $result;
+                    } elseif ($result instanceof Future) {
+                        $this->awaitFuture($result);
+                        return;
+                    } else {
+                        $this->complete($result);
+                        return;
+                    }
+                }
+                $this->drive(null, false, true);
+                return;
+            }
+            if ($this->generator === null) {
+                $this->complete(null);
+                return;
+            }
+            $this->drive($this->pendingValue, $this->pendingThrow, false);
+        } catch (Throwable $e) {
+            $this->fail($e);
+        }
+    }
+    private function drive($value, $isThrow, $first) {
+        $gen = $this->generator;
+        if ($first) {
+            $yielded = $gen->current();
+        } elseif ($isThrow) {
+            $yielded = $gen->throw($value);
+        } else {
+            $yielded = $gen->send($value);
+        }
+        if (!$gen->valid()) {
+            $returnValue = null;
+            try { $returnValue = $gen->getReturn(); } catch (Throwable $e) { $returnValue = null; }
+            $this->complete($returnValue);
+            return;
+        }
+        $this->handleYield($yielded);
+    }
+    private function handleYield($yielded) {
+        if ($this->token->isCancelled()) {
+            $this->cancelNow();
+            return;
+        }
+        if ($yielded instanceof Future) {
+            $this->awaitFuture($yielded);
+            return;
+        }
+        if ($yielded instanceof Channel) {
+            $this->awaitFuture($yielded->receiveAsync());
+            return;
+        }
+        if ($yielded instanceof CancellationToken) {
+            if ($yielded->isCancelled()) throw new CancelledException('Operation cancelled');
+            $this->pendingValue = null;
+            $this->pendingThrow = false;
+            $this->state = 1;
+            if ($this->scheduler !== null) $this->scheduler->enqueue($this);
+            return;
+        }
+        if (is_int($yielded) && $yielded > 0) {
+            $waitId = $this->waitId + 1;
+            $this->waitId = $waitId;
+            $this->state = 3;
+            $task = $this;
+            if ($this->scheduler !== null) {
+                $this->scheduler->addTimer($yielded, function () use ($task, $waitId) {
+                    $task->resumeFromWait($waitId, null, false);
+                });
+            } else {
+                $this->pendingValue = null;
+                $this->pendingThrow = false;
+                $this->state = 1;
+            }
+            return;
+        }
+        $this->pendingValue = $yielded;
+        $this->pendingThrow = false;
+        $this->state = 1;
+        if ($this->scheduler !== null) $this->scheduler->enqueue($this);
+    }
+    private function awaitFuture($future) {
+        $waitId = $this->waitId + 1;
+        $this->waitId = $waitId;
+        $this->state = 3;
+        $task = $this;
+        $future->then(
+            function ($value) use ($task, $waitId) {
+                $task->resumeFromWait($waitId, $value, false);
+            },
+            function ($error) use ($task, $waitId) {
+                $task->resumeFromWait($waitId, $error, true);
+            }
+        );
+    }
+}
+
+class Scheduler {
+    protected $queue = [];
+    protected $timers = [];
+    protected $nextTimerSequence = 0;
+    protected $clockNow = 0;
+    function enqueue($task) {
+        if ($task->isDone()) return false;
+        if ($task->isQueued()) return false;
+        if ($task->getState() === 0) $task->setState(1);
+        $task->markQueued(true);
+        $this->queue[] = $task;
+        return true;
+    }
+    function schedule($task) {
+        if ($task->getScheduler() === null) $task->setScheduler($this);
+        return $this->enqueue($task);
+    }
+    function submit($callable, $token = null) { return $this->spawn($callable, $token); }
+    function spawn($callable, $token = null) {
+        $task = new Task($callable, $token);
+        $task->setScheduler($this);
+        $this->enqueue($task);
+        return $task;
+    }
+    function createTask($callable, $token = null) {
+        $task = new Task($callable, $token);
+        $task->setScheduler($this);
+        return $task;
+    }
+    function isEmpty() { return count($this->queue) === 0; }
+    function queueSize() { return count($this->queue); }
+    function pendingCount() { return count($this->queue) + count($this->timers); }
+    function hasTimers() {
+        foreach ($this->timers as $timer) {
+            if (!$timer->isCancelled() && !$timer->isFired()) return true;
+        }
+        return false;
+    }
+    function now() { return $this->clockNow; }
+    function addTimer($delayMs, $callback) {
+        $timer = new Timer($delayMs, $callback, $this->nextTimerSequence);
+        $this->nextTimerSequence = $this->nextTimerSequence + 1;
+        $timer->setDeadline($this->clockNow + $timer->getDeadline());
+        $timer->markScheduled();
+        $this->timers[] = $timer;
+        return $timer;
+    }
+    function scheduleAfter($task, $delayMs) {
+        $waitId = $task->getWaitId() + 1;
+        $task->setWaitId($waitId);
+        $task->setState(3);
+        $taskObj = $task;
+        return $this->addTimer($delayMs, function () use ($taskObj, $waitId) {
+            $taskObj->resumeFromWait($waitId, null, false);
+        });
+    }
+    protected function fireDueTimers() {
+        $firedAny = false;
+        $earliest = null;
+        foreach ($this->timers as $timer) {
+            if ($timer->isCancelled() || $timer->isFired()) continue;
+            if ($earliest === null) $earliest = $timer;
+            else {
+                $dl = $timer->getDeadline();
+                $edl = $earliest->getDeadline();
+                if ($dl < $edl || ($dl === $edl && $timer->getSequence() < $earliest->getSequence())) {
+                    $earliest = $timer;
+                }
+            }
+        }
+        if ($earliest === null) return false;
+        if ($earliest->getDeadline() > $this->clockNow) $this->clockNow = $earliest->getDeadline();
+        // Fire every timer due at the new clock value in stable sequence order.
+        while (true) {
+            $next = null;
+            foreach ($this->timers as $timer) {
+                if ($timer->isCancelled() || $timer->isFired()) continue;
+                if ($timer->getDeadline() > $this->clockNow) continue;
+                if ($next === null) $next = $timer;
+                else {
+                    $dl = $timer->getDeadline();
+                    $ndl = $next->getDeadline();
+                    if ($dl < $ndl || ($dl === $ndl && $timer->getSequence() < $next->getSequence())) {
+                        $next = $timer;
+                    }
+                }
+            }
+            if ($next === null) break;
+            $next->fire();
+            $firedAny = true;
+        }
+        // Compact fired/cancelled timers.
+        $alive = [];
+        foreach ($this->timers as $timer) {
+            if (!$timer->isCancelled() && !$timer->isFired()) $alive[] = $timer;
+        }
+        $this->timers = $alive;
+        return $firedAny;
+    }
+    function tick() {
+        if (count($this->queue) === 0) {
+            if (!$this->fireDueTimers()) return false;
+        }
+        if (count($this->queue) === 0) return count($this->timers) > 0;
+        $task = array_shift($this->queue);
+        $task->markQueued(false);
+        if ($task->isDone()) return true;
+        $task->step();
+        return true;
+    }
+    function run() {
+        $steps = 0;
+        while (count($this->queue) > 0 || $this->hasTimers()) {
+            if (!$this->tick()) break;
+            $steps = $steps + 1;
+            if ($steps > 1000000) throw new RuntimeException('Scheduler exceeded step limit');
+        }
+        return true;
+    }
+    function runUntilIdle() { return $this->run(); }
+    function runAll() { return $this->run(); }
+    function scheduleTask($task) { return $this->schedule($task); }
+}
+
+class EventLoop extends Scheduler {
+    private $stopped = false;
+    private $readables = [];
+    private $fdCallbacks = [];
+    function stop() { $this->stopped = true; }
+    function reset() { $this->stopped = false; }
+    function registerReadable($id, $callback) { $this->readables[$id] = $callback; }
+    function unregisterReadable($id) { unset($this->readables[$id]); }
+    function readableCount() { return count($this->readables); }
+    function addReadable($id, $callback) { return $this->registerReadable($id, $callback); }
+    function notifyReadable($id) { if (isset($this->readables[$id])) { $cb = $this->readables[$id]; $cb(); return true; } return false; }
+    function registerFd($fd, $callback) { $this->fdCallbacks[$fd] = $callback; return true; }
+    function addFd($fd, $callback) { return $this->registerFd($fd, $callback); }
+    function unregisterFd($fd) { unset($this->fdCallbacks[$fd]); return true; }
+    function fdCount() { return count($this->fdCallbacks); }
+    function watchFile($path, $callback) {
+        $fd = __aot_fd_open($path);
+        if ($fd === false) return false;
+        $this->fdCallbacks[$fd] = $callback;
+        return $fd;
+    }
+    function waitReadable($fd, $timeoutMs = 0) { return __aot_poll_read($fd, $timeoutMs); }
+    function pollIoReady() {
+        $fired = false;
+        $fds = [];
+        foreach ($this->fdCallbacks as $fd => $cb) { $fds[] = $fd; }
+        foreach ($fds as $fd) {
+            if (!isset($this->fdCallbacks[$fd])) continue;
+            if (__aot_poll_read($fd, 0)) {
+                $cb = $this->fdCallbacks[$fd];
+                if ($cb !== null) $cb($fd);
+                $fired = true;
+            }
+        }
+        return $fired;
+    }
+    function pollIo($timeoutMs = 0) {
+        if ($this->pollIoReady()) return true;
+        if ($timeoutMs <= 0 || count($this->fdCallbacks) === 0) return false;
+        $packed = "";
+        $n = 0;
+        foreach ($this->fdCallbacks as $fd => $cb) {
+            if ($n >= 64) break;
+            $packed .= pack("P", $fd);
+            $n = $n + 1;
+        }
+        if ($n === 0) return false;
+        if (!__aot_poll_wait($packed, $timeoutMs)) return false;
+        return $this->pollIoReady();
+    }
+    function runOnce() { return $this->tick(); }
+    function createTimer($delayMs, $callback) { return $this->addTimer($delayMs, $callback); }
+    function defer($callback) { return $this->spawn($callback); }
+    function poll($timeoutMs = 0) {
+        $timers = $this->fireDueTimers();
+        $io = $this->pollIo($timers ? 0 : $timeoutMs);
+        return $timers || $io;
+    }
+    function timer($delayMs, $callback) { return $this->addTimer($delayMs, $callback); }
+    function delay($delayMs, $callback) { return $this->addTimer($delayMs, $callback); }
+    function tick() {
+        if (count($this->queue) === 0) {
+            $timers = $this->fireDueTimers();
+            $io = $this->pollIo();
+            if (!$timers && !$io) return false;
+        } else {
+            $this->pollIo();
+        }
+        if (count($this->queue) === 0) {
+            return count($this->timers) > 0 || count($this->fdCallbacks) > 0;
+        }
+        $task = array_shift($this->queue);
+        $task->markQueued(false);
+        if ($task->isDone()) return true;
+        $task->step();
+        return true;
+    }
+    function run() {
+        $steps = 0;
+        while (!$this->stopped && (count($this->queue) > 0 || $this->hasTimers() || count($this->fdCallbacks) > 0)) {
+            if (!$this->tick()) break;
+            $steps = $steps + 1;
+            if ($steps > 1000000) throw new RuntimeException('EventLoop exceeded step limit');
+        }
+        return true;
+    }
+}
+
+AOT_ASYNC;
+    }
+}

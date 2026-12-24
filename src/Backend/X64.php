@@ -218,8 +218,13 @@ final class X64
     /** mov r64, [base + disp32] */
     public function movRFromMem32(int $reg, int $base, int $disp32): self
     {
-        $this->buf->byte($this->rex($reg, $base))->byte(0x8B)
-                  ->byte(0x80 | (($reg & 7) << 3) | ($base & 7))->i32($disp32);
+        $this->buf->byte($this->rex($reg, $base))->byte(0x8B);
+        if (($base & 7) === 4) {
+            // RSP/R12 base requires the SIB byte (base=100, no index).
+            $this->buf->byte(0x80 | (($reg & 7) << 3) | 0x04)->byte(0x24)->i32($disp32);
+        } else {
+            $this->buf->byte(0x80 | (($reg & 7) << 3) | ($base & 7))->i32($disp32);
+        }
         return $this;
     }
 
@@ -259,8 +264,36 @@ final class X64
     /** mov [base + disp32], r64 */
     public function movMem32FromR(int $base, int $disp32, int $reg): self
     {
-        $this->buf->byte($this->rex($reg, $base))->byte(0x89)
-                  ->byte(0x80 | (($reg & 7) << 3) | ($base & 7))->i32($disp32);
+        $this->buf->byte($this->rex($reg, $base))->byte(0x89);
+        if (($base & 7) === 4) {
+            $this->buf->byte(0x80 | (($reg & 7) << 3) | 0x04)->byte(0x24)->i32($disp32);
+        } else {
+            $this->buf->byte(0x80 | (($reg & 7) << 3) | ($base & 7))->i32($disp32);
+        }
+        return $this;
+    }
+
+    /** mov r32, [base + disp32] (zero-extends into the 64-bit register) */
+    public function movR32FromMem32(int $reg, int $base, int $disp32): self
+    {
+        $this->buf->byte($this->rex($reg, $base, false))->byte(0x8B);
+        if (($base & 7) === 4) {
+            $this->buf->byte(0x80 | (($reg & 7) << 3) | 0x04)->byte(0x24)->i32($disp32);
+        } else {
+            $this->buf->byte(0x80 | (($reg & 7) << 3) | ($base & 7))->i32($disp32);
+        }
+        return $this;
+    }
+
+    /** mov dword [base + disp32], r32 */
+    public function movMem32FromR32(int $base, int $disp32, int $reg): self
+    {
+        $this->buf->byte($this->rex($reg, $base, false))->byte(0x89);
+        if (($base & 7) === 4) {
+            $this->buf->byte(0x80 | (($reg & 7) << 3) | 0x04)->byte(0x24)->i32($disp32);
+        } else {
+            $this->buf->byte(0x80 | (($reg & 7) << 3) | ($base & 7))->i32($disp32);
+        }
         return $this;
     }
 
@@ -370,6 +403,12 @@ final class X64
     {
         // imul r64, r/m64 : reg is destination, r/m is source -> swap operands.
         $this->buf->byte($this->rex($dst, $src))->byte(0x0F)->byte(0xAF)->byte($this->modrmReg($dst, $src));
+        return $this;
+    }
+    /** bsr r64, r/m64 (bit scan reverse; dst = highest set bit index of src) */
+    public function bsrRR(int $dst, int $src): self
+    {
+        $this->buf->byte($this->rex($dst, $src))->byte(0x0F)->byte(0xBD)->byte($this->modrmReg($dst, $src));
         return $this;
     }
     public function cmpRR(int $dst, int $src): self { return $this->arithRR(0x39, $dst, $src); } // cmp r/m,r

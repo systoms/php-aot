@@ -160,23 +160,15 @@ foreach (['classes', 'rawClasses', 'functions', 'functionParamTypes', 'pendingCl
 }
 unset($cleanupAst, $cleanupCompiler, $cleanupReflection, $cleanupValue);
 
-// By-reference returns need a reference-result ABI; reject them before emission.
+// By-reference returns compile through the reference-result ABI.
 foreach ([
-    '<?php function &unsupportedReferenceFunction() { $value = 1; return $value; }',
-    '<?php class UnsupportedReferenceMethod { function &value() { $value = 1; return $value; } }',
+    '<?php function &referenceFunction() { $value = 1; return $value; }',
+    '<?php class ReferenceMethod { function &value() { $value = 1; return $value; } }',
     '<?php $callback = function &() { $value = 1; return $value; };',
 ] as $referenceReturnSource) {
-    $referenceReturnRejected = false;
-    try {
-        $referenceReturnAst = (new ParserFactory())->createForNewestSupportedVersion()->parse($referenceReturnSource);
-        $referenceReturnCompiler = new Compiler(new X64(), new DataSection());
-        $referenceReturnCompiler->compileProgram($referenceReturnAst);
-    } catch (RuntimeException $exception) {
-        $referenceReturnRejected = strpos($exception->getMessage(), 'By-reference returns') !== false;
-    }
-    if (!$referenceReturnRejected) {
-        throw new RuntimeException('Compiler did not reject an unsupported by-reference return declaration');
-    }
+    $referenceReturnAst = (new ParserFactory())->createForNewestSupportedVersion()->parse($referenceReturnSource);
+    $referenceReturnCompiler = new Compiler(new X64(), new DataSection());
+    $referenceReturnCompiler->compileProgram($referenceReturnAst);
 }
 
 function compileSource(string $source, ?string $baseDir = null, string $target = 'pe'): string
@@ -244,6 +236,7 @@ function runBumpAllocatorRuntimeProbe(string $dir): void
     // though this focused allocator probe never performs class dispatch.
     $data->add(str_repeat("\0", 8), '__aot_class_table');
     $data->add(str_repeat("\0", 8), '__aot_class_props');
+    $data->add(str_repeat("\0", 4097 * 8), '__probe_chunk_ptrs');
     Runtime::emit($asm, $data, 'pe');
 
     $asm->label('_start');
@@ -255,76 +248,197 @@ function runBumpAllocatorRuntimeProbe(string $dir): void
     $asm->testRR(X64::RAX, X64::RAX);
     $asm->jne('bump_probe_fail_null');
 
-    // A small allocation and a just-below-threshold allocation share a bump
-    // chunk; neither may be individually returned to HeapFree.
+    // Small class cell: header magic/thin info, free-list reuse of the exact
+    // same payload pointer, and a successful free return.
     $asm->movImm(X64::RCX, 8);
     $asm->call('rt_alloc_bump');
     $asm->testRR(X64::RAX, X64::RAX);
     $asm->je('bump_probe_fail_small_alloc');
+    $asm->movRR(X64::R12, X64::RAX);
+    $asm->movRR(X64::R10, X64::RAX);
+    $asm->subImm(X64::R10, 32);
+    $asm->movR32FromMem32(X64::R11, X64::R10, 0);
+    $asm->cmpImm(X64::R11, 0x42554D50);
+    $asm->jne('bump_probe_fail_small_magic');
+    $asm->movR32FromMem32(X64::R11, X64::R10, 4);
+    $asm->cmpImm(X64::R11, 0);
+    $asm->jne('bump_probe_fail_small_info');
+    $asm->movRR(X64::RCX, X64::R12);
+    $asm->call('rt_free_bump');
+    $asm->cmpImm(X64::RAX, 1);
+    $asm->jne('bump_probe_fail_chunk_free');
+    $asm->movImm(X64::RCX, 8);
+    $asm->call('rt_alloc_bump');
+    $asm->cmpRR(X64::RAX, X64::R12);
+    $asm->jne('bump_probe_fail_reuse');
     $asm->movRR(X64::RCX, X64::RAX);
     $asm->call('rt_free_bump');
-    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->cmpImm(X64::RAX, 1);
     $asm->jne('bump_probe_fail_chunk_free');
 
+    // Freeing the same chunk cell twice is rejected: the first free clears
+    // the block magic, the second returns 0, and the cell is still reusable.
+    $asm->movImm(X64::RCX, 8);
+    $asm->call('rt_alloc_bump');
+    $asm->movRR(X64::R12, X64::RAX);
+    $asm->movRR(X64::RCX, X64::R12);
+    $asm->call('rt_free_bump');
+    $asm->cmpImm(X64::RAX, 1);
+    $asm->jne('bump_probe_fail_double_free_first');
+    $asm->movRR(X64::RCX, X64::R12);
+    $asm->call('rt_free_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->jne('bump_probe_fail_double_free_second');
+    $asm->movImm(X64::RCX, 8);
+    $asm->call('rt_alloc_bump');
+    $asm->cmpRR(X64::RAX, X64::R12);
+    $asm->jne('bump_probe_fail_double_free_reuse');
+    $asm->movRR(X64::RCX, X64::RAX);
+    $asm->call('rt_free_bump');
+    $asm->cmpImm(X64::RAX, 1);
+    $asm->jne('bump_probe_fail_chunk_free');
+
+    // A mid-size cell (16 KiB aligned) is a reusable size-class cell, not a
+    // standalone allocation: info stores class index 9 in its low byte.
     $asm->movImm(X64::RCX, 16368);
     $asm->call('rt_alloc_bump');
     $asm->testRR(X64::RAX, X64::RAX);
     $asm->je('bump_probe_fail_boundary_alloc');
-    $asm->movRR(X64::RCX, X64::RAX);
+    $asm->movRR(X64::R12, X64::RAX);
+    $asm->movR32FromMem32(X64::R11, X64::R12, -28);
+    $asm->andImm(X64::R11, 0xFF);
+    $asm->cmpImm(X64::R11, 9);
+    $asm->jne('bump_probe_fail_boundary_class');
+    $asm->movRR(X64::RCX, X64::R12);
     $asm->call('rt_free_bump');
-    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->cmpImm(X64::RAX, 1);
     $asm->jne('bump_probe_fail_chunk_free');
 
-    // A request just above the threshold rounds up to 16 KiB and must
-    // bypass the existing chunk just like an exact-threshold request.
-    $asm->movImm(X64::RCX, 16369);
+    // Maximum reusable class (64 KiB) is still a chunk cell (class 11).
+    $asm->movImm(X64::RCX, 65536);
     $asm->call('rt_alloc_bump');
     $asm->testRR(X64::RAX, X64::RAX);
     $asm->je('bump_probe_fail_big_alloc');
-    $asm->movRR(X64::R10, X64::RAX);
-    $asm->subImm(X64::R10, 32);
-    $asm->movRFromMem0(X64::R11, X64::R10);
-    $asm->cmpImm(X64::R11, 0x42554D50);
-    $asm->jne('bump_probe_fail_big_magic');
-    $asm->movRFromMem32(X64::R11, X64::R10, 8);
-    $asm->cmpImm(X64::R11, 16384);
-    $asm->jne('bump_probe_fail_big_size');
-    $asm->movRFromMem32(X64::R11, X64::R10, 16);
-    $asm->cmpImm(X64::R11, 2);
-    $asm->jne('bump_probe_fail_big_kind');
-    $asm->movRFromMem32(X64::R11, X64::R10, 24);
-    $asm->testRR(X64::R11, X64::R11);
-    $asm->je('bump_probe_fail_big_owner');
-    $asm->movRR(X64::RCX, X64::RAX);
+    $asm->movRR(X64::R12, X64::RAX);
+    $asm->movR32FromMem32(X64::R11, X64::R12, -28);
+    $asm->andImm(X64::R11, 0xFF);
+    $asm->cmpImm(X64::R11, 11);
+    $asm->jne('bump_probe_fail_max_class');
+    $asm->movRR(X64::RCX, X64::R12);
     $asm->call('rt_free_bump');
-    $asm->testRR(X64::RAX, X64::RAX);
-    $asm->je('bump_probe_fail_big_free');
+    $asm->cmpImm(X64::RAX, 1);
+    $asm->jne('bump_probe_fail_chunk_free');
 
-    // The exact 16 KiB threshold uses a standalone descriptor and must free.
-    $asm->movImm(X64::RCX, 16384);
+    // Just above 64 KiB rounds up to 65552 and uses a PE standalone header:
+    // info kind bits 0x200, size at +24, owner heap pointer at +16.
+    $asm->movImm(X64::RCX, 65537);
     $asm->call('rt_alloc_bump');
     $asm->testRR(X64::RAX, X64::RAX);
     $asm->je('bump_probe_fail_big_alloc');
-    // Verify the standalone descriptor before asking the runtime to free it.
-    $asm->movRR(X64::R10, X64::RAX);
-    $asm->subImm(X64::R10, 32);
-    $asm->movRFromMem0(X64::R11, X64::R10);
+    $asm->movRR(X64::R12, X64::RAX);
+    $asm->movR32FromMem32(X64::R11, X64::R12, -32);
     $asm->cmpImm(X64::R11, 0x42554D50);
     $asm->jne('bump_probe_fail_big_magic');
-    $asm->movRFromMem32(X64::R11, X64::R10, 8);
-    $asm->cmpImm(X64::R11, 16384);
-    $asm->jne('bump_probe_fail_big_size');
-    $asm->movRFromMem32(X64::R11, X64::R10, 16);
-    $asm->cmpImm(X64::R11, 2);
+    $asm->movR32FromMem32(X64::R11, X64::R12, -28);
+    $asm->cmpImm(X64::R11, 0x200);
     $asm->jne('bump_probe_fail_big_kind');
-    $asm->movRFromMem32(X64::R11, X64::R10, 24);
+    $asm->movRFromMem32(X64::R11, X64::R12, -8);
+    $asm->cmpImm(X64::R11, 65552);
+    $asm->jne('bump_probe_fail_big_size');
+    $asm->movRFromMem32(X64::R11, X64::R12, -16);
     $asm->testRR(X64::R11, X64::R11);
     $asm->je('bump_probe_fail_big_owner');
+    $asm->movRR(X64::RCX, X64::R12);
+    $asm->call('rt_free_bump');
+    $asm->cmpImm(X64::RAX, 1);
+    $asm->jne('bump_probe_fail_big_free');
 
-    $asm->movRR(X64::RCX, X64::RAX);
+    // Generator-stack-sized standalone allocation also frees via HeapFree.
+    $asm->movImm(X64::RCX, 262144);
+    $asm->call('rt_alloc_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('bump_probe_fail_big_alloc');
+    $asm->movRR(X64::R12, X64::RAX);
+    $asm->movR32FromMem32(X64::R11, X64::R12, -28);
+    $asm->cmpImm(X64::R11, 0x200);
+    $asm->jne('bump_probe_fail_big_kind');
+    $asm->movRR(X64::RCX, X64::R12);
+    $asm->call('rt_free_bump');
+    $asm->cmpImm(X64::RAX, 1);
+    $asm->jne('bump_probe_fail_big_free');
+
+    // Chunk reclamation: allocate 4097 class-0 cells (more than one 256 KiB
+    // chunk can hold) and free them all. All but one cached chunk must return
+    // to the OS, leaving the chunk count at one; a cached chunk cell still
+    // rejects a double free.
+    $asm->leaRip(X64::R15, '__probe_chunk_ptrs');
+    $asm->zero(X64::R13);
+    $asm->label('bump_probe_chunk_alloc_loop');
+    $asm->cmpImm(X64::R13, 4097);
+    $asm->jge('bump_probe_chunk_alloc_done');
+    $asm->movImm(X64::RCX, 8);
+    $asm->call('rt_alloc_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('bump_probe_fail_chunk_alloc');
+    $asm->movRR(X64::R10, X64::R13);
+    $asm->shlImm(X64::R10, 3);
+    $asm->addRR(X64::R10, X64::R15);
+    $asm->movMem0FromR(X64::R10, X64::RAX);
+    $asm->addImm(X64::R13, 1);
+    $asm->jmp('bump_probe_chunk_alloc_loop');
+    $asm->label('bump_probe_chunk_alloc_done');
+    $asm->call('rt_bump_chunks');
+    $asm->cmpImm(X64::RAX, 5);
+    $asm->jne('bump_probe_fail_chunk_count_alloc');
+    $asm->zero(X64::R13);
+    $asm->label('bump_probe_chunk_free_loop');
+    $asm->cmpImm(X64::R13, 4097);
+    $asm->jge('bump_probe_chunk_free_done');
+    $asm->movRR(X64::R10, X64::R13);
+    $asm->shlImm(X64::R10, 3);
+    $asm->addRR(X64::R10, X64::R15);
+    $asm->movRFromMem0(X64::RCX, X64::R10);
+    $asm->call('rt_free_bump');
+    $asm->cmpImm(X64::RAX, 1);
+    $asm->jne('bump_probe_fail_chunk_release_free');
+    $asm->addImm(X64::R13, 1);
+    $asm->jmp('bump_probe_chunk_free_loop');
+    $asm->label('bump_probe_chunk_free_done');
+    $asm->call('rt_bump_chunks');
+    $asm->cmpImm(X64::RAX, 3);
+    $asm->jne('bump_probe_fail_chunk_count_free');
+    $asm->movImm(X64::R13, 4096);
+    $asm->movRR(X64::R10, X64::R13);
+    $asm->shlImm(X64::R10, 3);
+    $asm->addRR(X64::R10, X64::R15);
+    $asm->movRFromMem0(X64::RCX, X64::R10);
     $asm->call('rt_free_bump');
     $asm->testRR(X64::RAX, X64::RAX);
-    $asm->je('bump_probe_fail_big_free');
+    $asm->jne('bump_probe_fail_chunk_double_free');
+
+    // Explicit trim returns the single cached empty chunk to the OS; a fresh
+    // allocation afterwards creates a new chunk normally.
+    $asm->call('rt_bump_trim');
+    $asm->cmpImm(X64::RAX, 3);
+    $asm->jne('bump_probe_fail_trim_release');
+    $asm->call('rt_bump_chunks');
+    $asm->cmpImm(X64::RAX, 1);
+    $asm->jne('bump_probe_fail_trim_count');
+    $asm->call('rt_bump_trim');
+    $asm->cmpImm(X64::RAX, 1);
+    $asm->jne('bump_probe_fail_trim_idle');
+    $asm->movImm(X64::RCX, 8);
+    $asm->call('rt_alloc_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('bump_probe_fail_trim_realloc');
+    $asm->movRR(X64::R12, X64::RAX);
+    $asm->call('rt_bump_chunks');
+    $asm->cmpImm(X64::RAX, 3);
+    $asm->jne('bump_probe_fail_trim_recount');
+    $asm->movRR(X64::RCX, X64::R12);
+    $asm->call('rt_free_bump');
+    $asm->cmpImm(X64::RAX, 1);
+    $asm->jne('bump_probe_fail_trim_free');
 
     $asm->movImm(X64::RCX, 0);
     $asm->callIndirectRip('ExitProcess');
@@ -340,6 +454,26 @@ function runBumpAllocatorRuntimeProbe(string $dir): void
         'bump_probe_fail_big_size' => 8,
         'bump_probe_fail_big_kind' => 9,
         'bump_probe_fail_big_owner' => 10,
+        'bump_probe_fail_big_magic' => 16,
+        'bump_probe_fail_small_magic' => 11,
+        'bump_probe_fail_small_info' => 12,
+        'bump_probe_fail_reuse' => 13,
+        'bump_probe_fail_boundary_class' => 14,
+        'bump_probe_fail_max_class' => 15,
+        'bump_probe_fail_double_free_first' => 17,
+        'bump_probe_fail_double_free_second' => 18,
+        'bump_probe_fail_double_free_reuse' => 19,
+        'bump_probe_fail_chunk_alloc' => 20,
+        'bump_probe_fail_chunk_count_alloc' => 21,
+        'bump_probe_fail_chunk_release_free' => 22,
+        'bump_probe_fail_chunk_count_free' => 23,
+        'bump_probe_fail_chunk_double_free' => 24,
+        'bump_probe_fail_trim_release' => 25,
+        'bump_probe_fail_trim_count' => 26,
+        'bump_probe_fail_trim_idle' => 27,
+        'bump_probe_fail_trim_realloc' => 28,
+        'bump_probe_fail_trim_recount' => 29,
+        'bump_probe_fail_trim_free' => 30,
     ];
     foreach ($failures as $label => $exitCode) {
         $asm->label($label);
@@ -347,15 +481,6 @@ function runBumpAllocatorRuntimeProbe(string $dir): void
         $asm->callIndirectRip('ExitProcess');
         $asm->byte(0xCC);
     }
-
-    // Diagnostic: report the first descriptor byte observed by the probe.
-    // Offset the byte so even a zero read remains a failing process status.
-    $asm->label('bump_probe_fail_big_magic');
-    $asm->movRR(X64::RCX, X64::R11);
-    $asm->andImm(X64::RCX, 0xFF);
-    $asm->addImm(X64::RCX, 100);
-    $asm->callIndirectRip('ExitProcess');
-    $asm->byte(0xCC);
 
     $imports = Runtime::imports('pe');
     $code = $asm->code();
@@ -389,6 +514,7 @@ function runElfOsReallocRuntimeProbe(string $dir): void
     $data = new DataSection();
     $data->add(str_repeat("\0", 8), '__aot_class_table');
     $data->add(str_repeat("\0", 8), '__aot_class_props');
+    $data->add(str_repeat("\0", 256), '__probe_elf_ptrs');
     Runtime::emit($asm, $data, 'elf');
 
     $asm->label('_start');
@@ -479,6 +605,110 @@ function runElfOsReallocRuntimeProbe(string $dir): void
     $asm->movRFromMem0(X64::R11, X64::R10);
     $asm->cmpImm(X64::R11, 64);
     $asm->jne('elf_realloc_probe_fail_capacity');
+    $asm->movRR(X64::R12, X64::RAX);
+
+    // Shared 1 MiB chunk reclamation: fill a second chunk with class-65536
+    // blocks, free everything, and verify the extra chunk is unmapped while
+    // the cached chunk recycles blocks and still rejects double frees.
+    $asm->leaRip(X64::R14, '__probe_elf_ptrs');
+    $asm->zero(X64::R13);
+    $asm->label('elf_realloc_probe_chunk_alloc_loop');
+    $asm->cmpImm(X64::R13, 18);
+    $asm->jge('elf_realloc_probe_chunk_alloc_done');
+    $asm->movImm(X64::RCX, 65472);           // +32 runtime header -> class 65536
+    $asm->call('rt_alloc');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('elf_realloc_probe_fail_chunk_alloc');
+    $asm->movRR(X64::R10, X64::R13);
+    $asm->shlImm(X64::R10, 3);
+    $asm->addRR(X64::R10, X64::R14);
+    $asm->movMem0FromR(X64::R10, X64::RAX);
+    $asm->addImm(X64::R13, 1);
+    $asm->jmp('elf_realloc_probe_chunk_alloc_loop');
+    $asm->label('elf_realloc_probe_chunk_alloc_done');
+    $asm->leaRip(X64::R9, '__aot_linux_chunks');
+    $asm->movRFromMem0(X64::R11, X64::R9);
+    $asm->cmpImm(X64::R11, 2);
+    $asm->jne('elf_realloc_probe_fail_chunk_count_alloc');
+    $asm->zero(X64::R13);
+    $asm->label('elf_realloc_probe_chunk_free_loop');
+    $asm->cmpImm(X64::R13, 18);
+    $asm->jge('elf_realloc_probe_chunk_free_done');
+    $asm->movRR(X64::R10, X64::R13);
+    $asm->shlImm(X64::R10, 3);
+    $asm->addRR(X64::R10, X64::R14);
+    $asm->movRFromMem0(X64::RCX, X64::R10);
+    $asm->call('rt_free');
+    $asm->cmpImm(X64::RAX, 1);
+    $asm->jne('elf_realloc_probe_fail_chunk_free');
+    $asm->addImm(X64::R13, 1);
+    $asm->jmp('elf_realloc_probe_chunk_free_loop');
+    $asm->label('elf_realloc_probe_chunk_free_done');
+    $asm->leaRip(X64::R9, '__aot_linux_chunks');
+    $asm->movRFromMem0(X64::R11, X64::R9);
+    $asm->cmpImm(X64::R11, 1);
+    $asm->jne('elf_realloc_probe_fail_chunk_count_free');
+    $asm->leaRip(X64::R9, '__probe_elf_ptrs');
+    $asm->movRFromMem0(X64::RCX, X64::R9);
+    $asm->call('rt_free');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->jne('elf_realloc_probe_fail_chunk_double_free');
+    $asm->movImm(X64::RCX, 65472);
+    $asm->call('rt_alloc');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('elf_realloc_probe_fail_chunk_reuse');
+    $asm->leaRip(X64::R9, '__aot_linux_chunks');
+    $asm->movRFromMem0(X64::R11, X64::R9);
+    $asm->cmpImm(X64::R11, 1);
+    $asm->jne('elf_realloc_probe_fail_chunk_count_reuse');
+    $asm->movRR(X64::RCX, X64::RAX);
+    $asm->call('rt_free');
+    $asm->cmpImm(X64::RAX, 1);
+    $asm->jne('elf_realloc_probe_fail_chunk_free');
+
+    // Releasing the remaining live block empties the cached chunk; trim
+    // unlinks its free cells and unmaps it; a fresh allocation recreates it.
+    $asm->movRR(X64::RCX, X64::R12);
+    $asm->call('rt_os_release');
+    $asm->cmpImm(X64::RAX, 1);
+    $asm->jne('elf_realloc_probe_fail_trim_release');
+    $asm->call('rt_linux_trim');
+    $asm->cmpImm(X64::RAX, 3);
+    $asm->jne('elf_realloc_probe_fail_trim_trim');
+    $asm->leaRip(X64::R9, '__aot_linux_chunks');
+    $asm->movRFromMem0(X64::R11, X64::R9);
+    $asm->testRR(X64::R11, X64::R11);
+    $asm->jne('elf_realloc_probe_fail_trim_count');
+    $asm->call('rt_linux_trim');
+    $asm->cmpImm(X64::RAX, 1);
+    $asm->jne('elf_realloc_probe_fail_trim_idle');
+    $asm->movImm(X64::RCX, 32);
+    $asm->call('rt_os_alloc');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('elf_realloc_probe_fail_trim_realloc');
+    $asm->leaRip(X64::R9, '__aot_linux_chunks');
+    $asm->movRFromMem0(X64::R11, X64::R9);
+    $asm->cmpImm(X64::R11, 1);
+    $asm->jne('elf_realloc_probe_fail_trim_recount');
+    $asm->movRR(X64::RCX, X64::RAX);
+    $asm->call('rt_os_release');
+    $asm->cmpImm(X64::RAX, 1);
+    $asm->jne('elf_realloc_probe_fail_trim_release');
+
+    // ELF bump-chunk trim parity: one cached empty 256 KiB chunk can also be
+    // returned to the OS explicitly.
+    $asm->movImm(X64::RCX, 8);
+    $asm->call('rt_alloc_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('elf_realloc_probe_fail_bump_trim_alloc');
+    $asm->movRR(X64::R12, X64::RAX);
+    $asm->movRR(X64::RCX, X64::R12);
+    $asm->call('rt_free_bump');
+    $asm->cmpImm(X64::RAX, 1);
+    $asm->jne('elf_realloc_probe_fail_bump_trim_free');
+    $asm->call('rt_bump_trim');
+    $asm->cmpImm(X64::RAX, 3);
+    $asm->jne('elf_realloc_probe_fail_bump_trim_trim');
 
     $asm->movImm(X64::RCX, 0);
     $asm->call('rt_os_exit');
@@ -504,6 +734,22 @@ function runElfOsReallocRuntimeProbe(string $dir): void
         'elf_realloc_probe_fail_bump_alloc' => 17,
         'elf_realloc_probe_fail_bump_free' => 18,
         'elf_realloc_probe_fail_shared_free' => 19,
+        'elf_realloc_probe_fail_chunk_alloc' => 20,
+        'elf_realloc_probe_fail_chunk_count_alloc' => 21,
+        'elf_realloc_probe_fail_chunk_free' => 22,
+        'elf_realloc_probe_fail_chunk_count_free' => 23,
+        'elf_realloc_probe_fail_chunk_double_free' => 24,
+        'elf_realloc_probe_fail_chunk_reuse' => 25,
+        'elf_realloc_probe_fail_chunk_count_reuse' => 26,
+        'elf_realloc_probe_fail_trim_release' => 27,
+        'elf_realloc_probe_fail_trim_trim' => 28,
+        'elf_realloc_probe_fail_trim_count' => 29,
+        'elf_realloc_probe_fail_trim_idle' => 30,
+        'elf_realloc_probe_fail_trim_realloc' => 31,
+        'elf_realloc_probe_fail_trim_recount' => 32,
+        'elf_realloc_probe_fail_bump_trim_alloc' => 33,
+        'elf_realloc_probe_fail_bump_trim_free' => 34,
+        'elf_realloc_probe_fail_bump_trim_trim' => 35,
     ] as $label => $exitCode) {
         $asm->label($label);
         $asm->movImm(X64::RCX, $exitCode);
@@ -1983,8 +2229,8 @@ SRC
     'array_cow_nested_assignment' => ['<?php $a = [1, [2, 3]]; $b = $a; $b[0] = 9; $b[1][0] = 8; echo $a[0], ",", $a[1][0], "|", $b[0], ",", $b[1][0];', '1,2|9,8', 0],
 
     // ---- batch: dynamic dispatch / PHP 8 / traits ----
-    'call_args_left_to_right' => ['<?php $i = 0; function tickArg() { global $i; return ++$i; } function showPair($a, $b) { echo $a, $b; } showPair(tickArg(), tickArg());', '12', 0],
-    'named_call_args_source_order' => ['<?php $i = 0; function tickNamed() { global $i; return ++$i; } function showNamed($a, $b) { echo $a, $b; } showNamed(b: tickNamed(), a: tickNamed());', '21', 0],
+    'call_args_left_to_right' => ['<?php function tickArg() { static $i = 0; return ++$i; } function showPair($a, $b) { echo $a, $b; } showPair(tickArg(), tickArg());', '12', 0],
+    'named_call_args_source_order' => ['<?php function tickNamed() { static $i = 0; return ++$i; } function showNamed($a, $b) { echo $a, $b; } showNamed(b: tickNamed(), a: tickNamed());', '21', 0],
     'dynoverride' => ["<?php class A { function name(){ return \"A\"; } function greet(){ return \$this->name(); } } class B extends A { function name(){ return \"B\"; } } function callGreet(A \$a){ return \$a->greet(); } echo (new B())->greet(), callGreet(new B()), callGreet(new A());", "BBA", 0],
     'dynprop' => ["<?php class A { function name(){ return \"A\"; } } class B extends A { function name(){ return \"B\"; } } class Holder { public A \$item; function __construct(\$i){ \$this->item=\$i; } } echo (new Holder(new B()))->item->name(); class Factory { function make(): B { return new B(); } } echo (new Factory())->make()->name();", "BB", 0],
     'typed_property_accepts_subclass' => ['<?php class PropertyBase {} class PropertyChild extends PropertyBase {} class PropertyHolder { public PropertyBase $item; } $h = new PropertyHolder(); $h->item = new PropertyChild(); echo "ok";', 'ok', 0],
@@ -2685,29 +2931,6 @@ $s = \App\Util\helper(5) . "|" . $b->area() . "|" . $b->label() . "|" . \App\Uti
 $s .= greet() . "|" . PREFIX . $u->n . "|" . \App\Util\Shape::class . "|" . U::class . "|" . \strlen("xy");
 echo $s;
 SRC, '6|12|box:12|10|hey|P:ann|App\Util\Shape|Models\User|2', 0],
-    'globals' => [<<<'SRC'
-<?php
-$g = 1;
-$h = 2;
-function incG() {
-    global $g, $h;
-    $g++;
-    $h += 10;
-}
-class GUtil {
-    public static function bump() { global $g; $g += 100; }
-    public function add() { global $h; $h++; }
-}
-function initNew() { global $created; $created = "new"; }
-incG();
-GUtil::bump();
-$u = new GUtil();
-$u->add();
-initNew();
-$cl = function() { global $g; $g *= 2; };
-$cl();
-echo "{$g}|{$h}|{$created}";
-SRC, '204|13|new', 0],
     'arrayaccess' => [<<<'SRC'
 <?php
 class Bag implements ArrayAccess {
@@ -2966,8 +3189,8 @@ echo ":" . ($g->valid() ? "T" : "F");
 SRC, 'IO:boom:F', 0],
     'generator_reentrant_resume' => [<<<'SRC'
 <?php
-function reentrantResumeProbe() {
-    global $reentrantGenerator;
+$reentrantGenerator = null;
+$reentrantResumeProbe = function () use (&$reentrantGenerator) {
     yield "ready";
     try {
         $reentrantGenerator->next();
@@ -2975,16 +3198,16 @@ function reentrantResumeProbe() {
         echo "caught";
     }
     yield "done";
-}
-$reentrantGenerator = reentrantResumeProbe();
+};
+$reentrantGenerator = $reentrantResumeProbe();
 echo $reentrantGenerator->current();
 $reentrantGenerator->next();
 echo $reentrantGenerator->current();
 SRC, 'readycaughtdone', 0],
     'generator_cross_reentrant_yield_from' => [<<<'SRC'
 <?php
-function reentrantInner() {
-    global $reentrantOuter;
+$reentrantOuter = null;
+$reentrantInner = function () use (&$reentrantOuter) {
     yield "inner-ready";
     try {
         $reentrantOuter->next();
@@ -2992,13 +3215,12 @@ function reentrantInner() {
         yield "caught";
     }
     yield "inner-done";
-}
-function reentrantOuterFactory() {
-    $inner = reentrantInner();
+};
+$reentrantOuterFactory = function ($inner) {
     yield from $inner;
     yield "outer-done";
-}
-$reentrantOuter = reentrantOuterFactory();
+};
+$reentrantOuter = $reentrantOuterFactory($reentrantInner());
 echo $reentrantOuter->current();
 $reentrantOuter->next();
 echo $reentrantOuter->current();
@@ -3008,14 +3230,13 @@ SRC, 'inner-readycaughtinner-done', 0],
     'generator_lazy_creation' => [<<<'SRC'
 <?php
 $trace = "";
-function lazyProbe() {
-    global $trace;
+$lazyProbe = function () use (&$trace) {
     $trace .= "B";
     yield "first";
     $trace .= "A";
     yield "second";
-}
-$g = lazyProbe();
+};
+$g = $lazyProbe();
 echo $trace . ":";
 echo $g->current() . ":" . $trace . ":";
 echo $g->next() . ":" . $trace . ":";
@@ -4419,14 +4640,13 @@ foreach ($fg as $v) {}
 function outFin($g) { try { yield from $g; } catch (Error $e) { echo "[F:" . $e->getMessage() . "]"; } yield 9; }
 foreach (outFin($fg) as $v) $s .= $v . ",";
 $s .= "|";
-global $selfg;
-function selfg() {
-    global $selfg;
+$selfg = null;
+$selfgFactory = function () use (&$selfg) {
     yield 1;
     try { yield from $selfg; } catch (Error $e) { echo "[S:" . $e->getMessage() . "]"; }
     yield 2;
-}
-$selfg = selfg();
+};
+$selfg = $selfgFactory();
 $s .= $selfg->current() . ",";
 $selfg->next();
 $s .= $selfg->current() . "," . ($selfg->valid() ? "T" : "F");
@@ -4642,9 +4862,9 @@ SRC, '1024|1|1|-27|1000|81|-1|0|1', 0],
 <?php
 $o = '';
 $t = 0;
-function bump() { global $t; $t = $t + 1; return true; }
-$o .= ((false and bump()) ? '1' : '0');
-$o .= ((true or bump()) ? '1' : '0');
+$bump = function () use (&$t) { $t = $t + 1; return true; };
+$o .= ((false and $bump()) ? '1' : '0');
+$o .= ((true or $bump()) ? '1' : '0');
 $o .= ((true xor false) ? '1' : '0');
 $o .= ((false xor false) ? '1' : '0');
 $o .= ((true xor true) ? '1' : '0');
@@ -5106,11 +5326,8 @@ $o .= $f('abcd') . '|';
 function twice($v){return $v*2;}
 $g = 'twice';
 $o .= $g(21) . '|';
-$name = 'x';
-$$name = 7;
-$o .= $x . '|';
 echo $o;
-SRC, "M|S|S|M|5|1|9|9|4|42|7|", 0],
+SRC, "M|S|S|M|5|1|9|9|4|42|", 0],
     'hash_serialize' => [<<<'SRC'
 <?php
 class Foo { public $a = 1; public $b = 'x'; }
@@ -7230,8 +7447,8 @@ SRC
     // send() must reject a reentrant resume without replacing the active sent slot.
     'generator_reentrant_send_is_rejected_without_corrupting_context' => [<<<'SRC'
 <?php
-function reentrantSendProbe() {
-    global $reentrantSendGenerator;
+$reentrantSendGenerator = null;
+$reentrantSendProbe = function () use (&$reentrantSendGenerator) {
     yield 'ready';
     try {
         $reentrantSendGenerator->send('nested');
@@ -7239,8 +7456,8 @@ function reentrantSendProbe() {
         echo 'caught|';
     }
     yield 'after';
-}
-$reentrantSendGenerator = reentrantSendProbe();
+};
+$reentrantSendGenerator = $reentrantSendProbe();
 echo $reentrantSendGenerator->current() . '|';
 $reentrantSendGenerator->next();
 echo $reentrantSendGenerator->current();
@@ -7250,8 +7467,8 @@ SRC
     // throw() must reject reentrancy without replacing the active generator exception state.
     'generator_reentrant_throw_is_rejected_without_corrupting_context' => [<<<'SRC'
 <?php
-function reentrantThrowProbe() {
-    global $reentrantThrowGenerator;
+$reentrantThrowGenerator = null;
+$reentrantThrowProbe = function () use (&$reentrantThrowGenerator) {
     yield 'ready';
     try {
         $reentrantThrowGenerator->throw(new Exception('nested'));
@@ -7259,8 +7476,8 @@ function reentrantThrowProbe() {
         echo 'caught|';
     }
     yield 'after';
-}
-$reentrantThrowGenerator = reentrantThrowProbe();
+};
+$reentrantThrowGenerator = $reentrantThrowProbe();
 echo $reentrantThrowGenerator->current() . '|';
 $reentrantThrowGenerator->next();
 echo $reentrantThrowGenerator->current();
@@ -7944,6 +8161,1491 @@ foreach ($values as $value) echo is_numeric($value) ? '1' : '0';
 SRC
 , '00000000', 0],
 
+    'generator_destroy_runs_finally' => [<<<'SRC'
+<?php
+function destroySingle(&$v) {
+    try { yield $v[0]; } finally { $v[1] = 7; }
+}
+$v = [1, 2]; $copy = $v; $alias =& $v;
+$g = destroySingle($v);
+echo $g->current() . ",";
+unset($g);
+echo $alias[0] . ":" . $alias[1] . ":" . $copy[0] . ":" . $copy[1] . "|";
+function destroyLeaf(&$v) { try { yield $v[0]; } finally { $v[1] = 7; } }
+function destroyMid(&$v) { yield from destroyLeaf($v); }
+function destroyRoot(&$v) { return yield from destroyMid($v); }
+$v = [1, 2]; $copy = $v; $alias =& $v;
+$g = destroyRoot($v);
+echo $g->current() . ",";
+unset($g);
+echo $alias[0] . ":" . $alias[1] . ":" . $copy[0] . ":" . $copy[1];
+SRC
+, '1,1:7:1:2|1,1:7:1:2', 0],
+
+    'generator_close_semantics' => [<<<'SRC'
+<?php
+function cCreated(){ try { yield 1; } finally { echo "NO;"; } }
+$g = cCreated(); $g->close();
+echo ($g->valid() ? "T" : "F"), ":", ($g->current() === null ? "N" : "X"), "|";
+function cSusp(&$v){ try { yield $v[0]; echo "AFTER;"; } finally { echo "FIN;"; $v[1] = 7; } }
+$v = [1, 2]; $g = cSusp($v); echo $g->current(), ",";
+$g->close(); echo $v[1], ","; $g->close(); echo "|";
+function cCatch(){ try { yield 1; } catch (Exception $e){ echo "C;"; } finally { echo "CF;"; } }
+$g = cCatch(); $g->current(); $g->close(); echo "|";
+function cLifo(){ try { try { yield 1; } finally { echo "I;"; } } finally { echo "O;"; } }
+$g = cLifo(); $g->current(); $g->close(); echo "|";
+function cLeaf(&$v){ try { yield 1; } finally { echo "L;"; $v[] = "l"; } }
+function cMid(&$v){ try { yield from cLeaf($v); } finally { echo "M;"; $v[] = "m"; } }
+function cRoot(&$v){ try { yield from cMid($v); } finally { echo "R;"; $v[] = "r"; } }
+$v = []; $g = cRoot($v); $g->current(); $g->close();
+echo implode(",", $v), "|";
+function cThrow(){ try { yield 1; } finally { echo "TF;"; throw new Exception("boom"); } }
+$g = cThrow(); $g->current();
+try { $g->close(); } catch (Exception $e) { echo "caught:", $e->getMessage(), ";"; }
+echo ($g->valid() ? "T" : "F"), ";";
+try { $g->close(); echo "no2;"; } catch (Exception $e) { echo "second;"; }
+echo "|";
+function cDone(){ yield 1; return 9; }
+$g = cDone(); $g->current(); $g->next(); $g->close(); echo $g->getReturn();
+SRC
+, 'F:N|1,FIN;7,|CF;|I;O;|L;M;R;l,m,r|TF;caught:boom;F;no2;|9', 0],
+
+    'object_destructor_lifecycle' => [<<<'SRC'
+<?php
+class D { public $n; public $child; function __construct($n){$this->n = $n;} function __destruct(){ echo "D(",$this->n,");"; } }
+$a = new D("a"); $a = new D("b"); echo "|";
+$a = $a; unset($a); echo "|";
+$o = new D("o"); $o->child = new D("c"); unset($o); echo "|";
+class Res { public $n; static $keep; function __construct($n){$this->n = $n;} function __destruct(){ echo "R(",$this->n,");"; if ($this->n === "r") { Res::$keep = $this; } } }
+$r = new Res("r"); unset($r); echo "keep;"; Res::$keep = null; echo "gone;|";
+class TD { function __destruct(){ echo "TD;"; throw new Exception("boom"); } }
+try { $t = new TD(); unset($t); } catch (Exception $e) { echo "caught:", $e->getMessage(), ";"; }
+echo "|";
+function local(){ $x = new D("local"); echo "in;"; } local();
+echo "|";
+function gd(){ $d = new D("gen"); try { yield 1; } finally { echo "GF;"; } }
+$g = gd(); $g->current(); unset($g);
+echo "|";
+$shutdown = new D("end");
+echo "fin";
+SRC
+, 'D(a);|D(b);|D(o);D(c);|R(r);keep;gone;|TD;caught:boom;|in;D(local);|GF;D(gen);|finD(end);', 0],
+
+    'assign_ref_releases_old_target_owner' => [<<<'SRC'
+<?php
+class RefD { public $n; function __construct($n){$this->n = $n;} function __destruct(){ echo "D(",$this->n,");"; } }
+$x = new RefD("old");
+$y = 5;
+$x =& $y;
+echo "after:";
+$y = 9;
+echo $x, "|";
+$z = new RefD("z");
+$arr = [1];
+$z =& $arr[0];
+echo "bound;";
+unset($z);
+SRC
+, 'D(old);after:9|D(z);bound;', 0],
+
+    'async_runtime_cooperative_scheduler' => [<<<'SRC'
+<?php
+$f = new Future();
+$order = [];
+$f->then(function($v) use (&$order) { $order[] = "a:" . $v; return $v + 1; })
+  ->then(function($v) use (&$order) { $order[] = "b:" . $v; });
+$f->resolve(10);
+$f->resolve(20);
+echo implode(",", $order), "|";
+$p = new Promise();
+$p->then(null, function($e) { return "recovered:" . $e; })
+  ->then(function($v) { echo $v; });
+$p->reject("bad");
+echo "|";
+$loop = new EventLoop();
+$log = [];
+$t = $loop->spawn(function () use (&$log) {
+    $log[] = "start";
+    yield 5;
+    $log[] = "after";
+    return "done";
+});
+$t->onComplete(function($task) use (&$log) { $log[] = "complete:" . $task->getResult(); });
+$loop->addTimer(3, function() use (&$log) { $log[] = "t3"; });
+$loop->addTimer(3, function() use (&$log) { $log[] = "t3b"; });
+$loop->run();
+echo implode(",", $log), "|now=", $loop->now(), "|";
+$loop2 = new EventLoop();
+$deferred = new Future();
+$t2 = $loop2->spawn(function() use ($deferred) { $v = yield $deferred; return $v * 2; });
+$loop2->addTimer(10, function() use ($deferred) { $deferred->resolve(21); });
+$loop2->run();
+echo "await=", $t2->getResult(), "|";
+$ch = new Channel(2);
+echo ($ch->send("x") ? "1" : "0"), ($ch->send("y") ? "1" : "0"), ($ch->send("z") ? "1" : "0"), "|";
+echo $ch->receive(), $ch->receive(), "|";
+$ch->close();
+echo ($ch->send("w") ? "1" : "0"), "|";
+$loop3 = new EventLoop();
+$token = new CancellationToken();
+$events = [];
+$tc = $loop3->spawn(function() use (&$events) {
+    try {
+        $events[] = "begin";
+        yield 100;
+        $events[] = "after";
+    } finally {
+        $events[] = "finally";
+    }
+}, $token);
+$loop3->addTimer(5, function() use ($token, &$events) { $events[] = "cancel"; $token->cancel(); });
+$loop3->run();
+echo implode(",", $events), "|state=", $tc->getStateName(), "|";
+SRC
+, 'a:10,b:11|recovered:bad|start,t3,t3b,after,complete:done|now=5|await=42|110|xy|0|begin,cancel,finally|state=CANCELLED|', 0],
+
+    'eventloop_real_io_readiness' => [<<<'SRC'
+<?php
+$path = 'tests/_selftest_poll_fixture.bin';
+$n = file_put_contents($path, "AotPollFixture\n");
+$loop = new EventLoop();
+$events = [];
+$fd = $loop->watchFile($path, function($d) use (&$events, $loop) {
+    $events[] = "ready";
+    $loop->unregisterFd($d);
+    $events[] = __aot_fd_close($d) ? "closed" : "cfail";
+});
+$o = [];
+$o[] = $fd !== false ? "fd" : "bad";
+$o[] = 'fc:' . $loop->fdCount();
+$o[] = $loop->poll() ? "polled" : "idle";
+$o[] = 'fc2:' . $loop->fdCount();
+$o[] = $loop->poll() ? "twice" : "empty";
+$o[] = $loop->waitReadable(99999) ? "badfd" : "badfdRejected";
+$m1 = __aot_fd_open($path);
+$m2 = __aot_fd_open($path);
+$o[] = __aot_poll_wait(pack("P", $m1) . pack("P", $m2), 0) ? "multi" : "nomulti";
+$o[] = __aot_poll_wait(pack("P", 99999), 0) ? "badmulti" : "badmultiRejected";
+__aot_fd_close($m1);
+__aot_fd_close($m2);
+$loop2 = new EventLoop();
+$order = "";
+$fd2 = $loop2->watchFile($path, function($d) use (&$order, $loop2) {
+    $order .= "R";
+    $loop2->unregisterFd($d);
+    __aot_fd_close($d);
+});
+$loop2->addTimer(2, function() use (&$order) { $order .= "T"; });
+$loop2->run();
+$o[] = "order:" . $order;
+$loop3 = new EventLoop();
+$o[] = $loop3->watchFile('tests/__never_exists_poll__.bin', function($d) {}) === false ? "nofile" : "unexpected";
+echo implode("|", $o) . "|" . implode(",", $events) . "|" . $n;
+SRC
+, 'fd|fc:1|polled|fc2:0|empty|badfdRejected|multi|badmultiRejected|order:TR|nofile|ready,closed|15', 0],
+
+    'eventloop_pipe_blocking_io' => [<<<'SRC'
+<?php
+$pair = __aot_pipe_new();
+$r = __aot_pipe_read_fd($pair);
+$w = __aot_pipe_write_fd($pair);
+$loop = new EventLoop();
+$got = "";
+$loop->registerFd($r, function($fd) use (&$got, $loop) {
+    $got .= __aot_fd_read($fd, 32);
+    $loop->unregisterFd($fd);
+});
+$idle = $loop->poll(10) ? "early" : "timeout";
+$nw = __aot_fd_write($w, "ping");
+$ready = $loop->poll(100) ? "ready" : "stuck";
+__aot_fd_close($r);
+__aot_fd_close($w);
+echo $idle, "|", $nw, "|", $ready, "|", $got;
+SRC
+, 'timeout|4|ready|ping', 0],
+
+    'never_return_type_termination' => [<<<'SRC'
+<?php
+function nv($x): never {
+    if ($x > 0) {
+        throw new Exception("p" . $x);
+    } else {
+        throw new Exception("n" . $x);
+    }
+}
+class NeverK { function stop(): never { throw new RuntimeException("m"); } }
+$f = function(): never { throw new Exception("c"); };
+try { nv(1); } catch (Exception $e) { echo $e->getMessage(), "|"; }
+try { (new NeverK())->stop(); } catch (Exception $e) { echo $e->getMessage(), "|"; }
+try { $f(); } catch (Exception $e) { echo $e->getMessage(), "|"; }
+try { nv(0); } catch (Exception $e) { echo $e->getMessage(), "|"; }
+echo "ok";
+SRC
+, 'p1|m|c|n0|ok', 0],
+
+    'dynamic_method_name_dispatch' => [<<<'SRC'
+<?php
+class DynM {
+    function add($a, $b = 1) { return $a + $b; }
+    function hi() { return "hi"; }
+    function join3($a, $b, $c) { return $a . "-" . $b . "-" . $c; }
+}
+function pick($s) { return $s; }
+function invokeWith($obj, $name, $x) { return $obj->$name($x); }
+$o = new DynM();
+$m = pick("add");
+echo $o->$m(4), "|", $o->$m(4, 5), "|";
+$n = pick("hi");
+echo $o->$n(), "|";
+$j = pick("join3");
+echo $o->$j(1, 2, 3), "|";
+echo invokeWith($o, "add", 9), "|";
+$bad = pick("nope");
+echo $o->$bad() === null ? "N" : "X";
+SRC
+, '5|9|hi|1-2-3|10|N', 0],
+
+    'reference_return_aliasing' => [<<<'SRC'
+<?php
+function &counter() { static $n = 0; return $n; }
+$c = &counter();
+$c = $c + 5;
+echo counter(), ";";
+$v = counter();
+$v = 42;
+echo counter(), ";";
+class RefBox {
+    public $arr = [10, 20];
+    function &item($i) { return $this->arr[$i]; }
+    function read($i) { return $this->arr[$i]; }
+    static function &sref() { static $s = "init"; return $s; }
+}
+$b = new RefBox();
+$r = &$b->item(1);
+$r = 99;
+echo $b->read(1), ";";
+$r2 = &$b->item(0);
+$r2 = "x";
+echo $b->item(0), ";";
+$g = &RefBox::sref();
+$g = "changed";
+echo RefBox::sref(), ";";
+$outer = 7;
+$fn = function &() use (&$outer) { return $outer; };
+$alias = &$fn();
+$alias = 21;
+echo $outer, ";", $fn(), ";";
+function &arrref(&$a, $k) { return $a[$k]; }
+$data = ["a" => 1, "b" => 2];
+$ra = &arrref($data, "b");
+$ra = 55;
+echo $data["b"], ";";
+function &staticRet() { static $sv = "S0"; return $sv; }
+$sr = &staticRet();
+$sr = "S1";
+echo staticRet(), ";";
+function &finRet(&$x) { try { return $x; } finally { $x = $x + 1; } }
+$fv = 10;
+$fr = &finRet($fv);
+echo $fv, ",", $fr, ";";
+$fr = 100;
+echo $fv, ";";
+function plainVal() { return "plain"; }
+$pv = &plainVal();
+$pv = "x";
+echo plainVal(), ";";
+function passThrough($o, $i) { return $o->item($i); }
+echo passThrough($b, 1), ";";
+$m = "item";
+echo $b->$m(1);
+SRC
+, '5;5;99;x;changed;21;21;55;S1;11,11;100;plain;99;99', 0],
+
+    'reference_return_conditional_prebox' => [<<<'SRC'
+<?php
+function &condRef($flag) {
+    $x = 7;
+    if ($flag) { return $x; }
+    echo "N", $x, ";";
+    $y = 9;
+    return $y;
+}
+echo condRef(false), ",";
+$r = &condRef(true);
+$r = 42;
+echo $r;
+SRC
+, 'N7;9,42', 0],
+
+    'reference_return_forwarding_and_lifetime' => [<<<'SRC'
+<?php
+class RefBox2 {
+    public $arr = [10, 20];
+    function &item($i) { return $this->arr[$i]; }
+    function read($i) { return $this->arr[$i]; }
+}
+function &viaUnknown($o) { return $o->item(1); }
+function &forwardRef() { static $slot = 3; return $slot; }
+function &wrapRef() { return forwardRef(); }
+$b = new RefBox2();
+$u = &viaUnknown($b);
+$u = 123;
+echo $b->read(1), "|";
+function aliasFrom($o) { $x = &$o->item(0); return $x; }
+echo aliasFrom($b), "|";
+$w = &wrapRef();
+$w = 8;
+echo forwardRef(), "|";
+$items = [];
+$items[] = &forwardRef();
+$items[0] = 9;
+echo forwardRef(), "|";
+class RefTarget { public $n; function __construct($n){$this->n=$n;} function __destruct(){ echo "D(",$this->n,");"; } }
+function &makeRefObj() { $o = new RefTarget("ref"); return $o; }
+$r = &makeRefObj();
+echo $r->n, "|";
+$r = null;
+echo "after|";
+$v = makeRefObj();
+echo $v->n, "|";
+unset($v);
+echo "end";
+SRC
+, '123|10|8|9|ref|D(ref);after|ref|D(ref);end', 0],
+
+    'reference_return_inherited_override' => [<<<'SRC'
+<?php
+class RefBase { function f(){ return "A"; } }
+class RefSub extends RefBase { function &f(){ static $x = "B"; return $x; } }
+function callRefF(RefBase $a){ return $a->f(); }
+$b = new RefSub();
+echo callRefF($b), "|";
+$r = &$b->f();
+$r = "X";
+echo callRefF($b), "|", $b->f();
+SRC
+, 'B|X|X', 0],
+
+    'reference_return_arrow_and_adapters' => [<<<'SRC'
+<?php
+function &refFn() { static $x = 1; return $x; }
+function plainFn() { return "P"; }
+class RC { public $arr = [10, 20]; function &item($i) { return $this->arr[$i]; } static function &sref() { static $s = "S"; return $s; } }
+$data = [1, 2];
+$pick = fn&(&$a, $i) => $a[$i];
+$r = &$pick($data, 1);
+$r = 9;
+echo $data[1], "|", $pick($data, 1), "|";
+$b = new RC();
+$get = fn&() => $b->item(0);
+$m = &$get();
+$m = 77;
+echo $b->item(0), "|";
+$fref = refFn(...);
+$fr = &$fref();
+$fr = 5;
+echo refFn(), "|", $fref(), "|";
+$sref = RC::sref(...);
+$sr = &$sref();
+$sr = "T";
+echo RC::sref(), "|";
+$iref = $b->item(...);
+$ir = &$iref(1);
+$ir = 88;
+echo $b->item(1), "|";
+$pf = plainFn(...);
+echo $pf(), "|";
+$pv = &$pf();
+$pv = "Q";
+echo plainFn(), "|";
+$x = &call_user_func('refFn');
+$x = 6;
+echo refFn(), "|";
+$y = &call_user_func_array([$b, 'item'], [1]);
+$y = 99;
+echo $b->item(1), "|";
+$q = 1;
+$cl = function &() use (&$q) { return $q; };
+$z = &call_user_func($cl);
+$z = 4;
+echo $q;
+SRC
+, '9|9|77|5|5|T|88|P|P|6|99|4', 0],
+
+    'property_reference_returns_and_bindings' => [<<<'SRC'
+<?php
+class P {
+    public $v = 1;
+    public $s = "hi";
+    static $sv = 10;
+    function &get() { return $this->v; }
+    function &getStr() { return $this->s; }
+    static function &sget() { return self::$sv; }
+    function read() { return $this->v . ":" . $this->s; }
+    static function sread() { return self::$sv; }
+}
+$p = new P();
+$out = [];
+$r = &$p->get();
+$out[] = $r;
+$r = 42;
+$out[] = $p->v;
+$out[] = $p->read();
+$p->v = 7;
+$out[] = $r;
+$rs = &$p->getStr();
+$rs = "bye";
+$out[] = $p->s;
+$p->s = "again";
+$out[] = $rs;
+$sr = &P::sget();
+$sr = 99;
+$out[] = P::sread();
+P::$sv = 33;
+$out[] = $sr;
+$x = 100;
+$p->v =& $x;
+$x = 123;
+$out[] = $p->v;
+$p->v = 5;
+$out[] = $x;
+$y = 200;
+P::$sv =& $y;
+$y = 234;
+$out[] = P::$sv;
+P::$sv = 6;
+$out[] = $y;
+$q = &$p->v;
+$q = 77;
+$out[] = $x;
+$c = &P::$sv;
+$c = 88;
+$out[] = $y;
+$arr = [];
+$arr[] = &$p->get();
+$arr[0] = 555;
+$out[] = $p->v;
+echo implode("|", $out);
+$name = "v";
+$z = 10;
+$p->{$name} =& $z;
+$z = 20;
+echo "|", $p->v, "|", $z;
+$p->{$name} = 30;
+echo "|", $z;
+$rs = &$p->getStr();
+$p->s .= "!";
+echo "|", $rs;
+$sr = &P::sget();
+P::$sv = "S";
+P::$sv .= "T";
+echo "|", $sr;
+$propName = "s";
+$p->{$propName} .= "?";
+echo "|", $rs;
+SRC
+, '1|42|42:hi|7|bye|again|99|33|123|5|234|6|77|88|555|20|20|30|again!|ST|again!?', 0],
+
+    'reference_assignment_property_and_bucket_targets' => [<<<'SRC'
+<?php
+class RefBindBox {
+    public $p = 1;
+    public $q = 2;
+    public $arr = [1, 2, 3];
+    public static $sp = 3;
+    public function bindName($name, &$src) {
+        $this->$name = &$src;
+        $this->$name = 333;
+    }
+}
+function refBindDynTarget($obj, $name, &$src) {
+    $obj->$name = &$src;
+    $obj->$name = 444;
+}
+function &refBindByRef(&$x) { return $x; }
+function refBindByVal() { return 50; }
+
+$k = new RefBindBox();
+$arr = [10, 20];
+$out = [];
+
+$k->p = &$arr[1];
+$k->p = 21;
+$out[] = $arr[1];
+$arr[1] = 22;
+$out[] = $k->p;
+
+$k->p = &RefBindBox::$sp;
+$k->p = 23;
+$out[] = RefBindBox::$sp . ":" . $k->p;
+
+RefBindBox::$sp = &$k->q;
+$k->q = 25;
+$out[] = RefBindBox::$sp . ":" . $k->q;
+
+RefBindBox::$sp = &$arr[1];
+$arr[1] = 26;
+$out[] = RefBindBox::$sp . ":" . $k->p;
+
+$arr[0] = &RefBindBox::$sp;
+$arr[0] = 24;
+$out[] = RefBindBox::$sp . ":" . $arr[0];
+
+$w = 40;
+$k->p = &refBindByRef($w);
+$k->p = 41;
+$out[] = $w;
+
+$k->p = &refBindByVal();
+$k->p = 51;
+$out[] = $k->p;
+
+$m = [[1, 2], [3, 4]];
+$k->p = &$m[0][0];
+$k->p = 78;
+$out[] = $m[0][0];
+
+$k->p = &$k->q;
+$k->p = 80;
+$out[] = $k->q;
+
+$n = [1];
+$k->p = &$n[];
+$k->p = 81;
+$out[] = implode(",", $n);
+
+$v = 10;
+$k->arr[0] = &$v;
+$k->arr[0] = 11;
+$out[] = $v . ":" . $k->arr[0];
+
+$z = 60;
+$k->bindName("q", $z);
+$out[] = $z . ":" . $k->q;
+$w2 = 7;
+refBindDynTarget($k, "p", $w2);
+$out[] = $w2 . ":" . $k->p;
+
+$fa = [30, 31];
+$copy = $fa;
+$k->p = &$fa[1];
+$k->p = 99;
+$out[] = implode(",", $fa) . "/" . implode(",", $copy);
+
+$alias = [];
+$alias[0] = &$k->p;
+$k->p = 100;
+unset($k->p);
+$out[] = $alias[0];
+$k->p = 5;
+$out[] = $k->p . ":" . $alias[0];
+
+// Dynamic source property alias.
+$q = 0;
+$name = "q";
+$q = &$k->$name;
+$q = 77;
+$out[] = $k->q;
+
+echo implode("|", $out);
+SRC
+, '21|22|23:23|25:25|26:23|24:24|41|51|78|80|1,81|11:11|333:333|444:444|30,99/30,31|100|5:100|77', 0],
+
+    'dynamic_method_name_apply_args' => [<<<'SRC'
+<?php
+class DMApply {
+    function sum($a, $b, $c, $d, $e = 10) { return $a + $b + $c + $d + $e; }
+    function joinAll(...$parts) { return implode("-", $parts); }
+}
+$o = new DMApply();
+$name = "sum";
+$out = [];
+$out[] = $o->$name(1, 2, 3, 4);
+$out[] = $o->$name(1, 2, 3, 4, 5);
+$name = "joinAll";
+$parts = ["a", "b", "c", "d"];
+$out[] = $o->$name(...$parts);
+$out[] = $o->$name("x", ...$parts);
+echo implode("|", $out);
+SRC
+, '20|15|a-b-c-d|x-a-b-c-d', 0],
+
+    'static_context_late_static_binding' => [<<<'SRC'
+<?php
+class LsbA {
+    static function who() { return static::class; }
+    static function create() { return new static(); }
+    static function call() { return static::who() . ":" . static::class; }
+    static function viaSelf() { return self::who() . ":" . static::class; }
+    static function explicit() { return LsbB::who() . ":" . static::class; }
+}
+class LsbB extends LsbA {}
+$out = [];
+$out[] = LsbA::who();
+$out[] = LsbB::who();
+$out[] = get_class(LsbB::create());
+$out[] = LsbB::call();
+$out[] = LsbB::viaSelf();
+$out[] = LsbB::explicit();
+$out[] = LsbA::viaSelf();
+echo implode("|", $out);
+class BaseL {
+    public $v = "B";
+    static function args(...$parts) { return static::class . ":" . implode(",", $parts); }
+    static function create() { return new static(); }
+    static function chain() { return static::create()->v . ":" . static::class; }
+}
+class SubL extends BaseL { public $v = "S"; }
+echo "|", BaseL::args(1, 2), "|", SubL::args(...[3, 4]), "|", get_class(SubL::create()), "|", SubL::chain(), "|", BaseL::chain();
+SRC
+, 'LsbA|LsbB|LsbB|LsbB:LsbB|LsbB:LsbB|LsbB:LsbB|LsbA:LsbA|BaseL:1,2|SubL:3,4|SubL|S:SubL|B:BaseL', 0],
+
+    'byref_generator_declaration' => [<<<'SRC'
+<?php
+function &g($n) { static $x = 5; yield $n; yield $n + 1; return $x; }
+class C { static function &m() { static $s = 9; yield 1; return $s; } }
+$it = g(2);
+$out = [];
+foreach ($it as $v) $out[] = $v;
+$out[] = $it->getReturn();
+$r = &g(7);
+$out[] = get_class($r);
+$out[] = $r->current();
+$it2 = C::m();
+foreach ($it2 as $v) $out[] = $v;
+$out[] = $it2->getReturn();
+$clo = function &($n) { yield $n; return $n * 2; };
+$it3 = $clo(3);
+foreach ($it3 as $v) $out[] = $v;
+$out[] = $it3->getReturn();
+echo implode("|", $out);
+SRC
+, '2|3|5|Generator|7|1|9|3|6', 0],
+
+    'byref_generator_iteration' => [<<<'SRC'
+<?php
+function &gen() {
+    $x = 1;
+    $sent = yield 5 => $x;
+    echo "s=$sent x=$x|";
+    $x = 42;
+    yield $x;
+    return 'R';
+}
+$g = gen();
+foreach ($g as $k => $v) echo "v$k=$v|";
+$g2 = gen();
+foreach ($g2 as $k => &$v) {
+    if ($k === 5) $v = 100;
+}
+unset($v);
+echo $g2->getReturn(), "|";
+function &arrGen() { $a = ['k' => [1, 2]]; yield $a['k'][1]; echo "a=", $a['k'][1], "|"; }
+$ag = arrGen();
+foreach ($ag as &$v) { $v = 9; }
+unset($v);
+class P { public $p = 'p0'; public static $sp = 's0'; }
+function &propGen() {
+    $o = new P();
+    yield $o->p;
+    echo $o->p, "|";
+    yield P::$sp;
+    echo P::$sp, "|";
+}
+$pg = propGen();
+foreach ($pg as &$v) { $v = 'P1'; }
+unset($v);
+function &litGen() { yield 'lit'; }
+$lg = litGen();
+foreach ($lg as &$v) { $v = 'L'; }
+unset($v);
+echo "L|";
+function &condGen($flag) {
+    $x = 'x';
+    if ($flag) { yield $x; } else { yield 'lit'; }
+    echo "x=$x|";
+}
+$cg = condGen(false);
+foreach ($cg as &$v) { $v = 'L'; }
+unset($v);
+$q = 'q0';
+$cl = function &() use (&$q) { yield $q; echo "q=$q|"; };
+$cg2 = $cl();
+foreach ($cg2 as &$v) { $v = 'q1'; }
+unset($v);
+class Agg implements IteratorAggregate {
+    function getIterator(): Traversable { return gen(); }
+}
+$cnt = 0;
+foreach (new Agg() as &$v) { $v = $v; $cnt = $cnt + 1; if ($cnt >= 1) break; }
+unset($v);
+echo "agg$cnt|";
+function plainGen() { $x = 1; yield $x; }
+try { foreach (plainGen() as &$v) {} } catch (Throwable $e) { echo "E1:", $e->getMessage(), "|"; }
+class It implements Iterator {
+    private $i = 0;
+    function current(): mixed { return $this->i; }
+    function key(): mixed { return $this->i; }
+    function next(): void { $this->i++; }
+    function rewind(): void { $this->i = 0; }
+    function valid(): bool { return $this->i < 1; }
+}
+try { foreach (new It() as &$v) {} } catch (Throwable $e) { echo "E2:", $e->getMessage(); }
+SRC
+, 'v5=1|s= x=1|v6=42|s= x=100|R|a=9|P1|P1|L|x=x|q=q1|agg1|E1:You can only iterate a generator by-reference if it declared that it yields by-reference|E2:An iterator cannot be used with foreach by reference', 0],
+
+    'thread_sync_primitives_single_thread_affine' => [<<<'SRC'
+<?php
+$m = new Mutex(); $log = [];
+$log[] = $m->lock() ? "L" : "x";
+$log[] = $m->isLocked() ? "K" : "x";
+$log[] = $m->tryLock() ? "x" : "B";
+$log[] = $m->unlock() ? "U" : "x";
+$log[] = $m->isLocked() ? "x" : "R";
+$log[] = $m->unlock() ? "U" : "x";
+$log[] = $m->synchronized(function() { return "sync"; });
+$a = new Atomic(10);
+$log[] = $a->add(5);
+$log[] = $a->getAndAdd(2);
+$log[] = $a->get();
+$log[] = $a->compareAndSet(17, 20) ? "T" : "F";
+$log[] = $a->exchange(7);
+$log[] = $a->get();
+$t = new Thread(function() { return "res"; });
+$log[] = $t->start() ? "S" : "F";
+$log[] = $t->join();
+$log[] = $t->getExitStatus();
+$t2 = new Thread(function() { throw new Exception("tf"); });
+$t2->start();
+$log[] = $t2->getExitStatus();
+$log[] = $t2->getException()->getMessage();
+$cv = new ConditionVariable(); $mm = new Mutex(); $mm->lock(); $cv->notify();
+$log[] = $cv->wait($mm, 0) ? "T" : "F";
+$log[] = $mm->isLocked() ? "K" : "R";
+$mm->unlock();
+$tl = new ThreadLocal();
+$log[] = $tl->has() ? "T" : "F";
+$tl->set("v");
+$log[] = $tl->get();
+echo implode(",", $log);
+SRC
+, 'L,K,B,U,R,x,sync,15,15,17,T,20,7,S,res,0,1,tf,F,K,F,v', 0],
+
+    'thread_parallel_join_and_exception' => [<<<'SRC'
+<?php
+$t = new Thread(function() { $sum = 0; for ($i = 1; $i <= 10; $i++) { $sum = $sum + $i; } return $sum; });
+echo $t->start() ? "S" : "F";
+echo "|", $t->join(), "|", $t->getExitStatus(), "|", $t->getState(), "|";
+$t2 = new Thread(function() { throw new Exception("boom"); });
+$t2->start();
+echo $t2->join() === null ? "N" : "X";
+echo "|", $t2->getExitStatus(), "|", $t2->getException()->getMessage();
+SRC
+, 'S|55|0|2|N|1|boom', 0],
+
+    'thread_shared_state_mutex_condition_atomic' => [<<<'SRC'
+<?php
+$tl = new ThreadLocal();
+$tl->set("main");
+$t = new Thread(function() use ($tl) {
+    $before = $tl->has() ? "H" : "N";
+    $tl->set("worker");
+    return $before . ":" . $tl->get();
+});
+$t->start();
+$rv = $t->join();
+echo $tl->get(), "|", $rv, "|";
+$m = new Mutex();
+$data = ["count" => 0];
+$m->lock();
+$ta = new Thread(function() use ($m, &$data) {
+    $m->lock();
+    $data["count"] = $data["count"] + 10;
+    $m->unlock();
+    return "A";
+});
+$tb = new Thread(function() use ($m, &$data) {
+    $m->lock();
+    $data["count"] = $data["count"] + 20;
+    $m->unlock();
+    return "B";
+});
+$ta->start();
+$tb->start();
+$m->unlock();
+$ra = $ta->join();
+$rb = $tb->join();
+echo $data["count"], "|", $ra, $rb, "|";
+$cv = new ConditionVariable();
+$m2 = new Mutex();
+$got = [];
+$m2->lock();
+$w = new Thread(function() use ($m2, $cv, &$got) {
+    $m2->lock();
+    $ok = $cv->wait($m2);
+    $got[] = $ok ? "W" : "n";
+    $m2->unlock();
+    return $ok;
+});
+$w->start();
+$m2->unlock();
+Thread::sleep(3);
+$m2->lock();
+$cv->notify();
+$m2->unlock();
+$res = $w->join();
+echo count($got) > 0 ? $got[0] : "?", "|", $res ? "T" : "F", "|";
+$a = new Atomic(1);
+$ts = [];
+for ($i = 0; $i < 3; $i++) {
+    $ts[] = new Thread(function() use ($a) {
+        $a->add(5);
+        return $a->get();
+    });
+}
+foreach ($ts as $i => $th) { $th->start(); }
+$out = [];
+foreach ($ts as $th) { $out[] = $th->join(); }
+echo $a->get(), "|", implode(",", $out), "|";
+$m3 = new Mutex();
+$waiter = new Thread(function() use ($m3) {
+    $m3->lock();
+    $v = $m3->isLocked() ? 1 : 0;
+    $m3->lock();
+    $m3->unlock();
+    $m3->unlock();
+    $after = $m3->isLocked() ? 1 : 0;
+    return $v . $after;
+});
+$waiter->start();
+echo $waiter->join();
+SRC
+, 'main|N:worker|30|AB|W|T|16|6,11,16|10', 0],
+
+    'thread_nested_and_handler_isolation' => [<<<'SRC'
+<?php
+$m = new Mutex();
+$m->lock();
+$t1 = new Thread(function() use ($m) {
+    $m->lock();
+    try {
+        throw new Exception("E1");
+    } catch (Exception $e) {
+        $m->unlock();
+        return "C1:" . $e->getMessage();
+    }
+});
+$t2 = new Thread(function() use ($m) {
+    $m->lock();
+    try {
+        throw new Exception("E2");
+    } catch (Exception $e) {
+        $m->unlock();
+        return "C2:" . $e->getMessage();
+    }
+});
+$t1->start();
+$t2->start();
+$m->unlock();
+echo $t1->join(), "|", $t2->join(), "|";
+$outer = new Thread(function() {
+    $inner = new Thread(function() { return "in"; });
+    $inner->start();
+    return "out:" . $inner->join();
+});
+$outer->start();
+echo $outer->join(), "|";
+class WorkerObj {
+    public $v = 5;
+    function task() {
+        return new Thread(function() {
+            return $this->v * 2;
+        });
+    }
+}
+$wo = new WorkerObj();
+$wt = $wo->task();
+$wt->start();
+echo $wt->join(), "|";
+$a = new Atomic(0);
+$d = new Thread(function() use ($a) {
+    $a->add(7);
+    return "d";
+});
+$d->start();
+echo $d->detach() ? "D" : "x";
+Thread::sleep(5);
+echo "|", $a->get(), "|";
+$e = new Thread(function() { return new Thread(function() { return "z"; }); });
+$e->start();
+$innerT = $e->join();
+$innerT->start();
+echo $innerT->join();
+SRC
+, 'C1:E1|C2:E2|out:in|10|D|7|z', 0],
+
+    'thread_detached_and_abandoned_reaping' => [<<<'SRC'
+<?php
+$a = new Atomic(0);
+$t = new Thread(function() use ($a) {
+    Thread::sleep(4);
+    $a->add(11);
+});
+$t->start();
+echo $t->detach() ? "D" : "x", "|";
+echo Thread::reapDetached(), "|", $a->get(), "|";
+echo Thread::reapDetached(), "|";
+$abandoned = new Thread(function() use ($a) {
+    Thread::sleep(3);
+    echo "B";
+});
+$abandoned->start();
+unset($abandoned);
+echo "A";
+SRC
+, 'D|1|11|0|AB', 0],
+
+    'return_and_temporary_ownership' => [<<<'SRC'
+<?php
+class TD { public $n; function __construct($n){$this->n = $n;} function __destruct(){ echo "D(",$this->n,");"; } }
+function makeObj(){ $o = new TD("local"); echo "made;"; return $o; }
+function makeNew(){ return new TD("fresh"); }
+function makeArr(){ return [new TD("elem")]; }
+function take($x){ echo "take;"; }
+$r = makeObj(); echo "got;"; unset($r); echo "|";
+$r = makeNew(); echo "got;"; unset($r); echo "|";
+$r = makeArr(); echo "arr;"; unset($r); echo "|";
+take(new TD("arg")); echo "after;|";
+new TD("discard"); echo "after;|";
+$b = false;
+$x = $b ? new TD("no") : new TD("yes"); echo "tern;"; unset($x); echo "|";
+$y = (true || new TD("short")) ? "ok" : "no"; echo $y, ";|";
+SRC
+, 'made;got;D(local);|got;D(fresh);|arr;D(elem);|take;D(arg);after;|D(discard);after;|tern;D(yes);|ok;|', 0],
+
+    'closure_capture_finalization' => [<<<'SRC'
+<?php
+class CD { public $n; function __construct($n){$this->n = $n;} function __destruct(){ echo "D(",$this->n,");"; } }
+$d = new CD("cap");
+$f = function() use ($d){ return $d->n; };
+unset($d);
+echo "call:", $f(), ";";
+$arr = [$f];
+unset($f);
+echo "inarr;";
+unset($arr);
+echo "|";
+$d2 = new CD("arr");
+$g = function() use ($d2){ return 1; };
+$arr2 = [$g];
+unset($g, $arr2);
+echo "after;";
+unset($d2);
+echo "|end";
+SRC
+, 'call:cap;inarr;D(cap);|after;D(arr);|end', 0],
+
+    'array_container_finalization' => [<<<'SRC'
+<?php
+class AD { public $n; function __construct($n){$this->n = $n;} function __destruct(){ echo "D(",$this->n,");"; } }
+$arr = [new AD("a"), [new AD("b")], ["k" => new AD("c")]];
+$copy = $arr;
+echo "copy;";
+unset($arr);
+echo "still;";
+unset($copy);
+echo "|";
+$v = [new AD("cow")];
+$w = $v;
+$w[0] = new AD("cow2");
+echo "repl;";
+unset($w);
+echo "w;";
+unset($v);
+echo "|";
+class Holder { public $list; function __construct(){ $this->list = [new AD("prop")]; } }
+$h = new Holder();
+unset($h);
+echo "|";
+$nested = [[new AD("n1")]];
+unset($nested);
+echo "end";
+SRC
+, 'copy;still;D(a);D(b);D(c);|repl;D(cow2);w;D(cow);|D(prop);|D(n1);end', 0],
+
+    'variadic_and_callback_array_ownership' => [<<<'SRC'
+<?php
+function variadicPop(...$args){ $n = count($args); $last = array_pop($args); return $n . ":" . $last . ":" . count($args); }
+echo variadicPop(1, 2, 3), "|";
+$left = ['A' => 'ONE', 'b' => 'two'];
+$right = ['a' => 'one', 'b' => 'three'];
+$out = array_udiff_uassoc($left, $right,
+    function($x, $y){ return strcasecmp($x, $y); },
+    function($x, $y){ return strcasecmp($x, $y); });
+echo implode(',', array_keys($out));
+SRC
+, '3:3:2|b', 0],
+
+    'assignment_from_old_container_ownership' => [<<<'SRC'
+<?php
+class OD { public $n; function __construct($n){$this->n = $n;} function __destruct(){ echo "D(",$this->n,");"; } }
+$a = [new OD("x")];
+$o = $a;
+$o = $o[0];
+echo "got:", $o->n, ";";
+unset($a);
+echo "aftera;";
+unset($o);
+echo "|";
+$arr = [[new OD("y")]];
+$arr = $arr[0];
+echo "n=", count($arr), ";";
+unset($arr);
+echo "|";
+class SBox { public static $s; }
+SBox::$s = [new OD("s")];
+$t = SBox::$s;
+SBox::$s = SBox::$s[0];
+echo "s:", SBox::$s->n, ";";
+unset($t);
+SBox::$s = null;
+echo "end";
+SRC
+, 'got:x;aftera;D(x);|n=1;D(y);|s:s;D(s);end', 0],
+
+    'reference_box_alias_finalization' => [<<<'SRC'
+<?php
+class RBD { public $n; function __construct($n){$this->n=$n;} function __destruct(){ echo "D(",$this->n,");"; } }
+$a = new RBD("a"); $b =& $a; unset($a); echo "alive;"; unset($b); echo "|";
+$x = new RBD("x"); $y = new RBD("y"); $r =& $x; $x =& $y; echo "reb;"; unset($r); echo "|"; unset($x); unset($y); echo "|";
+$o = new RBD("o"); $arr = []; $arr[] =& $o; unset($o); echo "arr;"; $arr[0]->n = "changed"; echo $arr[0]->n, ";"; unset($arr); echo "|";
+$v = new RBD("v"); $box = [$v]; $alias =& $box[0]; unset($v); echo $alias->n, ";"; unset($box); echo "boxgone;"; unset($alias); echo "|";
+$p = new RBD("p"); $arr = [&$p]; $copy = $arr; $copy[0] = new RBD("p2"); echo $p->n, ",", $arr[0]->n, ",", $copy[0]->n, ";"; unset($copy); echo "cg;"; unset($arr); echo "ag;"; unset($p); echo "|";
+SRC
+, 'alive;D(a);|reb;D(x);|D(y);|arr;changed;D(changed);|v;boxgone;D(v);|D(p);p2,p2,p2;cg;ag;D(p2);|', 0],
+
+    'reference_box_closure_capture_finalization' => [<<<'SRC'
+<?php
+class RBC { public $n; function __construct($n){$this->n=$n;} function __destruct(){ echo "D(",$this->n,");"; } }
+$c = new RBC("c");
+$f = function () use (&$c) { echo "call:", $c->n, ";"; $c = new RBC("c2"); return $c->n; };
+unset($c); echo "cu;"; echo $f(), ";"; $g = $f; unset($f); echo "fg;"; unset($g); echo "|";
+$o = new RBC("o");
+$cl = function () use (&$o) { return $o; };
+$cl2 = function () use (&$o) { $o = new RBC("o2"); };
+unset($o); $peek = $cl(); echo "peek:", $peek->n, ";"; unset($peek);
+$cl2(); $peek = $cl(); echo "after:", $peek->n, ";"; unset($peek);
+unset($cl); echo "c1;"; unset($cl2); echo "c2;|";
+SRC
+, 'cu;call:c;D(c);c2;fg;D(c2);|peek:o;D(o);after:o2;c1;D(o2);c2;|', 0],
+
+    'reference_box_array_copy_and_foreach_finalization' => [<<<'SRC'
+<?php
+class RBF { public $n; function __construct($n){$this->n=$n;} function __destruct(){ echo "D(",$this->n,");"; } }
+$a = new RBF("a"); $arr = [&$a]; $spread = [...$arr]; $copy = array_values($arr); $merged = array_merge($arr, [5]);
+echo $spread[0]->n, ",", $copy[0]->n, ",", $merged[0]->n, ";"; unset($a); echo "au;";
+$spread[0] = new RBF("s"); echo $arr[0]->n, ",", $merged[0]->n, ";";
+unset($arr, $spread, $copy, $merged); echo "|";
+$list = [1, 2, 3]; foreach ($list as &$x) { $x = $x * 10; } unset($x); echo implode(",", $list), ";";
+$o = new RBF("o"); $map = ["k" => &$o]; foreach ($map as $key => &$val) { $val->n = "g2"; } unset($val);
+echo $o->n, ",", $map["k"]->n, ";"; unset($o); echo "gg;"; unset($map); echo "mg;|";
+$g = new RBF("z"); $arr = [&$g]; unset($g); echo "t;"; unset($arr); echo "end";
+SRC
+, 'a,a,a;au;D(a);s,s;D(s);|10,20,30;g2,g2;gg;D(g2);mg;|t;D(z);end', 0],
+
+    'persistent_storage_shutdown_finalization' => [<<<'SRC'
+<?php
+class RBS { public $n; function __construct($n){$this->n=$n;} function __destruct(){ echo "D(",$this->n,");"; } }
+class RBSHolder { public static $keep; }
+function rbsStatic() { static $s = null; if ($s === null) $s = new RBS("static"); return 1; }
+rbsStatic();
+RBSHolder::$keep = new RBS("prop");
+$local = new RBS("local");
+echo "end";
+SRC
+, 'endD(local);D(static);D(prop);', 0],
+
+    'cycle_shutdown_finalization' => [<<<'SRC'
+<?php
+class RBP { public $link; public $n; function __construct($n){$this->n=$n;} function __destruct(){ echo "D(",$this->n,");"; } }
+echo "1:";
+$a = new RBP("self"); $a->link = $a; unset($a); echo "after;";
+echo "|2:";
+$x = new RBP("x"); $y = new RBP("y"); $x->link = $y; $y->link = $x; unset($x, $y); echo "after2;";
+echo "|3:";
+$arr = []; $arr[0] =& $arr; $arr[1] = new RBP("inarr"); unset($arr); echo "after3;";
+echo "|end";
+SRC
+, '1:after;|2:after2;|3:after3;|endD(self);D(x);D(y);D(inarr);', 0],
+
+    'closure_cycle_shutdown_finalization' => [<<<'SRC'
+<?php
+class A { public $b; public $n; function __construct($n){$this->n=$n;} function __destruct(){ echo "A(",$this->n,");"; } }
+$c = new A("cap"); $f = function() use (&$c) { return $c; }; $c->b = $f; unset($c, $f); echo "end";
+SRC
+, 'endA(cap);', 0],
+
+    'mid_execution_cycle_collection_objects' => [<<<'SRC'
+<?php
+class N { public $next; public $name;
+  function __construct($n){$this->name=$n; echo "C".$n." ";}
+  function __destruct(){ echo "D".$this->name." "; }
+}
+echo "a:";
+$x = new N('x'); $x->next = $x; unset($x);
+$n = gc_collect_cycles(); echo "|$n|";
+echo "b:";
+$r = new N('r'); $r->next = $r;
+$n = gc_collect_cycles(); echo "|$n|"; unset($r);
+$n = gc_collect_cycles(); echo "|$n|";
+echo "c:";
+$p = new N('p'); $q = new N('q'); $p->next = $q; $q->next = $p; unset($p, $q);
+$n = gc_collect_cycles(); echo "|$n|";
+echo "end";
+SRC
+, 'a:Cx Dx |1|b:Cr |0|Dr |1|c:Cp Cq Dp Dq |2|end', 0],
+
+    'mid_execution_cycle_collection_containers' => [<<<'SRC'
+<?php
+class T { public $self; public $id;
+  function __construct($i){$this->id=$i; echo "C".$i." ";}
+  function __destruct(){ echo "D".$this->id." "; }
+}
+echo "arr:";
+$a = []; $a[0] =& $a; unset($a);
+$n = gc_collect_cycles(); echo "|$n|";
+echo "obj:";
+$a = []; $o = new T(1); $a[0] = $o; $a[1] =& $a; unset($o, $a);
+$n = gc_collect_cycles(); echo "|$n|";
+echo "clo:";
+$fn = null; $fn = function() use (&$fn) { return 1; }; unset($fn);
+$n = gc_collect_cycles(); echo "|$n|";
+echo "end";
+SRC
+, 'arr:|2|obj:C1 D1 |3|clo:|2|end', 0],
+
+    'mid_execution_cycle_collection_generator_and_temporaries' => [<<<'SRC'
+<?php
+class T { public $self; public $id;
+  function __construct($i){$this->id=$i; echo "C".$i." ";}
+  function __destruct(){ echo "D".$this->id." "; }
+}
+function gen() {
+  $o = new T(9); $o->self = $o; yield 1; return 2;
+}
+echo "g:";
+$g = gen(); $g->current();
+$n = gc_collect_cycles(); echo "|$n|";
+unset($g);
+$n = gc_collect_cycles(); echo "|$n|";
+echo "lit:";
+$c = new T(3); $c->self = $c; unset($c);
+$arr = [new T(4), gc_collect_cycles(), new T(5)];
+echo "|".$arr[0]->id.",".$arr[2]->id."|";
+unset($arr);
+$n = gc_collect_cycles(); echo "$n";
+echo "|fl:";
+$o = new T(7); $o->self = $o; $f = function() use ($o) { return $o->id; }; unset($o);
+$n = gc_collect_cycles(); echo "|$n|".$f()."|";
+unset($f);
+$n = gc_collect_cycles(); echo "|$n|";
+echo "end";
+SRC
+, 'g:C9 |0|D9 |1|lit:C3 C4 D3 C5 |4,5|D4 D5 0|fl:C7 |0|7|D7 |1|end', 0],
+
+    'mid_execution_cycle_collection_exception_and_reentrancy' => [<<<'SRC'
+<?php
+class Boom { public $self; function __destruct(){ echo "B "; throw new Exception("boom"); } }
+class X { public $self; public $id; function __construct($i){$this->id=$i;} function __destruct(){ echo "X".$this->id.":".gc_collect_cycles()." "; } }
+class T { public $self; public $id; function __construct($i){$this->id=$i;} function __destruct(){ echo "O".$this->id." "; } }
+class Calling { function __destruct(){ echo "call=".gc_collect_cycles()." "; } }
+echo "t:";
+$b = new Boom(); $b->self = $b; unset($b);
+try { $n = gc_collect_cycles(); echo "no:$n "; } catch (Exception $e) { echo "ok:".$e->getMessage()." "; }
+$n = gc_collect_cycles(); echo "|$n|";
+echo "re:";
+$a = new X(1); $a->self = $a; unset($a);
+$n = gc_collect_cycles(); echo "|$n|";
+echo "cb:";
+$o = new T(2); $o->self = $o; unset($o);
+$d = new Calling(); unset($d);
+$n = gc_collect_cycles(); echo "|$n|";
+echo "end";
+SRC
+, 't:B ok:boom |0|re:X1:0 |1|cb:O2 call=1 |0|end', 0],
+
+    'mid_execution_cycle_collection_generator_frames' => [<<<'SRC'
+<?php
+class T { public $self; public $id; function __construct($i){$this->id=$i;} function __destruct(){ echo "D".$this->id." "; } }
+function genLoop() {
+  $self = null;
+  while (true) { $self = yield 1; }
+}
+echo "g1:";
+$g = genLoop(); $g->current(); $g->send($g);
+unset($g);
+$n = gc_collect_cycles(); echo "|n=$n|";
+echo "g2:";
+function genLoop2() {
+  $o = new T(5); $o->self = $o;
+  $self = null; $self = yield 1;
+  yield 2;
+}
+$g = genLoop2(); $g->current(); $g->send($g);
+unset($g);
+$n = gc_collect_cycles(); echo "|n=$n|";
+echo "end";
+SRC
+, 'g1:|n=1|g2:D5 |n=2|end', 0],
+
+    'generator_stack_reclamation_lifecycle' => [<<<'SRC'
+<?php
+function gsDone() { yield 1; return 2; }
+function gsClose() { try { yield 3; } finally { echo "F"; } }
+function gsFail() { yield 4; throw new Exception("E"); }
+$s = "";
+for ($i = 0; $i < 3; $i++) {
+  $a = gsDone();
+  $s .= $a->current();
+  $a->next();
+  $s .= $a->getReturn();
+  if ($a->valid()) $s .= "v";
+  unset($a);
+  $b = gsClose(); $b->current(); $b->close(); $b->close(); unset($b);
+  $c = gsFail(); $c->current();
+  try { $c->next(); } catch (Exception $e) { $s .= $e->getMessage(); }
+  unset($c);
+}
+echo "|".$s."|";
+SRC
+, 'FFF|12E12E12E|', 0],
+
+    'string_and_array_storage_reclamation' => [<<<'SRC'
+<?php
+function mkstr() { $x = str_repeat("ab", 40); return $x; }
+$s = mkstr();
+$t = $s;
+$t .= "Z";
+$u = [$s, $t];
+unset($s);
+echo strlen($t), ":", strlen($u[0]), ":", $u[1][80], ";";
+unset($t);
+echo $u[0] === str_repeat("ab", 40) ? "same" : "diff";
+unset($u);
+$a = range(1, 100);
+$b = $a;
+$b[0] = 7;
+unset($a);
+echo ":", $b[0], ":", count($b), ";";
+$c = array_values($b);
+unset($b, $c);
+class SD { function __destruct(){ echo "D"; } }
+$arr = [new SD()];
+$arr2 = $arr;
+unset($arr);
+echo "x";
+unset($arr2);
+echo "|";
+SRC
+, '81:80:Z;same:7:100;xD|', 0],
+
+    'container_and_registry_node_reclamation' => [<<<'SRC'
+<?php
+class N { public $self; public $id;
+  function __construct($i){$this->id=$i;}
+}
+for ($i=0;$i<1200;$i++) { $o = new N($i); $o->self = $o; unset($o); }
+echo "|gc=".gc_collect_cycles()."|";
+for ($i=0;$i<300;$i++) { $a = []; $a[0] =& $a; unset($a); }
+echo "|arr=".gc_collect_cycles()."|";
+$fn = null;
+for ($i=0;$i<200;$i++) { $fn = function() use (&$fn) { return 1; }; unset($fn); }
+echo "|clo=".gc_collect_cycles()."|";
+echo "ok";
+SRC
+, '|gc=1200||arr=600||clo=400|ok', 0],
+
+    'string_coercion_temporary_cleanup' => [<<<'SRC'
+<?php
+$s = "";
+for ($i=0;$i<20000;$i++) {
+  $t = "x" . $i;
+  $t .= $i;
+  if (strlen($t) !== strlen("x".$i)+strlen((string)$i)) $s .= "bad";
+  unset($t);
+}
+echo "a" . (5+3) . "b" . true . "c" . null . "|";
+$n = 42; $u = "v"; $u .= $n; echo $u, "|", "val" . $n, "|";
+$str = str_repeat("ab", 20);
+$ref =& $str;
+echo "x" . $ref, "|", $str, "|", strlen($str), "|";
+unset($ref);
+echo $str === str_repeat("ab",20) ? "same" : "diff";
+echo "|".$s;
+SRC
+, 'a8b1c|v42|val42|xabababababababababababababababababababab|abababababababababababababababababababab|40|same|', 0],
+
+    'try_handler_and_generator_barrier_reclamation' => [<<<'SRC'
+<?php
+function f($i) {
+  try { if ($i % 2) throw new Exception("x"); return $i; }
+  catch (Exception $e) { return -$i; }
+  finally { $z = $i + 1; }
+}
+$sum=0;
+for ($i=0;$i<2000;$i++) $sum += f($i);
+echo $sum, "|";
+function g($n) {
+  try { for ($i=0;$i<$n;$i++) { try { yield $i; } finally { $q=$i; } } }
+  catch (Exception $e) { yield -1; }
+  finally { $fin = 1; }
+}
+$out = "";
+for ($r=0;$r<50;$r++) {
+  $gen = g(4);
+  foreach ($gen as $v) { $out .= $v; }
+  $gen = null;
+}
+echo $out, "|";
+function h() { try { yield 1; yield 2; } finally { echo "F"; } }
+$g = h(); echo $g->current();
+try { $g->throw(new Exception("t")); } catch (Exception $e) { echo "C".$e->getMessage(); }
+echo "|";
+echo "end";
+SRC
+, '-1000|' . str_repeat('0123', 50) . '|1FCt|end', 0],
+
+    'generator_suspended_destroy_unwind' => [<<<'SRC'
+<?php
+function suspendedDestroyFinally(&$value) {
+    try {
+        yield $value[0];
+    } finally {
+        $value[1] = 7;
+    }
+}
+$value = [1, 2];
+$copy = $value;
+$alias =& $value;
+$g = suspendedDestroyFinally($value);
+echo $g->current() . ",";
+unset($g);
+echo $alias[0] . ":" . $alias[1] . ":" . $copy[0] . ":" . $copy[1];
+SRC
+, '1,1:7:1:2', 0],
+
+    'generator_nested_yield_from_destroy_unwind' => [<<<'SRC'
+<?php
+function deepArrayDestroyFinally(&$value) {
+    try {
+        yield $value[0];
+    } finally {
+        $value[1] = 7;
+    }
+}
+function middleArrayDestroyFinally(&$value) {
+    yield from deepArrayDestroyFinally($value);
+}
+function outerArrayDestroyFinally(&$value) {
+    return yield from middleArrayDestroyFinally($value);
+}
+$value = [1, 2];
+$copy = $value;
+$alias =& $value;
+$g = outerArrayDestroyFinally($value);
+echo $g->current() . ",";
+unset($g);
+echo $alias[0] . ":" . $alias[1] . ":" . $copy[0] . ":" . $copy[1];
+SRC
+, '1,1:7:1:2', 0],
+
+    'dynamic_closure_byref_params' => [<<<'SRC'
+<?php
+class Holder { public $p = 5; public static $sp = 20; }
+function out($label, $v) { echo $label, "=", $v, "|"; }
+$cbs = [function (&$z) { $z += 10; }];
+$n = 3; $cbs[0]($n); out("c1", $n);
+function runCb($cb, &$v) { $cb($v); }
+$m = 7; runCb($cbs[0], $m); out("c2", $m);
+function runCbElem($cb, &$a) { $cb($a[0]); }
+$e = [4]; runCbElem($cbs[0], $e); out("c3", $e[0]);
+function makeCb() { return function (&$q) { $q = $q * 3; }; }
+$w = 6; makeCb()($w); out("c4", $w);
+$o = new Holder();
+function runCbProp($cb, $o) { $cb($o->p); }
+runCbProp(function (&$x) { $x += 100; }, $o); out("c5", $o->p);
+function runCbStatic($cb) { $cb(Holder::$sp); }
+runCbStatic(function (&$x) { $x = $x + 1; }); out("c6", Holder::$sp);
+function runVal($cb, $v) { $r = $cb($v); return $r + $v; }
+$y = 11; out("c7", runVal(function ($k) { return $k + 1; }, $y));
+out("c7y", $y);
+function runUse(&$sum, $cb) { $v = 5; $cb($v); $sum = $v; }
+$sum = 0; runUse($sum, function (&$v) use (&$sum) { $v += 1; }); out("c8", $sum);
+$toLower = function ($s, &$out) { $out = strtolower($s); return strlen($s); };
+function callMixed($cb, $s, &$dest) { $len = $cb($s, $dest); return $len; }
+$dest = "X"; $len = callMixed($toLower, "ABC", $dest); out("c9", $len . ":" . $dest);
+$swap = function (&$a, &$b) { $t = $a; $a = $b; $b = $t; };
+function callSwap($cb, &$a, &$b) { $cb($a, $b); }
+$p = 1; $q = 2; callSwap($swap, $p, $q); out("c10", $p . ":" . $q);
+$lit = 0; runVal(function (&$k) { $k = 99; return 5; }, $lit); out("c11", $lit);
+$wrap = function (&$v, $cb) { $cb($v); };
+function callWrap($cb, &$x) { $inner = function (&$y) { $y = $y * 2; }; $cb($x, $inner); }
+$z = 4; callWrap($wrap, $z); out("c12", $z);
+SRC
+, 'c1=13|c2=17|c3=14|c4=18|c5=105|c6=21|c7=23|c7y=11|c8=6|c9=3:abc|c10=2:1|c11=0|c12=8|', 0],
+
+    'first_class_callable_byref_params' => [<<<'SRC'
+<?php
+function bump(&$x) { $x += 2; }
+$f = bump(...);
+$n = 10;
+$f($n);
+echo "n=", $n, "|";
+class C { static function mod(&$v) { $v = $v * 3; } function inc(&$v) { $v++; } }
+$g = C::mod(...);
+$m = 4; $g($m); echo "m=", $m, "|";
+$o = new C();
+$h = $o->inc(...);
+$k = 5; $h($k); echo "k=", $k, "|";
+function twice(&$x, $y) { $x = $x + $y; return $x; }
+$t = twice(...);
+$a = 1; $r = $t($a, 5); echo "t=", $a, ":", $r;
+SRC
+, 'n=12|m=12|k=6|t=6:6', 0],
+
+    'array_walk_callbacks' => [<<<'SRC'
+<?php
+$out = [];
+$a = [1, 2, 3];
+$ok = array_walk($a, function (&$v, $k) { $v = $v * 10 + $k; });
+$out[] = $ok ? "T" : "F";
+$out[] = implode(",", $a);
+$b = ["x" => 1, "y" => 2];
+$log = "";
+array_walk($b, function ($v, $k, $suffix) use (&$log) { $log .= $k . "=" . $v . $suffix . ","; }, "!");
+$out[] = $log;
+$total = 0;
+array_walk($a, function ($v) use (&$total) { $total = $total + $v; });
+$out[] = $total;
+$tree = [1, [2, 3], ["k" => [4, 5]], 6];
+$leaves = [];
+array_walk_recursive($tree, function (&$v, $k) use (&$leaves) { $leaves[] = $k . ":" . $v; $v = $v + 100; });
+$out[] = implode(",", $leaves);
+$out[] = $tree[1][0] . "," . $tree[2]["k"][1] . "," . $tree[3];
+$strs = [" a ", " b "];
+array_walk($strs, "trim");
+$out[] = "[" . $strs[0] . "][" . $strs[1] . "]";
+$e = [];
+$out[] = array_walk($e, function (&$v) { $v = 1; }) ? "T" : "F";
+$b2 = [3, 4];
+array_walk($b2, function (&$v, $k, $mult) { $v = $v * $mult + $k; }, 10);
+$out[] = implode(",", $b2);
+$nonarr = 5;
+try { array_walk($nonarr, function ($v) {}); $out[] = "NO"; } catch (TypeError $err) { $out[] = "TE"; }
+echo implode("|", $out);
+SRC
+, 'T|10,21,32|x=1!,y=2!,|63|0:1,0:2,1:3,0:4,1:5,3:6|102,105,106|[ a ][ b ]|T|30,41|TE', 0],
+
 ];
 
 // Optional --target=linux runs the suite against the ELF64 backend (inside
@@ -8042,7 +9744,6 @@ $errorTests = [
     'err_trait_property_conflict' => ['<?php trait A { public int $x = 1; } trait B { public string $x = "x"; } class C { use A, B; }', 'Trait property conflict'],
     'err_interface_constant_conflict' => ['<?php interface A { const X = 1; } interface B { const X = 2; } interface C extends A, B {}', 'Interface constant conflict'],
     'err_void_return_value' => ['<?php function bad(): void { if (true) { return 1; } }', 'A void function bad must not return a value'],
-    'err_never_return_contract' => ['<?php function bad(): never { throw new Exception(); }', 'Return type never on function bad is not supported'],
     'err_property_class_type' => ['<?php class ExpectedItem {} class WrongItem {} class Holder { public ExpectedItem $item; } $h = new Holder(); $h->item = new WrongItem();', 'Cannot assign WrongItem to property Holder::$item of type ExpectedItem'],
     'err_private_property_external_read' => ['<?php class PrivatePropertyTarget { private $secret = 1; } $target = new PrivatePropertyTarget(); echo $target->secret;', 'Cannot access private property PrivatePropertyTarget::$secret'],
     'err_private_property_external_write' => ['<?php class PrivatePropertyTarget { private $secret = 1; } $target = new PrivatePropertyTarget(); $target->secret = 2;', 'Cannot access private property PrivatePropertyTarget::$secret'],
@@ -8063,9 +9764,9 @@ $errorTests = [
     'err_method_class_param_type' => ['<?php class ExpectedArg {} class WrongArg {} class MethodTarget { function needs(ExpectedArg $item) {} } (new MethodTarget())->needs(new WrongArg());', 'Argument 1 passed to MethodTarget::needs must be an instance of ExpectedArg, WrongArg given'],
     'err_static_method_class_param_type' => ['<?php class ExpectedStaticArg {} class WrongStaticArg {} class StaticTarget { static function needs(ExpectedStaticArg $item) {} } StaticTarget::needs(new WrongStaticArg());', 'Argument 1 passed to StaticTarget::needs must be an instance of ExpectedStaticArg, WrongStaticArg given'],
     'err_named_static_method_class_param_type' => ['<?php class NamedStaticExpected {} class NamedStaticWrong {} class NamedStaticTarget { static function needs($plain, NamedStaticExpected $item) {} } NamedStaticTarget::needs(item: new NamedStaticWrong(), plain: 1);', 'Argument 2 passed to NamedStaticTarget::needs must be an instance of NamedStaticExpected, NamedStaticWrong given'],
-    'err_object_property_reference_assignment_unsupported' => ['<?php class PropertyReferenceTarget { public $value; } $shared = 1; $target = new PropertyReferenceTarget(); $target->value =& $shared;', 'Reference assignment to object and static properties is not supported'],
-    'err_dynamic_object_property_reference_assignment_unsupported' => ['<?php class DynamicPropertyReferenceTarget { public $value; } $shared = 1; $target = new DynamicPropertyReferenceTarget(); $name = "value"; $target->{$name} =& $shared;', 'Reference assignment to object and static properties is not supported'],
-    'err_static_property_reference_assignment_unsupported' => ['<?php class StaticPropertyReferenceTarget { public static $value; } $shared = 1; StaticPropertyReferenceTarget::$value =& $shared;', 'Reference assignment to object and static properties is not supported']
+    'err_never_function_fallthrough' => ['<?php function bad(): never { if (true) { throw new Exception("x"); } }', 'Return type never on function bad cannot be proven to terminate on every path'],
+    'err_never_function_return' => ['<?php function bad(): never { return; }', 'Return type never on function bad cannot be proven to terminate on every path'],
+    'err_byref_generator_yield_from' => ['<?php function &bad() { yield from [1, 2]; }', 'Cannot use "yield from" inside a by-reference generator']
 ];
 foreach ($errorTests as $name => [$src, $needle]) {
     try {

@@ -11,8 +11,9 @@ namespace Aot\Compiler;
  *        type 1 = String  payload: [len:u64][bytes...]
  *        type 2 = Array   payload: [count:u64][capacity:u64][entriesPtr]  (entries: [key][value] pairs)
  *        type 3 = Object  payload: [refs:u32][reserved:u32][classId:u64][prop0][prop1]... (declared order)
- *        type 4 = Closure payload: [codePtr][cap0][cap1]...
+ *        type 4 = Closure payload: [codePtr][refs:u32][capCount:u32][flags:u32][cap0]...
  *        type 5 = Class   (class descriptor, not exposed as a value)
+ *        type 6 = RefBox  payload: [refs:u32][flags:u32][value] (PHP reference cell)
  *
  *   Special immediates:
  *     null  = 0x02
@@ -38,12 +39,34 @@ final class Value
     // closure-capture, or reference-box accesses in generated code.
     const HEAP_TYPE_OFFSET             = 0;
     const OBJECT_REFS_OFFSET           = 8;
+    const OBJECT_FLAGS_OFFSET          = 12;
     const OBJECT_CLASS_ID_OFFSET       = 16;
     const OBJECT_PROPERTIES_OFFSET     = 24;
     const OBJECT_HEADER_SIZE           = 24;
     const CLOSURE_CODE_OFFSET          = 8;
-    const CLOSURE_CAPTURES_OFFSET      = 16;
-    const REF_VALUE_OFFSET             = 8;
+    const CLOSURE_REFS_OFFSET          = 16;
+    const CLOSURE_CAPCOUNT_OFFSET      = 20;
+    const CLOSURE_FLAGS_OFFSET         = 24;
+    // u32 bitmask of by-reference parameter positions (bit i = param i).
+    // Sits in the existing header padding between flags and captures.
+    const CLOSURE_BYREF_OFFSET         = 28;
+    const CLOSURE_CAPTURES_OFFSET      = 32;
+    const CLOSURE_FLAG_MARK            = 1;
+    const CLOSURE_FLAG_GC_CAND         = 2;
+    const CLOSURE_FLAG_GC_LIVE         = 4;
+    const ARRAY_FLAGS_OFFSET           = 56;
+    const ARRAY_FLAG_FINALIZING        = 1;
+    const ARRAY_FLAG_MARK              = 2;
+    const ARRAY_FLAG_GC_CAND           = 4;
+    const ARRAY_FLAG_GC_LIVE           = 8;
+    const REF_REFS_OFFSET              = 8;
+    const REF_FLAGS_OFFSET             = 12;
+    const REF_VALUE_OFFSET             = 16;
+    const REF_BOX_SIZE                 = 24;
+    const REF_FLAG_FINALIZING          = 1;
+    const REF_FLAG_MARK                = 2;
+    const REF_FLAG_GC_CAND             = 4;
+    const REF_FLAG_GC_LIVE             = 8;
     const HEAP_HEADER_SIZE             = 8;
 
     // Exception-handler node ABI shared by Runtime and GeneratorRuntime.
@@ -69,6 +92,22 @@ final class Value
      * collide with null/true/false.
      */
     const UNDEF_ = 0x0E;
+
+    /**
+     * Internal unwind token used by generator close. It is deliberately not a
+     * valid PHP value (not an odd integer, not a 16-byte-aligned pointer, and
+     * distinct from the null/true/false/undef immediates) so user code can
+     * never manufacture or catch it as an ordinary exception.
+     */
+    const CLOSE_TOKEN = 0x12;
+
+    // Object header lifecycle flags (byte at OBJECT_FLAGS_OFFSET).
+    const OBJ_FLAG_GENERATOR   = 1;
+    const OBJ_FLAG_FINALIZING  = 2;
+    const OBJ_FLAG_DESTRUCTED  = 4;
+    const OBJ_FLAG_GC_CAND     = 16;
+    const OBJ_FLAG_GC_LIVE     = 32;
+    const OBJ_FLAG_MARK        = 128;
 
     const NULL_  = 0x02;
     const TRUE_  = 0x06;

@@ -28,6 +28,9 @@ final class Scope
     /** @var array<string,array> known by-reference parameter positions for closure variables */
     private $callableByRef = [];
 
+    /** @var array<string,bool> closure variables whose body is a generator */
+    private $generatorClosures = [];
+
     /**
      * Variables currently known to hold a compile-time constant string.
      * Used to resolve dynamic names (functions, methods, classes, properties)
@@ -68,11 +71,29 @@ final class Scope
      */
     private $boxedStorage = [];
 
+    /**
+     * Variables eagerly boxed by preboxByRefVars whose box has not yet been
+     * linked to another alias. Rebinding such a variable may safely release
+     * the old box payload because no other alias observes it.
+     *
+     * @var array<string,bool>
+     */
+    private $preboxedUnique = [];
+
+    /** @var array<int,bool> temp slots aliased by synthetic names but not owned by this frame */
+    private $borrowedSlots = [];
+
     /** @var int next stack slot offset (starts at -8) */
     private $nextSlot = -8;
 
     /** @var int base offset of the 96-byte stack-resident exception handler node */
     private $frameHandlerOffset;
+
+    /** @var int base offset of the 24-byte GC frame descriptor (prev, rbp, meta) */
+    private $frameGcOffset;
+
+    /** @var array<int,bool> compiler temporary slots that own a GC-tracked reference while active */
+    private $gcTempSlots = [];
 
     /** @var int label counter */
     private $labelCounter = 0;
@@ -87,7 +108,22 @@ final class Scope
     private $tempSlots = [];
 
     /** @var int number of scratch slots reserved for temporary expression values */
-    const SCRATCH_SLOTS = 160;
+    const SCRATCH_SLOTS = 321;
+
+    /**
+     * Scratch slots 160..223 are a frame-local temporary-owner stack. Slot
+     * 224 is the raw runtime watermark (number of active owners); owners are
+     * addressed relative to the runtime watermark, so conditional branches
+     * never expose stale slots. Slots 225..288 store per-statement runtime
+     * watermarks, and 289..320 store per-expression marks.
+     */
+    const TEMP_OWNER_BASE = 160;
+    const TEMP_OWNER_SLOTS = 64;
+    const TEMP_WATERMARK_SLOT = 224;
+    const TEMP_BASE_BASE = 225;
+    const TEMP_BASE_SLOTS = 64;
+    const TEMP_MARK_BASE = 289;
+    const TEMP_MARK_SLOTS = 32;
 
     public function __construct(string $prefix = 'fn')
     {
@@ -98,11 +134,17 @@ final class Scope
             $this->vars['__scratch' . $i] = $this->nextSlot;
             $this->nextSlot -= 8;
         }
+        // Temporary-owner slots are cleaned through the frame watermark by
+        // rt_temp_cleanup rather than as individual owned frame slots.
         // Keep a private handler node outside the compiler's expression scratch area.
         $this->frameHandlerOffset = $this->nextSlot - 96;
         // Leave the next slot below the handler block so user locals cannot
         // alias its first qword when they are declared after construction.
         $this->nextSlot -= 104;
+        // Frame descriptor consumed by suspended-generator cycle attribution:
+        // [previous descriptor][frame RBP][root-slot metadata pointer].
+        $this->frameGcOffset = $this->nextSlot - 24;
+        $this->nextSlot -= 32;
     }
 
     public function declare(string $name): int
@@ -150,6 +192,50 @@ final class Scope
     public function frameHandlerOffset(): int
     {
         return $this->frameHandlerOffset;
+    }
+
+    /** Base RBP-relative offset of this frame's GC root descriptor. */
+    public function frameGcOffset(): int
+    {
+        return $this->frameGcOffset;
+    }
+
+    /** Mark a reserved compiler temp slot as holding a counted owner while active. */
+    public function markGcTempSlot(int $slot): void
+    {
+        $this->gcTempSlots[$slot] = true;
+    }
+
+    /** All compiler temp slots reserved for this frame (cleared at frame entry). */
+    public function tempSlotOffsets(): array
+    {
+        return array_values($this->tempSlots);
+    }
+
+    /**
+     * RBP-relative offsets of frame slots that own counted managed values.
+     * Used as static root-slot metadata for suspended-generator frame
+     * attribution in trial-deletion cycle collection.
+     */
+    public function gcRootSlots(): array
+    {
+        $out = [];
+        $seen = [];
+        foreach ($this->releaseSlots() as $entry) {
+            $slot = $entry[0];
+            if (!isset($seen[$slot])) {
+                $seen[$slot] = true;
+                $out[] = $slot;
+            }
+        }
+        foreach (array_keys($this->gcTempSlots) as $slot) {
+            if (!isset($seen[$slot])) {
+                $seen[$slot] = true;
+                $out[] = $slot;
+            }
+        }
+        sort($out);
+        return $out;
     }
 
     public function scratch(int $index): int
@@ -213,6 +299,18 @@ final class Scope
     {
         if ($byRef === null || empty($byRef)) unset($this->callableByRef[$name]);
         else $this->callableByRef[$name] = $byRef;
+    }
+
+    /** Record whether a closure variable refers to a generator closure. */
+    public function setGeneratorClosureVar(string $name, bool $isGenerator): void
+    {
+        if ($isGenerator) $this->generatorClosures[$name] = true;
+        else unset($this->generatorClosures[$name]);
+    }
+
+    public function isGeneratorClosureVar(string $name): bool
+    {
+        return !empty($this->generatorClosures[$name]);
     }
 
     /** Return known by-reference argument positions for a closure variable. */
@@ -375,10 +473,37 @@ final class Scope
         $this->boxedStorage[$this->storageKey($name)] = true;
     }
 
+    /** Remember that a preboxed variable's box is still exclusive to it. */
+    public function markPreboxedUnique(string $name): void
+    {
+        $this->preboxedUnique[$name] = true;
+    }
+
+    public function isPreboxedUnique(string $name): bool
+    {
+        return !empty($this->preboxedUnique[$name]);
+    }
+
+    public function clearPreboxedUnique(string $name): void
+    {
+        unset($this->preboxedUnique[$name]);
+    }
+
     /** Map an extra name onto an already-reserved slot (no new allocation). */
     public function aliasSlot(string $name, int $slot): void
     {
         $this->vars[$name] = $slot;
+    }
+
+    /**
+     * Map a synthetic name onto a borrowed temp slot. The slot holds a value
+     * owned by someone else (e.g. a method receiver), so frame cleanup must
+     * not release it through this alias.
+     */
+    public function aliasBorrowedSlot(string $name, int $slot): void
+    {
+        $this->vars[$name] = $slot;
+        $this->borrowedSlots[$slot] = true;
     }
 
     /**
@@ -398,6 +523,7 @@ final class Scope
                 continue;
             }
             if (isset($seen[$slot])) continue;
+            if (isset($this->borrowedSlots[$slot])) continue;
             $seen[$slot] = true;
             $out[] = [$slot, !$isScratch && !empty($this->boxedStorage['s:' . $slot])];
         }

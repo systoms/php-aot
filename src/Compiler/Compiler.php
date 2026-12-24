@@ -97,6 +97,12 @@ final class Compiler
     private $finallyByDepth = [];
     /** @var int nested pending-return owner depth while emitting inline finally bodies */
     private $pendingReturnDepth = 0;
+    /** @var int compile-time nesting depth for statement temporary-watermark slots */
+    private $stmtTempDepth = 0;
+    /** @var int|null scratch slot holding the current statement's runtime watermark */
+    private $currentTempBaseSlot = null;
+    /** @var int compile-time nesting depth for expression mark slots */
+    private $tempMarkDepth = 0;
     /** @var int */
     private $anonCounter = 0;
     /** @var Node[] program statements kept on the object: native code may
@@ -128,6 +134,12 @@ final class Compiler
     private $functionVariadic = [];
     /** @var array<string,array<int,bool>> function name => param index => by-ref */
     private $functionParamByRef = [];
+    /** @var array<string,bool> function name => declared `function &` */
+    private $functionReturnsByRef = [];
+    /** @var bool true while emitting a routine declared `function &` */
+    private $currentReturnsByRef = false;
+    /** @var bool true while emitting a generator body declared `function &` */
+    private $currentGeneratorByRef = false;
     /** @var array<string,array<int,bool>> method name => union of by-ref parameter positions */
     private $methodByRefCache = [];
     /** @var array<string,array<int,Node|null>> declared parameter types for known functions */
@@ -152,8 +164,6 @@ final class Compiler
     private $globalConstDefaults = [];
     /** @var array<string,?Node> static local label => initializer expression */
     private $staticLocalDefaults = [];
-    /** @var array<string,string> global variable name => writable global label */
-    private $globalVars = [];
     /** @var array<string,string> label => user label name (goto targets) */
     private $gotoLabels = [];
     /** @var string|null class context while evaluating a class/interface constant */
@@ -162,6 +172,9 @@ final class Compiler
     private $foreachDepth = 0;
     /** @var array<string,bool> function name => generator (contains yield) */
     private $functionGenerators = [];
+
+    /** @var array<string,bool> function name => returns a generator closure */
+    private $functionGeneratorClosures = [];
     /** @var bool true while compiling a generator body (enables yield) */
     private $inGeneratorBody = false;
     /** @var array<int,array> by-ref lvalue fixups from the last emitCallArgs() */
@@ -212,18 +225,26 @@ final class Compiler
                     ? 'method ' . $node->name->toString()
                     : ($node instanceof Stmt\Function_
                         ? 'function ' . $node->name->toString() : 'closure');
-                if (!empty($node->byRef)) {
-                    throw new \RuntimeException(
-                        "By-reference returns on {$label} are not supported until the reference-result ABI is implemented"
-                    );
-                }
+                // PHP accepts `function &` on generators; the generator
+                // object is returned normally and `return` inside the body
+                // yields a value (not a reference box) via Generator::getReturn().
                 $type = $node->returnType;
                 if ($type instanceof Node\Identifier || $type instanceof Node\Name) {
                     $kind = strtolower($type->toString());
                     if ($kind === 'never') {
-                        throw new \RuntimeException(
-                            "Return type never on {$label} is not supported until all exit paths are verified"
-                        );
+                        if ($node instanceof Expr\ArrowFunction) {
+                            $expr = $node->expr ?? null;
+                            if (!($expr instanceof Expr\Throw_ || $expr instanceof Expr\Exit_)) {
+                                throw new \RuntimeException(
+                                    "Return type never on {$label} cannot be proven to terminate on every path"
+                                );
+                            }
+                        } elseif ($this->neverHasReturn($node->stmts ?? [])
+                            || !$this->neverBlockTerminates($node->stmts ?? [])) {
+                            throw new \RuntimeException(
+                                "Return type never on {$label} cannot be proven to terminate on every path"
+                            );
+                        }
                     }
                     if ($kind === 'void' && !($node instanceof Expr\ArrowFunction)) {
                         $body = $node->stmts ?? [];
@@ -265,6 +286,75 @@ final class Compiler
                 }
             }
         }
+    }
+
+    /** True when a never-returning routine contains a return statement. */
+    private function neverHasReturn(array $stmts): bool
+    {
+        $stack = [];
+        foreach ($stmts as $s) if ($s instanceof Node) $stack[] = $s;
+        while (!empty($stack)) {
+            $n = array_pop($stack);
+            if (!($n instanceof Node)) continue;
+            if ($n instanceof Stmt\Return_) return true;
+            if ($n instanceof Stmt\Function_ || $n instanceof Stmt\ClassMethod
+                || $n instanceof Expr\Closure || $n instanceof Expr\ArrowFunction
+                || $n instanceof Stmt\Class_ || $n instanceof Stmt\Trait_
+                || $n instanceof Stmt\Interface_ || $n instanceof Stmt\Enum_) {
+                continue;
+            }
+            foreach ($this->subNodeNames($n) as $sub) {
+                $child = $n->$sub;
+                if (is_array($child)) {
+                    foreach ($child as $item) if ($item instanceof Node) $stack[] = $item;
+                } elseif ($child instanceof Node) {
+                    $stack[] = $child;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Conservative proof that a statement sequence never falls through. */
+    private function neverBlockTerminates(array $stmts): bool
+    {
+        foreach ($stmts as $stmt) {
+            if ($stmt instanceof Node && $this->neverStmtTerminates($stmt)) return true;
+        }
+        return false;
+    }
+
+    private function neverStmtTerminates(Node $stmt): bool
+    {
+        if ($stmt instanceof Stmt\Block) return $this->neverBlockTerminates($stmt->stmts);
+        if ($stmt instanceof Stmt\Expression) {
+            return $stmt->expr instanceof Expr\Throw_ || $stmt->expr instanceof Expr\Exit_;
+        }
+        if ($stmt instanceof Stmt\If_) {
+            if ($stmt->else === null) return false;
+            $elseStmts = $stmt->else instanceof Stmt\Else_ ? $stmt->else->stmts : [];
+            return $this->neverBlockTerminates($stmt->stmts)
+                && $this->neverBlockTerminates($elseStmts);
+        }
+        if ($stmt instanceof Stmt\Switch_) {
+            $hasDefault = false;
+            foreach ($stmt->cases as $case) {
+                if ($case->cond === null) $hasDefault = true;
+                if (!$this->neverBlockTerminates($case->stmts)) return false;
+            }
+            return $hasDefault;
+        }
+        if ($stmt instanceof Stmt\TryCatch) {
+            if ($stmt->finally !== null && $this->neverBlockTerminates($stmt->finally->stmts)) {
+                return true;
+            }
+            if (!$this->neverBlockTerminates($stmt->stmts)) return false;
+            foreach ($stmt->catches as $catch) {
+                if (!$this->neverBlockTerminates($catch->stmts)) return false;
+            }
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -374,7 +464,6 @@ final class Compiler
         $this->validateReturnContracts($ast);
         $tc = $this->traceCb; if ($tc !== null) $tc('P3');
         $this->mainAst = $ast;
-        $this->collectGlobalVars($ast);
         $tc = $this->traceCb; if ($tc !== null) $tc('P3g');
 
         $this->collectDeclarations($ast);
@@ -408,6 +497,7 @@ final class Compiler
             $this->functionParams[$lower] = $this->paramNames($fn->params);
             $this->functionVariadic[$lower] = $this->hasVariadic($fn->params);
             $this->functionParamByRef[$lower] = $this->paramByRefFlags($fn->params);
+            $this->functionReturnsByRef[$lower] = false;
             $this->functionParamTypes[$lower] = $this->paramTypes($fn->params);
             if (isset($stdlibReachable[$lower])) {
                 $stdlibToEmit[] = $fn;
@@ -418,6 +508,9 @@ final class Compiler
         }
 
         $tc = $this->traceCb; if ($tc !== null) $tc('P6');
+        // Resolved __destruct vtable slot for the runtime last-owner
+        // finalizer (-1 when no class declares a destructor).
+        $this->data->add(pack('q', $this->methodSlots['__destruct'] ?? -1), '__aot_dtor_slot');
         Runtime::emit($this->asm, $this->data, $this->target);
         $tc = $this->traceCb; if ($tc !== null) $tc('P7');
 
@@ -493,8 +586,10 @@ final class Compiler
         $this->functionParamCounts = [];
         $this->functionParams = [];
         $this->functionParamByRef = [];
+        $this->functionReturnsByRef = [];
         $this->functionVariadic = [];
         $this->functionGenerators = [];
+        $this->functionGeneratorClosures = [];
         $this->anonClassNodes = [];
         $this->globalConstDefaults = [];
         $this->staticPropDefaults = [];
@@ -510,7 +605,6 @@ final class Compiler
         $this->methodByRefCache = [];
         $this->methodSlots = [];
         $this->methodsNeedingLsb = [];
-        $this->globalVars = [];
         $this->globalConsts = [];
         $this->defineConsts = [];
         $this->includedOnce = [];
@@ -1023,7 +1117,7 @@ final class Compiler
     private function emitStaticInit(): void
     {
         if (empty($this->staticPropDefaults) && empty($this->globalConstDefaults)
-            && empty($this->staticLocalDefaults) && empty($this->globalVars)) return;
+            && empty($this->staticLocalDefaults)) return;
         $asm = $this->asm;
         $oldScope = $this->scope;
         $oldClass = $this->currentClass;
@@ -1039,11 +1133,6 @@ final class Compiler
         foreach ($this->globalConstDefaults as $label => $defaultExpr) {
             $this->compileExpr($defaultExpr);
             $this->emitShareRax();
-            $asm->leaRip(X64::R10, $label);
-            $asm->movMem0FromR(X64::R10, X64::RAX);
-        }
-        foreach ($this->globalVars as $label) {
-            $asm->movImm(X64::RAX, Value::NULL_);
             $asm->leaRip(X64::R10, $label);
             $asm->movMem0FromR(X64::R10, X64::RAX);
         }
@@ -1251,6 +1340,30 @@ final class Compiler
         $asm->pop(X64::RBP);
         $asm->ret();
 
+        // __aot_class_id_name(RCX=tagged class id) -> class name string.
+        $asm->label('__aot_class_id_name');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 64);
+        foreach ($byId as $id => $className) {
+            $next = '__aot_cin_next_' . $id;
+            $asm->cmpImm(X64::RCX, Value::encodeInt($id));
+            $asm->jne($next);
+            $asm->leaRip(X64::RCX, $nameLabels[$id]);
+            $asm->movImm(X64::RDX, strlen($className));
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_new_string');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movRR(X64::RSP, X64::RBP);
+            $asm->pop(X64::RBP);
+            $asm->ret();
+            $asm->label($next);
+        }
+        $asm->movImm(X64::RAX, Value::NULL_);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+
         // __aot_object_vars(RCX=tagged object) -> array of prop => value or
         // FALSE_ for non-object values. Used by get_object_vars()/json_encode.
         $asm->label('__aot_object_vars');
@@ -1315,7 +1428,9 @@ final class Compiler
                 $asm->cmpImm(X64::R11, Value::UNDEF_);
                 $skipLabel = '__aot_ov_skip_' . $id . '_' . $dispIdx;
                 $asm->je($skipLabel);
-                $asm->movToBp(-32, X64::R11);
+                $asm->movRR(X64::RCX, X64::R11);
+                $asm->call('rt_prop_read');
+                $asm->movToBp(-32, X64::RAX);
                 $asm->movRFromBp(X64::RCX, -16);
                 $asm->movRFromBp(X64::RDX, -24);
                 $asm->movRFromBp(X64::R8, -32);
@@ -1399,8 +1514,9 @@ final class Compiler
                     $asm->movToBp(-24, X64::RAX);
                 } else {
                     $asm->movRFromBp(X64::R10, -8);       // object
-                    $asm->movRFromMem32(X64::R11, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
-                    $asm->movToBp(-24, X64::R11);
+                    $asm->movRFromMem32(X64::RCX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
+                    $asm->call('rt_prop_read');
+                    $asm->movToBp(-24, X64::RAX);
                 }
                 $asm->jmp('__aot_pg_done');
                 $asm->label('__aot_pg_try_' . $id . '_' . ($pi + 1));
@@ -1438,6 +1554,183 @@ final class Compiler
         // receiver class cannot be resolved statically. Unknown properties are
         // ignored (PHP would create a dynamic property; the fixed object
         // layout has no slot for them).
+        // __aot_prop_ref_dyn(RCX=tagged object, RDX=tagged name string)
+        // -> owned TYPE_REF box for a declared property slot, or 0 if unknown.
+        $asm->label('__aot_prop_ref_dyn');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 48);
+        $asm->movToBp(-8, X64::RCX);
+        $asm->movToBp(-16, X64::RDX);
+        $asm->zero(X64::RAX);
+        $asm->movToBp(-24, X64::RAX);
+        $asm->testRR(X64::RCX, X64::RCX);
+        $asm->je('__aot_prd_done');
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->andImm(X64::R10, 0xF);
+        $asm->jne('__aot_prd_done');
+        $asm->movRFromMem0(X64::R10, X64::RCX);
+        $asm->cmpImm(X64::R10, Value::TYPE_OBJECT);
+        $asm->jne('__aot_prd_done');
+        $asm->movRFromMem32(X64::R10, X64::RCX, Value::OBJECT_CLASS_ID_OFFSET);
+        $asm->movToBp(-32, X64::R10);
+        foreach ($byId as $id => $className) {
+            $next = '__aot_prd_next_' . $id;
+            $asm->cmpImm(X64::R10, Value::encodeInt($id));
+            $asm->jne($next);
+            $asm->jmp('__aot_prd_class_' . $id);
+            $asm->label($next);
+        }
+        $asm->jmp('__aot_prd_done');
+        foreach ($byId as $id => $className) {
+            $asm->label('__aot_prd_class_' . $id);
+            $pi = 0;
+            foreach (($this->classes[$className]['propIndex'] ?? []) as $pname => $slot) {
+                $lbl = $this->data->addCString($pname, '__aot_prds_' . $id . '_' . $pi);
+                $asm->movRFromBp(X64::RCX, -16);
+                $asm->leaRip(X64::RDX, $lbl);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_str_eq_cstr');
+                $asm->addImm(X64::RSP, 32);
+                $asm->testRR(X64::RAX, X64::RAX);
+                $asm->je('__aot_prd_try_' . $id . '_' . ($pi + 1));
+                $asm->movRFromBp(X64::R10, -8);
+                $asm->lea(X64::RCX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
+                $asm->call('rt_prop_ref_ensure');
+                $asm->movToBp(-24, X64::RAX);
+                $asm->jmp('__aot_prd_done');
+                $asm->label('__aot_prd_try_' . $id . '_' . ($pi + 1));
+                $pi++;
+            }
+            $asm->jmp('__aot_prd_done');
+        }
+        $asm->label('__aot_prd_done');
+        $asm->movRFromBp(X64::RAX, -24);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+
+        // __aot_prop_bind_ref_dyn(RCX=object, RDX=name, R8=borrowed source)
+        // -> borrowed TYPE_REF box for the named declared property, or 0.
+        $asm->label('__aot_prop_bind_ref_dyn');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 64);
+        $asm->movToBp(-8, X64::RCX);
+        $asm->movToBp(-16, X64::RDX);
+        $asm->movToBp(-40, X64::R8);
+        $asm->zero(X64::RAX);
+        $asm->movToBp(-24, X64::RAX);
+        $asm->testRR(X64::RCX, X64::RCX);
+        $asm->je('__aot_pbrd_done');
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->andImm(X64::R10, 0xF);
+        $asm->jne('__aot_pbrd_done');
+        $asm->movRFromMem0(X64::R10, X64::RCX);
+        $asm->cmpImm(X64::R10, Value::TYPE_OBJECT);
+        $asm->jne('__aot_pbrd_done');
+        $asm->movRFromMem32(X64::R10, X64::RCX, Value::OBJECT_CLASS_ID_OFFSET);
+        $asm->movToBp(-32, X64::R10);
+        foreach ($byId as $id => $className) {
+            $next = '__aot_pbrd_next_' . $id;
+            $asm->cmpImm(X64::R10, Value::encodeInt($id));
+            $asm->jne($next);
+            $asm->jmp('__aot_pbrd_class_' . $id);
+            $asm->label($next);
+        }
+        $asm->jmp('__aot_pbrd_done');
+        foreach ($byId as $id => $className) {
+            $asm->label('__aot_pbrd_class_' . $id);
+            $pi = 0;
+            foreach (($this->classes[$className]['propIndex'] ?? []) as $pname => $slot) {
+                $lbl = $this->data->addCString($pname, '__aot_pbrds_' . $id . '_' . $pi);
+                $asm->movRFromBp(X64::RCX, -16);
+                $asm->leaRip(X64::RDX, $lbl);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_str_eq_cstr');
+                $asm->addImm(X64::RSP, 32);
+                $asm->testRR(X64::RAX, X64::RAX);
+                $asm->je('__aot_pbrd_try_' . $id . '_' . ($pi + 1));
+                $asm->movRFromBp(X64::R10, -8);
+                $asm->lea(X64::RCX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
+                $asm->movRFromBp(X64::RDX, -40);
+                $asm->call('rt_prop_bind_ref');
+                $asm->movToBp(-24, X64::RAX);
+                $asm->jmp('__aot_pbrd_done');
+                $asm->label('__aot_pbrd_try_' . $id . '_' . ($pi + 1));
+                $pi++;
+            }
+            $asm->jmp('__aot_pbrd_done');
+        }
+        $asm->label('__aot_pbrd_done');
+        $asm->movRFromBp(X64::RAX, -24);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+
+        // __aot_prop_append_dyn(RCX=object, RDX=name string, R8=rhs)
+        // -> new string for a dynamically named declared property, updating
+        // the slot (or its reference-box payload) via rt_prop_append2.
+        $asm->label('__aot_prop_append_dyn');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 64);
+        $asm->movToBp(-8, X64::RCX);
+        $asm->movToBp(-16, X64::RDX);
+        $asm->movToBp(-24, X64::R8);
+        $asm->movImm(X64::RAX, Value::NULL_);
+        $asm->movToBp(-32, X64::RAX);
+        $asm->testRR(X64::RCX, X64::RCX);
+        $asm->je('__aot_pad_done');
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->andImm(X64::R10, 0xF);
+        $asm->jne('__aot_pad_done');
+        $asm->movRFromMem0(X64::R10, X64::RCX);
+        $asm->cmpImm(X64::R10, Value::TYPE_OBJECT);
+        $asm->jne('__aot_pad_done');
+        $asm->movRFromMem32(X64::R10, X64::RCX, Value::OBJECT_CLASS_ID_OFFSET);
+        $asm->movToBp(-40, X64::R10);
+        foreach ($byId as $id => $className) {
+            $next = '__aot_pad_next_' . $id;
+            $asm->cmpImm(X64::R10, Value::encodeInt($id));
+            $asm->jne($next);
+            $asm->jmp('__aot_pad_class_' . $id);
+            $asm->label($next);
+        }
+        $asm->jmp('__aot_pad_done');
+        foreach ($byId as $id => $className) {
+            $asm->label('__aot_pad_class_' . $id);
+            $pi = 0;
+            foreach (($this->classes[$className]['propIndex'] ?? []) as $pname => $slot) {
+                $lbl = $this->data->addCString($pname, '__aot_pads_' . $id . '_' . $pi);
+                $asm->movRFromBp(X64::RCX, -16);
+                $asm->leaRip(X64::RDX, $lbl);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_str_eq_cstr');
+                $asm->addImm(X64::RSP, 32);
+                $asm->testRR(X64::RAX, X64::RAX);
+                $asm->je('__aot_pad_try_' . $id . '_' . ($pi + 1));
+                if (!empty($this->classes[$className]['readonlyProps'][$pname])) {
+                    $this->emitThrowMessage("Cannot modify readonly property {$className}::\${$pname}");
+                    $asm->jmp('__aot_pad_done');
+                }
+                $asm->movRFromBp(X64::R10, -8);
+                $asm->lea(X64::RCX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
+                $asm->movRFromBp(X64::RDX, -24);
+                $asm->call('rt_prop_append2');
+                $asm->movToBp(-32, X64::RAX);
+                $asm->jmp('__aot_pad_done');
+                $asm->label('__aot_pad_try_' . $id . '_' . ($pi + 1));
+                $pi++;
+            }
+            $asm->jmp('__aot_pad_done');
+        }
+        $asm->label('__aot_pad_done');
+        $asm->movRFromBp(X64::RAX, -32);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+
         // __aot_prop_isset_dyn(RCX=tagged object, RDX=tagged property-name string)
         // Runtime isset() dispatch for receivers whose class is unknown while
         // compiling. Missing declared properties use __isset when available.
@@ -1497,7 +1790,8 @@ final class Compiler
                     $asm->addImm(X64::RSP, 32);
                 } else {
                     $asm->movRFromBp(X64::R10, -8);
-                    $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
+                    $asm->movRFromMem32(X64::RCX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
+                    $asm->call('rt_prop_read');
                 }
                 $asm->cmpImm(X64::RAX, Value::NULL_);
                 $asm->je('__aot_pi_done');
@@ -1654,27 +1948,23 @@ final class Compiler
                     $asm->addImm(X64::RSP, 32);
                     $asm->label($rawAllowed);
                 }
-                $sameValue = '__aot_ps_same_' . $id . '_' . $pi;
                 $releaseOld = '__aot_ps_release_' . $id . '_' . $pi;
                 $asm->movRFromBp(X64::R10, -8);       // object
-                $asm->movRFromMem32(X64::RCX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
-                $asm->movRFromBp(X64::R11, -24);     // replacement value
-                $asm->cmpRR(X64::RCX, X64::R11);
+                $asm->lea(X64::RCX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
+                $asm->movRFromBp(X64::RDX, -24);      // replacement value
+                $asm->movImm(X64::R8, 1);
+                $asm->movRFromMem0(X64::R11, X64::RCX);
+                $asm->cmpRR(X64::R11, X64::RDX);
                 $asm->jne($releaseOld);
                 // A regular assignment shared its borrowed RHS before this
                 // call, so even an identical pointer must drop the old owner.
                 // A raw COW write transfers ownership and must keep it.
                 $asm->movRFromBp(X64::R10, -32);
                 $asm->testRR(X64::R10, X64::R10);
-                $asm->je($sameValue);
+                $asm->jne($releaseOld);
+                $asm->zero(X64::R8);
                 $asm->label($releaseOld);
-                $asm->subImm(X64::RSP, 32);
-                $asm->call('rt_release');
-                $asm->addImm(X64::RSP, 32);
-                $asm->label($sameValue);
-                $asm->movRFromBp(X64::R10, -8);
-                $asm->movRFromBp(X64::R11, -24);
-                $asm->movMem32FromR(X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8, X64::R11);
+                $asm->call('rt_prop_store');
                 $asm->jmp('__aot_ps_done');
                 $asm->label('__aot_ps_try_' . $id . '_' . ($pi + 1));
                 $pi++;
@@ -1801,8 +2091,12 @@ final class Compiler
                 $this->functionParams[$lower] = $this->paramNames($node->params);
                 $this->functionVariadic[$lower] = $this->hasVariadic($node->params);
                 $this->functionParamByRef[$lower] = $this->paramByRefFlags($node->params);
+                $this->functionReturnsByRef[$lower] = !empty($node->byRef);
                 $this->functionParamTypes[$lower] = $this->paramTypes($node->params);
                 $this->functionGenerators[$lower] = $this->containsYield($node->stmts);
+                if (!$this->functionGenerators[$lower]) {
+                    $this->functionGeneratorClosures[$lower] = $this->returnsGeneratorClosure($node->stmts);
+                }
             }
             if ($node instanceof Stmt\Class_) {
                 $this->collectClass($node);
@@ -2080,6 +2374,39 @@ final class Compiler
      * compiled as generators: an entry wrapper builds the Generator object
      * and the real body runs later on the generator's own stack.
      */
+    /** True when every return expression is a generator closure literal. */
+    private function returnsGeneratorClosure(array $stmts): bool
+    {
+        $found = 0;
+        $bad = false;
+        $stack = [];
+        foreach ($stmts as $n) if ($n instanceof Node) $stack[] = $n;
+        while (!empty($stack)) {
+            $n = array_pop($stack);
+            if (!($n instanceof Node)) continue;
+            if ($n instanceof Stmt\Function_ || $n instanceof Stmt\ClassLike
+                || $n instanceof Expr\Closure || $n instanceof Expr\ArrowFunction) {
+                continue;
+            }
+            if ($n instanceof Stmt\Return_) {
+                if ($n->expr instanceof Expr\Closure && $this->containsYield($n->expr->stmts)) {
+                    $found++;
+                } else {
+                    $bad = true;
+                }
+                continue;
+            }
+            foreach ($this->subNodeNames($n) as $sub) {
+                $v = $n->$sub;
+                if ($v instanceof Node) $stack[] = $v;
+                elseif (is_array($v)) {
+                    foreach ($v as $item) if ($item instanceof Node) $stack[] = $item;
+                }
+            }
+        }
+        return $found > 0 && !$bad;
+    }
+
     private function containsYield(array $nodes): bool
     {
         // Native arrays are value objects but assignment aliases them here:
@@ -2157,9 +2484,12 @@ final class Compiler
             if (!($param->var instanceof Expr\Variable) || !is_string($param->var->name)) continue;
             $name = $param->var->name;
             $slot = $scope->slot($name);
+            // The slot already owns one reference: an incoming box pointer
+            // stays shared as-is, while a raw value transfers its owner into a
+            // fresh box (no extra share, so cleanup counts stay exact).
             $asm->movRFromBp(X64::RCX, $slot);
             $asm->subImm(X64::RSP, 32);
-            $asm->call('rt_box_arg');
+            $asm->call('rt_box_ensure');
             $asm->addImm(X64::RSP, 32);
             $asm->movToBp($slot, X64::RAX);
             $scope->markBoxed($name);
@@ -2362,6 +2692,7 @@ final class Compiler
                     'owner'      => $name,
                     'trait'      => $member->getAttribute('aot_trait'),
                     'returnType' => $this->typeToClass($member->returnType, $name),
+                    'byRef'      => !empty($member->byRef),
                     'generator'  => $this->containsYield($member->stmts ?? []),
                 ];
             } elseif ($member instanceof Stmt\ClassConst) {
@@ -2441,6 +2772,7 @@ final class Compiler
                     'abstract'   => false,
                     'owner'      => $name,
                     'returnType' => $this->typeToClass($member->returnType, $name),
+                    'byRef'      => !empty($member->byRef),
                     'generator'  => $this->containsYield($member->stmts ?? []),
                 ];
             } elseif ($member instanceof Stmt\ClassConst) {
@@ -2709,13 +3041,69 @@ final class Compiler
         }
         if (!empty($this->enumCaseGlobals)) $asm->call('__aot_enum_init');
         if (!empty($this->staticPropDefaults) || !empty($this->globalConstDefaults)
-            || !empty($this->staticLocalDefaults) || !empty($this->globalVars)) $asm->call('__aot_static_init');
+            || !empty($this->staticLocalDefaults)) $asm->call('__aot_static_init');
         $asm->call('module_main');
+        $this->emitShutdownReleases();
         $asm->movRR(X64::RCX, X64::RAX);
         $asm->call('rt_exit_code');
         $asm->movRR(X64::RCX, X64::RAX);
         $asm->call('rt_os_exit');
         $asm->ret();
+    }
+
+    /**
+     * Release persistent module storage (static locals and class static
+     * properties) at normal module shutdown. Labels are cleared
+     * before releasing so a destructor touching one cannot observe or release
+     * the stale pointer twice. RAX (module_main's return value) is preserved.
+     */
+    private function emitShutdownReleases(): void
+    {
+        $userLabels = [];
+        foreach ($this->staticLocalDefaults as $label => $_) $userLabels[$label] = true;
+        foreach ($this->staticPropDefaults as $label => $_) $userLabels[$label] = true;
+        // Declared/runtime constants and enum singletons stay alive while
+        // user roots are destroyed, then their containers are marked live for
+        // the cycle sweep so cycle destructors can still read them.
+        $rootLabels = [];
+        foreach ($this->globalConstDefaults as $label => $_) $rootLabels[$label] = true;
+        foreach ($this->defineConsts as $label) $rootLabels[$label] = true;
+        foreach ($this->enumCaseGlobals as $cases) {
+            foreach ($cases as $label) $rootLabels[$label] = true;
+        }
+        $asm = $this->asm;
+        $asm->subImm(X64::RSP, 48);
+        $asm->movToRsp32(32, X64::RAX);
+        // Reclaim detached or abandoned worker OS resources before releasing
+        // any user root: a cooperative worker may still hold references to
+        // globals, and shutting down while its stack is mapped would leak it.
+        $asm->call('rt_thread_reap_all');
+        $asm->leaRip(X64::R10, '__aot_shutdown');
+        $asm->movImm(X64::R11, 1);
+        $asm->movMem0FromR(X64::R10, X64::R11);
+        $releaseLabel = function (string $label) use ($asm): void {
+            $asm->leaRip(X64::R10, $label);
+            $asm->movRFromMem0(X64::RCX, X64::R10);
+            $asm->movImm(X64::R11, Value::NULL_);
+            $asm->movMem0FromR(X64::R10, X64::R11);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_release');
+            $asm->addImm(X64::RSP, 32);
+        };
+        foreach (array_keys($userLabels) as $label) $releaseLabel($label);
+        foreach (array_keys($rootLabels) as $label) {
+            $asm->leaRip(X64::R10, $label);
+            $asm->movRFromMem0(X64::RCX, X64::R10);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_gc_mark');
+            $asm->addImm(X64::RSP, 32);
+        }
+        // All user roots are gone: sweep containers left alive only by
+        // reference cycles (or resurrected during shutdown destruction).
+        $asm->call('rt_gc_sweep');
+        foreach (array_keys($rootLabels) as $label) $releaseLabel($label);
+        $asm->movRFromRsp32(X64::RAX, 32);
+        $asm->addImm(X64::RSP, 48);
     }
 
     // ---------------------------------------------------------------------
@@ -2735,7 +3123,9 @@ final class Compiler
         array $argRegs,
         ?string $thisSlot = null,
         ?string $thisClass = null,
-        bool $isGenerator = false
+        bool $isGenerator = false,
+        bool $returnsRef = false,
+        bool $generatorByRef = false
     ): void {
         $asm = $this->asm;
         $scope = new Scope($prefix);
@@ -2743,6 +3133,10 @@ final class Compiler
         $this->scope = $scope;
         $oldGenBody = $this->inGeneratorBody;
         $this->inGeneratorBody = $isGenerator;
+        $oldReturnsRef = $this->currentReturnsByRef;
+        $this->currentReturnsByRef = $returnsRef;
+        $oldGenByRef = $this->currentGeneratorByRef;
+        $this->currentGeneratorByRef = $isGenerator && $generatorByRef;
 
         foreach ($params as $param) {
             $scope->declare($param->var->name);
@@ -2785,9 +3179,16 @@ final class Compiler
         }
         $oldPendingReturnDepth = $this->pendingReturnDepth;
         $this->pendingReturnDepth = 0;
+        $oldStmtTempDepth = $this->stmtTempDepth;
+        $oldTempBaseSlot = $this->currentTempBaseSlot;
+        $oldTempMarkDepth = $this->tempMarkDepth;
+        $this->stmtTempDepth = 0;
+        $this->currentTempBaseSlot = null;
+        $this->tempMarkDepth = 0;
 
         $oldGoto = $this->gotoLabels;
         $this->gotoLabels = [];
+        $gcMetaLabel = $scope->label('gcmeta');
         $asm->label($label);
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
@@ -2799,10 +3200,17 @@ final class Compiler
             $asm->movImm(X64::RAX, Value::NULL_);
             $asm->movToBp($slot, X64::RAX);
         }
+        foreach ($scope->tempSlotOffsets() as $slot) {
+            $asm->movImm(X64::RAX, Value::NULL_);
+            $asm->movToBp($slot, X64::RAX);
+        }
+        $asm->zero(X64::R10);
+        $asm->movToBp($scope->scratch(Scope::TEMP_WATERMARK_SLOT), X64::R10);
 
         // Protect parameter binding and the body with a stack-local cleanup boundary.
         $frameExceptionLabel = $scope->label('frame_exception');
         $this->emitFrameHandlerPush($scope, $frameExceptionLabel);
+        $this->emitGcFramePush($scope, $gcMetaLabel);
 
         if ($thisSlot !== null) {
             $asm->movToBp($scope->slot($thisSlot), X64::RCX);
@@ -2819,8 +3227,11 @@ final class Compiler
             $asm->addImm(X64::RSP, 32);
         }
         $this->applyParamDefaults($params, $scope);
+        $this->emitTempRestoreZero();
         $this->boxByRefParams($params, $scope);
         $this->preboxByRefVars($stmts ?? [], $scope);
+        if ($this->currentGeneratorByRef) $this->preboxYieldRefVars($stmts ?? [], $scope);
+        if ($returnsRef) $this->preboxReturnedRefVars($stmts ?? [], $scope);
 
         $this->compileStatements($stmts);
 
@@ -2828,8 +3239,9 @@ final class Compiler
         $asm->label($fallLabel);
         $asm->movImm(X64::RAX, Value::NULL_);
         $asm->label($retLabel);
-        // Remove the frame handler, then release this frame's managed slots.
+        // Remove the frame handler/descriptor, then release this frame's managed slots.
         $this->emitFrameHandlerPop();
+        $this->emitGcFramePop($scope);
         $this->emitFrameSlotReleases($scope);
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
@@ -2837,6 +3249,7 @@ final class Compiler
 
         // rt_throw already popped this handler and restored the live frame.
         $asm->label($frameExceptionLabel);
+        $this->emitGcFramePop($scope);
         $this->emitFrameSlotReleases($scope);
         // rt_throw takes the pending exception in RCX; reload it because
         // rt_release used RCX while dropping the frame's local owners.
@@ -2851,40 +3264,49 @@ final class Compiler
         $this->tryDepth = $oldTryDepth;
         $this->trySlotDepth = $oldTrySlotDepth;
         $this->pendingReturnDepth = $oldPendingReturnDepth;
+        $this->stmtTempDepth = $oldStmtTempDepth;
+        $this->currentTempBaseSlot = $oldTempBaseSlot;
+        $this->tempMarkDepth = $oldTempMarkDepth;
         $this->gotoLabels = $oldGoto;
+        $this->emitGcFrameMeta($scope, $gcMetaLabel);
+        $this->currentReturnsByRef = $oldReturnsRef;
         $this->scope = $oldScope;
         $this->inGeneratorBody = $oldGenBody;
+        $this->currentGeneratorByRef = $oldGenByRef;
     }
 
     /** Maximum lexically nested try/finally depth in a routine AST. */
     private function maxFinallyNesting(array $nodes): int
     {
         $max = 0;
-        $walk = function ($node, int $depth) use (&$walk, &$max): void {
-            if (!($node instanceof Node)) return;
+        $stack = [];
+        foreach ($nodes as $node) {
+            if ($node instanceof Node) $stack[] = [$node, 0];
+        }
+        while (!empty($stack)) {
+            [$node, $depth] = array_pop($stack);
             // Nested routines and classes own independent frames and reserve
             // their pending-return slots when their bodies are emitted.
             if ($node instanceof Stmt\Function_ || $node instanceof Stmt\ClassMethod
                 || $node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction
                 || $node instanceof Stmt\ClassLike) {
-                return;
+                continue;
             }
             if ($node instanceof Stmt\TryCatch && $node->finally !== null) {
                 $depth++;
+                if ($depth > $max) $max = $depth;
             }
-            if ($depth > $max) $max = $depth;
             foreach ($this->subNodeNames($node) as $name) {
                 $value = $node->$name;
                 if ($value instanceof Node) {
-                    $walk($value, $depth);
+                    $stack[] = [$value, $depth];
                 } elseif (is_array($value)) {
                     foreach ($value as $item) {
-                        if ($item instanceof Node) $walk($item, $depth);
+                        if ($item instanceof Node) $stack[] = [$item, $depth];
                     }
                 }
             }
-        };
-        foreach ($nodes as $node) $walk($node, 0);
+        }
         return $max;
     }
 
@@ -2928,16 +3350,62 @@ final class Compiler
         $asm->addImm(X64::RSP, 32);
     }
 
+    /**
+     * Link this frame's root descriptor onto the active frame chain. Only
+     * generator-stack frames are walked by cycle collection (via the saved
+     * chain on a suspended Generator object); ordinary active frames keep
+     * their counted slot owners as implicit external roots.
+     */
+    private function emitGcFramePush(Scope $scope, string $metaLabel): void
+    {
+        $asm = $this->asm;
+        $asm->movRR(X64::R10, X64::RBP);
+        $asm->addImm(X64::R10, $scope->frameGcOffset());
+        $asm->leaRip(X64::R11, '__aot_gc_frames_head');
+        $asm->movRFromMem0(X64::RAX, X64::R11);
+        $asm->movMem32FromR(X64::R10, 0, X64::RAX);
+        $asm->movRR(X64::RAX, X64::RBP);
+        $asm->movMem32FromR(X64::R10, 8, X64::RAX);
+        $asm->leaRip(X64::RAX, $metaLabel);
+        $asm->movMem32FromR(X64::R10, 16, X64::RAX);
+        $asm->movMem0FromR(X64::R11, X64::R10);
+    }
+
+    /** Unlink this frame's root descriptor while preserving RAX. */
+    private function emitGcFramePop(Scope $scope): void
+    {
+        $asm = $this->asm;
+        $asm->movRR(X64::R10, X64::RBP);
+        $asm->addImm(X64::R10, $scope->frameGcOffset());
+        $asm->movRFromMem0(X64::R11, X64::R10);
+        $asm->leaRip(X64::R10, '__aot_gc_frames_head');
+        $asm->movMem0FromR(X64::R10, X64::R11);
+    }
+
+    /** Emit the static qword offset table consumed by generator frame scans. */
+    private function emitGcFrameMeta(Scope $scope, string $metaLabel): void
+    {
+        $blob = '';
+        foreach ($scope->gcRootSlots() as $slot) {
+            $blob .= pack('q', $slot);
+        }
+        $blob .= pack('q', 0);
+        $this->data->add($blob, $metaLabel);
+    }
+
     /** Release non-boxed managed values owned by a compiler frame, in LIFO order. */
     private function emitFrameSlotReleases(Scope $scope): void
     {
         $asm = $this->asm;
+        $this->emitTempCleanupAll();
         $slots = array_reverse($scope->releaseSlots());
         if (empty($slots)) return;
         $asm->subImm(X64::RSP, 48);
         $asm->movToRsp32(32, X64::RAX);
         foreach ($slots as $entry) {
-            if ($entry[1]) continue;
+            // Boxed slots hold a TYPE_REF box pointer; rt_release drops that
+            // box owner (and finalizes its payload at the last alias), while
+            // ordinary slots hold a tagged value.
             $asm->movRFromBp(X64::RCX, $entry[0]);
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_release');
@@ -2979,17 +3447,15 @@ final class Compiler
                 $asm->movRFromBp(X64::R10, 48 + ($i - $argRegCount) * 8);
                 $asm->movToBp($slot, X64::R10);
             }
-            // A by-reference parameter is boxed immediately after defaults
-            // are applied. rt_box_arg acquires the box's value ownership, so
-            // sharing here as well would count the same callee slot twice.
-            // Ordinary parameters own an independent value slot and share now.
-            if (empty($param->byRef)) {
-                $asm->movRFromBp(X64::RCX, $slot);
-                $asm->subImm(X64::RSP, 32);
-                $asm->call('rt_share');
-                $asm->addImm(X64::RSP, 32);
-                $asm->movToBp($slot, X64::RAX);
-            }
+            // Every parameter slot owns one reference immediately, including
+            // by-reference parameters (which may be a passed box pointer). A
+            // default expression may throw before the slot is turned into a
+            // local box, so frame cleanup must never release an uncounted slot.
+            $asm->movRFromBp(X64::RCX, $slot);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_share');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movToBp($slot, X64::RAX);
         }
         if ($varIdx === null) return;
 
@@ -3040,6 +3506,10 @@ final class Compiler
         $asm->movToBp($offSlot, X64::R10);
         $asm->jmp($loop);
         $asm->label($done);
+        // The parameter slot becomes an owner of the variadic array (fresh
+        // arrays start at refs=0), so boxing it for by-reference calls and
+        // later COW checks observe a normally owned container.
+        $this->emitShareSlot($arrSlot);
     }
 
     /**
@@ -3087,14 +3557,16 @@ final class Compiler
             $this->emitGeneratorWrapper(
                 $label, $bodyLabel, $fn->params,
                 $this->hasVariadic($fn->params), 4,
-                'uf_' . $fn->name->toString()
+                'uf_' . $fn->name->toString(),
+                !empty($fn->byRef)
             );
             $this->emitRoutine($bodyLabel, 'uf_' . $fn->name->toString(), $fn->params,
                 $fn->stmts, [X64::RCX, X64::RDX, X64::R8, X64::R9],
-                null, null, true);
+                null, null, true, false, !empty($fn->byRef));
         } else {
             $this->emitRoutine($label, 'uf_' . $fn->name->toString(), $fn->params,
-                $fn->stmts, [X64::RCX, X64::RDX, X64::R8, X64::R9]);
+                $fn->stmts, [X64::RCX, X64::RDX, X64::R8, X64::R9],
+                null, null, false, !empty($fn->byRef));
         }
         $this->currentFunctionName = $oldFnName;
         $this->currentMethodName = $oldMethodName;
@@ -3117,7 +3589,8 @@ final class Compiler
         array $params,
         bool $variadic,
         int $regArgCount,
-        string $prefix
+        string $prefix,
+        bool $byRef = false
     ): void {
         $asm = $this->asm;
         $scope = new Scope($prefix . '_genwrap');
@@ -3153,6 +3626,9 @@ final class Compiler
         $asm->movRFromBp(X64::R10, $obj);
         $asm->movImm(X64::R11, $classId);
         $asm->movMem32FromR(X64::R10, Value::OBJECT_CLASS_ID_OFFSET, X64::R11);
+        // Mark the object as a generator so the runtime finalizer closes it
+        // through the generator lifecycle instead of walking its mixed fields.
+        $asm->movByteImm(X64::R10, Value::OBJECT_FLAGS_OFFSET, Value::OBJ_FLAG_GENERATOR);
 
         // Raw zero fields.
         $zeroProps = [
@@ -3163,12 +3639,17 @@ final class Compiler
             GeneratorRuntime::OFF_HEAD, GeneratorRuntime::OFF_CHEAD,
             GeneratorRuntime::OFF_PRIMED, GeneratorRuntime::OFF_ADV,
             GeneratorRuntime::OFF_BARRIER, GeneratorRuntime::OFF_BUSY,
+            GeneratorRuntime::OFF_FHEAD, GeneratorRuntime::OFF_CFHEAD,
         ];
         $asm->movRFromBp(X64::R10, $obj);
         $asm->zero(X64::R11);
         foreach ($zeroProps as $off) {
             $asm->movMem32FromR(X64::R10, $off, X64::R11);
         }
+        // Raw by-reference generator flag (set only for `function &` declarations).
+        $asm->movRFromBp(X64::R10, $obj);
+        $asm->movImm(X64::R11, $byRef ? 1 : 0);
+        $asm->movMem32FromR(X64::R10, GeneratorRuntime::OFF_BYREF, X64::R11);
 
         // Fields initialised to tagged null.
         foreach ([GeneratorRuntime::OFF_CUR, GeneratorRuntime::OFF_KEY,
@@ -3203,10 +3684,12 @@ final class Compiler
             $asm->movMem32FromR(X64::R10, $argOffs[$i], X64::RAX);
         }
 
-        // Private stack.
+        // Private stack. alloc_bump places large blocks in standalone
+        // reclaimable allocations so closed/finished generators can release
+        // the 256 KiB stack via rt_free_bump.
         $asm->movImm(X64::RCX, GeneratorRuntime::STACK_SIZE);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_alloc');
+        $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::R10, $obj);
         $asm->movMem32FromR(X64::R10, GeneratorRuntime::OFF_STACK, X64::RAX);
@@ -3267,7 +3750,8 @@ final class Compiler
             $static = !empty($meta['static']);
             $this->emitGeneratorWrapper(
                 $label, $bodyLabel, $meta['params'] ?? [], $variadic,
-                $static ? 4 : 3, 'cm_' . $className . '_' . $methodName
+                $static ? 4 : 3, 'cm_' . $className . '_' . $methodName,
+                !empty($meta['byRef'])
             );
             $label = $bodyLabel;
         }
@@ -3275,12 +3759,14 @@ final class Compiler
             // Static method: no $this; user args start at RCX.
             $this->emitRoutine($label, 'cm_' . $className . '_' . $methodName,
                 $meta['params'], $meta['stmts'] ?? [],
-                [X64::RCX, X64::RDX, X64::R8, X64::R9], null, null, $isGen);
+                [X64::RCX, X64::RDX, X64::R8, X64::R9], null, null, $isGen,
+                !$isGen && !empty($meta['byRef']), $isGen && !empty($meta['byRef']));
         } else {
             // $this occupies RCX; user args start at RDX.
             $this->emitRoutine($label, 'cm_' . $className . '_' . $methodName,
                 $meta['params'], $meta['stmts'] ?? [],
-                [X64::RDX, X64::R8, X64::R9], 'this', $className, $isGen);
+                [X64::RDX, X64::R8, X64::R9], 'this', $className, $isGen,
+                !$isGen && !empty($meta['byRef']), $isGen && !empty($meta['byRef']));
         }
         $this->hookBackingProp = $oldHookProp;
         $this->currentFunctionName = $oldFnName;
@@ -3367,27 +3853,14 @@ final class Compiler
         }
     }
 
-    /** Release the previous value of variable storage (before overwriting). */
+    /**
+     * Release the owner held by a variable's storage cell. The cell contains
+     * either a tagged value or an untagged TYPE_REF box pointer; rt_release
+     * dispatches both, and the last reference-box owner releases its payload.
+     */
     private function emitReleaseVarOld(string $name): void
     {
         $asm = $this->asm;
-        if ($this->scope->isBoxed($name)) {
-            $skip = $this->scope->label('rel_box_skip');
-            if (($label = $this->scope->getGlobalAlias($name)) !== null) {
-                $asm->leaRip(X64::R10, $label);
-                $asm->movRFromMem0(X64::R10, X64::R10);
-            } else {
-                $asm->movRFromBp(X64::R10, $this->scope->slot($name));
-            }
-            $asm->testRR(X64::R10, X64::R10);
-            $asm->je($skip);
-            $asm->movRFromMem32(X64::RCX, X64::R10, Value::REF_VALUE_OFFSET);
-            $asm->subImm(X64::RSP, 32);
-            $asm->call('rt_release');
-            $asm->addImm(X64::RSP, 32);
-            $asm->label($skip);
-            return;
-        }
         if (($label = $this->scope->getGlobalAlias($name)) !== null) {
             $asm->leaRip(X64::R10, $label);
             $asm->movRFromMem0(X64::RCX, X64::R10);
@@ -3399,17 +3872,114 @@ final class Compiler
         $asm->addImm(X64::RSP, 32);
     }
 
+    /**
+     * Release only the payload owned by a boxed variable's reference box,
+     * keeping the box itself (and therefore all aliases) alive.
+     */
+    private function emitReleaseBoxPayload(string $name): void
+    {
+        $asm = $this->asm;
+        if (($label = $this->scope->getGlobalAlias($name)) !== null) {
+            $asm->leaRip(X64::R10, $label);
+            $asm->movRFromMem0(X64::R10, X64::R10);
+        } else {
+            $asm->movRFromBp(X64::R10, $this->scope->slot($name));
+        }
+        $skip = $this->scope->label('rel_box_payload_skip');
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->je($skip);
+        $asm->movRFromMem32(X64::RCX, X64::R10, Value::REF_VALUE_OFFSET);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->label($skip);
+    }
+
+    /**
+     * Install a TYPE_REF box pointer (in RAX) into variable storage as the
+     * slot's owning box. $transfer=true transfers the fresh owner carried by
+     * RAX; false treats RAX as borrowed and acquires a new box owner. The
+     * slot's previous owner (tagged value or old box pointer) is released
+     * unless the stored pointer is identical.
+     */
+    private function emitStoreBoxPtrToVar(string $name, bool $transfer): void
+    {
+        $asm = $this->asm;
+        $held = $this->allocTemps(1)[0];
+        $asm->movToBp($held, X64::RAX);
+        if (($label = $this->scope->getGlobalAlias($name)) !== null) {
+            $asm->leaRip(X64::R10, $label);
+            $asm->movRFromMem0(X64::RCX, X64::R10);
+        } else {
+            $asm->movRFromBp(X64::RCX, $this->scope->slot($name));
+        }
+        $same = $this->scope->label('box_store_same');
+        $done = $this->scope->label('box_store_done');
+        $asm->movRFromBp(X64::R11, $held);
+        $asm->cmpRR(X64::RCX, X64::R11);
+        $asm->je($same);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        if (!$transfer) {
+            $asm->movRFromBp(X64::RCX, $held);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_share');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movToBp($held, X64::RAX);
+        }
+        $asm->movRFromBp(X64::RAX, $held);
+        if (($label = $this->scope->getGlobalAlias($name)) !== null) {
+            $asm->leaRip(X64::R10, $label);
+            $asm->movMem0FromR(X64::R10, X64::RAX);
+        } else {
+            $asm->movToBp($this->scope->slot($name), X64::RAX);
+        }
+        $asm->jmp($done);
+        $asm->label($same);
+        $asm->movRFromBp(X64::RAX, $held);
+        $asm->label($done);
+        $this->scope->markBoxed($name);
+        $this->freeTemps(1);
+    }
+
     private function emitStoreRaxToVar(string $name): void
     {
         $asm = $this->asm;
-        // Save the incoming value, drop the old owner's ref, then share.
+        // Compare incoming against the old owner; self-assignment is a no-op
+        // (releasing the old owner first could finalize the value prematurely).
+        if ($this->scope->isBoxed($name)) {
+            if (($label = $this->scope->getGlobalAlias($name)) !== null) {
+                $asm->leaRip(X64::R10, $label);
+                $asm->movRFromMem0(X64::R10, X64::R10);
+            } else {
+                $asm->movRFromBp(X64::R10, $this->scope->slot($name));
+            }
+            $asm->movRFromMem32(X64::RCX, X64::R10, Value::REF_VALUE_OFFSET);
+        } elseif (($label = $this->scope->getGlobalAlias($name)) !== null) {
+            $asm->leaRip(X64::R10, $label);
+            $asm->movRFromMem0(X64::RCX, X64::R10);
+        } else {
+            $asm->movRFromBp(X64::RCX, $this->scope->slot($name));
+        }
+        $same = $this->scope->label('var_store_same');
+        $done = $this->scope->label('var_store_done');
+        $asm->cmpRR(X64::RCX, X64::RAX);
+        $asm->je($same);
+        // Acquire the new owner BEFORE releasing the old value: the incoming
+        // pointer may be borrowed from inside the old container (e.g. $a = $a[0]).
+        $this->emitShareRax();
         $asm->subImm(X64::RSP, 48);
         $asm->movToRsp32(32, X64::RAX);
-        $this->emitReleaseVarOld($name);
+        if ($this->scope->isBoxed($name)) {
+            // Updating a boxed variable replaces the box payload; the box
+            // itself (and every alias to it) stays alive.
+            $this->emitReleaseBoxPayload($name);
+        } else {
+            $this->emitReleaseVarOld($name);
+        }
         $asm->movRFromRsp32(X64::RAX, 32);
         $asm->addImm(X64::RSP, 48);
-        // Variable storage becomes a counted owner of a heap value.
-        $this->emitShareRax();
         if ($this->scope->isBoxed($name)) {
             if (($label = $this->scope->getGlobalAlias($name)) !== null) {
                 $asm->leaRip(X64::R10, $label);
@@ -3418,9 +3988,12 @@ final class Compiler
                 $asm->movRFromBp(X64::R10, $this->scope->slot($name));
             }
             $asm->movMem32FromR(X64::R10, Value::REF_VALUE_OFFSET, X64::RAX);
-            return;
+            $asm->jmp($done);
         }
         $this->emitStoreRaxRawToVar($name);
+        $asm->jmp($done);
+        $asm->label($same);
+        $asm->label($done);
     }
 
     /** RAX = rt_share(RAX): register another owner of any heap value. */
@@ -3431,6 +4004,138 @@ final class Compiler
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_share');
         $asm->addImm(X64::RSP, 32);
+    }
+
+    /**
+     * Normalize a call result held in RAX before it is adopted as a
+     * temporary. Reference-returning routines leave a TYPE_REF box pointer
+     * in RAX; value contexts convert it to a caller-owned value with
+     * rt_ref_deref. For `$x = &call()` the raw result is instead wrapped in
+     * a reference box with rt_box_ensure (an existing box passes through).
+     */
+    private function emitCallResultPrepare(bool $wantRef): void
+    {
+        $asm = $this->asm;
+        $asm->movRR(X64::RCX, X64::RAX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call($wantRef ? 'rt_box_ensure' : 'rt_ref_deref');
+        $asm->addImm(X64::RSP, 32);
+    }
+
+    /**
+     * Adopt the value in RAX into the frame-local temporary-owner stack.
+     * The caller transfers an existing owner (fresh allocation or owned call
+     * result) to the slot; the runtime watermark selects the stack position so
+     * skipped conditional branches never leave stale owner slots behind.
+     */
+    private function emitTempAdoptRax(): void
+    {
+        $asm = $this->asm;
+        $wmSlot = $this->scope->scratch(Scope::TEMP_WATERMARK_SLOT);
+        $baseSlot = $this->scope->scratch(Scope::TEMP_OWNER_BASE);
+        $asm->movRFromBp(X64::R10, $wmSlot);      // depth
+        $asm->movRR(X64::R11, X64::R10);
+        $asm->shlImm(X64::R11, 3);
+        $asm->lea(X64::R9, X64::RBP, $baseSlot);
+        $asm->subRR(X64::R9, X64::R11);           // &slot[depth]
+        $asm->movMem0FromR(X64::R9, X64::RAX);
+        $asm->addImm(X64::R10, 1);
+        $asm->movToBp($wmSlot, X64::R10);
+    }
+
+    /** Save the current runtime temporary-owner watermark into $slot. */
+    private function emitTempMarkTo(int $slot): void
+    {
+        $asm = $this->asm;
+        $asm->movRFromBp(X64::R10, $this->scope->scratch(Scope::TEMP_WATERMARK_SLOT));
+        $asm->movToBp($slot, X64::R10);
+    }
+
+    /**
+     * Release temporary owners down to the runtime watermark saved in $slot.
+     * Preserves RAX because callers may still hold a borrowed result pointer
+     * or an already-protected return value in it.
+     */
+    private function emitTempRestoreTo(int $slot): void
+    {
+        $asm = $this->asm;
+        $wmSlot = $this->scope->scratch(Scope::TEMP_WATERMARK_SLOT);
+        $baseSlot = $this->scope->scratch(Scope::TEMP_OWNER_BASE);
+        $asm->subImm(X64::RSP, 64);
+        $asm->movToRsp32(32, X64::RAX);
+        $asm->movRFromBp(X64::R10, $slot);        // base watermark
+        $asm->movToRsp32(40, X64::R10);
+        $asm->movRFromBp(X64::R11, $wmSlot);      // current watermark
+        $asm->subRR(X64::R11, X64::R10);          // count
+        $asm->movRR(X64::R9, X64::R10);
+        $asm->shlImm(X64::R9, 3);
+        $asm->lea(X64::RCX, X64::RBP, $baseSlot);
+        $asm->subRR(X64::RCX, X64::R9);           // &slot[base]
+        $asm->movRR(X64::RDX, X64::R11);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_temp_cleanup');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromRsp32(X64::R10, 40);
+        $asm->movToBp($wmSlot, X64::R10);
+        $asm->movRFromRsp32(X64::RAX, 32);
+        $asm->addImm(X64::RSP, 64);
+    }
+
+    /** Release every active temporary owner (watermark back to zero). */
+    private function emitTempRestoreZero(): void
+    {
+        $asm = $this->asm;
+        $wmSlot = $this->scope->scratch(Scope::TEMP_WATERMARK_SLOT);
+        $baseSlot = $this->scope->scratch(Scope::TEMP_OWNER_BASE);
+        $asm->subImm(X64::RSP, 48);
+        $asm->movToRsp32(32, X64::RAX);
+        $asm->lea(X64::RCX, X64::RBP, $baseSlot);
+        $asm->movRFromBp(X64::RDX, $wmSlot);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_temp_cleanup');
+        $asm->addImm(X64::RSP, 32);
+        $asm->zero(X64::R10);
+        $asm->movToBp($wmSlot, X64::R10);
+        $asm->movRFromRsp32(X64::RAX, 32);
+        $asm->addImm(X64::RSP, 48);
+    }
+
+    /** Restore temporary owners to the current statement's runtime base. */
+    private function emitTempRestoreStatement(): void
+    {
+        if ($this->currentTempBaseSlot !== null) {
+            $this->emitTempRestoreTo($this->currentTempBaseSlot);
+        } else {
+            $this->emitTempRestoreZero();
+        }
+    }
+
+    /** Capture a temporary-owner mark for an expression-level scope. */
+    private function emitTempMark(): int
+    {
+        if ($this->tempMarkDepth >= Scope::TEMP_MARK_SLOTS) {
+            throw new \RuntimeException('temporary mark depth exceeds reserved frame slots');
+        }
+        $slot = $this->scope->scratch(Scope::TEMP_MARK_BASE + $this->tempMarkDepth);
+        $this->tempMarkDepth++;
+        $this->emitTempMarkTo($slot);
+        return $slot;
+    }
+
+    /** Restore to a mark created by emitTempMark() and release its slot index. */
+    private function emitTempRestoreMark(int $slot): void
+    {
+        $this->emitTempRestoreTo($slot);
+        $this->tempMarkDepth--;
+    }
+
+    /**
+     * Release every active frame temporary owner using the runtime watermark.
+     * Used by frame epilogue/exception cleanup; preserves RAX.
+     */
+    private function emitTempCleanupAll(): void
+    {
+        $this->emitTempRestoreZero();
     }
 
     /**
@@ -3499,10 +4204,29 @@ final class Compiler
             }
             if (($label = $this->scope->getGlobalAlias($name)) !== null) {
                 $asm->leaRip(X64::R10, $label);
+                $asm->movRFromMem0(X64::RCX, X64::R10);
+                $asm->movRFromBp(X64::R11, $valSlot);
+                $sameRaw = $this->scope->label('global_raw_store_same');
+                $asm->cmpRR(X64::RCX, X64::R11);
+                $asm->je($sameRaw);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_release');
+                $asm->addImm(X64::RSP, 32);
+                $asm->label($sameRaw);
+                $asm->leaRip(X64::R10, $label);
                 $asm->movRFromBp(X64::R11, $valSlot);
                 $asm->movMem0FromR(X64::R10, X64::R11);
                 return;
             }
+            $asm->movRFromBp(X64::RCX, $this->scope->slot($name));
+            $asm->movRFromBp(X64::R11, $valSlot);
+            $sameRaw = $this->scope->label('local_raw_store_same');
+            $asm->cmpRR(X64::RCX, X64::R11);
+            $asm->je($sameRaw);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_release');
+            $asm->addImm(X64::RSP, 32);
+            $asm->label($sameRaw);
             $asm->movRFromBp(X64::R11, $valSlot);
             $asm->movToBp($this->scope->slot($name), X64::R11);
             return;
@@ -3725,8 +4449,9 @@ final class Compiler
 
     /**
      * Turn a variable into a shared heap box holding its current value.
-     * No-op when already boxed. The box is a single 8-byte cell allocated
-     * from the runtime heap; references alias the cell, not the value.
+     * No-op when already boxed. The box is a small runtime heap cell holding
+     * an owner count and the shared payload; references alias the cell, not
+     * the value.
      */
     private function emitBoxVar(string $name): void
     {
@@ -3749,15 +4474,14 @@ final class Compiler
     private function emitResetBoxedVar(string $name): void
     {
         $asm = $this->asm;
-        $asm->movImm(X64::RCX, 16);
+        // Detach from the current alias group: the new box owns one fresh
+        // owner whose payload is null, while the old box (if shared) stays
+        // alive for the remaining aliases and finalizes when they are gone.
+        $asm->movImm(X64::RCX, Value::NULL_);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_alloc');
+        $asm->call('rt_box_arg');
         $asm->addImm(X64::RSP, 32);
-        $asm->movImm(X64::R10, Value::TYPE_REF);
-        $asm->movMem0FromR(X64::RAX, X64::R10);
-        $asm->movImm(X64::R10, Value::NULL_);
-        $asm->movMem32FromR(X64::RAX, Value::REF_VALUE_OFFSET, X64::R10);
-        $this->emitStoreRaxRawToVar($name);
+        $this->emitStoreBoxPtrToVar($name, true);
     }
 
     private function emitClosureBody(array $clo): void
@@ -3769,7 +4493,8 @@ final class Compiler
             $bodyLabel = $label . '$body';
             $this->emitGeneratorWrapper(
                 $label, $bodyLabel, $clo['params'],
-                $this->hasVariadic($clo['params']), 3, $label
+                $this->hasVariadic($clo['params']), 3, $label,
+                !empty($clo['byRef'])
             );
             $label = $bodyLabel;
         }
@@ -3778,6 +4503,10 @@ final class Compiler
         $this->scope = $scope;
         $oldGenBody = $this->inGeneratorBody;
         $this->inGeneratorBody = $isGen;
+        $oldReturnsRef = $this->currentReturnsByRef;
+        $this->currentReturnsByRef = !$isGen && !empty($clo['byRef']);
+        $oldGenByRef = $this->currentGeneratorByRef;
+        $this->currentGeneratorByRef = $isGen && !empty($clo['byRef']);
         $oldClass = $this->currentClass;
         $this->currentClass = $clo['classScope'] ?? null;
         $oldFnName = $this->currentFunctionName;
@@ -3839,9 +4568,16 @@ final class Compiler
         }
         $oldPendingReturnDepth = $this->pendingReturnDepth;
         $this->pendingReturnDepth = 0;
+        $oldStmtTempDepth = $this->stmtTempDepth;
+        $oldTempBaseSlot = $this->currentTempBaseSlot;
+        $oldTempMarkDepth = $this->tempMarkDepth;
+        $this->stmtTempDepth = 0;
+        $this->currentTempBaseSlot = null;
+        $this->tempMarkDepth = 0;
 
         $oldGoto = $this->gotoLabels;
         $this->gotoLabels = [];
+        $gcMetaLabel = $scope->label('gcmeta');
         $asm->label($label);
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
@@ -3851,6 +4587,12 @@ final class Compiler
             $asm->movImm(X64::RAX, Value::NULL_);
             $asm->movToBp($slot, X64::RAX);
         }
+        foreach ($scope->tempSlotOffsets() as $slot) {
+            $asm->movImm(X64::RAX, Value::NULL_);
+            $asm->movToBp($slot, X64::RAX);
+        }
+        $asm->zero(X64::R10);
+        $asm->movToBp($scope->scratch(Scope::TEMP_WATERMARK_SLOT), X64::R10);
 
         // Save the closure object and protect capture/parameter binding.
         $asm->movToBp($scope->slot('__closure'), X64::RCX);
@@ -3858,14 +4600,14 @@ final class Compiler
         $this->emitShareSlot($scope->slot('__closure'));
         $frameExceptionLabel = $scope->label('frame_exception');
         $this->emitFrameHandlerPush($scope, $frameExceptionLabel);
+        $this->emitGcFramePush($scope, $gcMetaLabel);
         foreach ($clo['captures'] as $i => $capName) {
             $asm->movRFromBp(X64::R10, $scope->slot('__closure'));
             $asm->movRFromMem32(X64::R10, X64::R10, Value::CLOSURE_CAPTURES_OFFSET + $i * 8);
             $asm->movToBp($scope->slot($capName), X64::R10);
-            if (!isset($byRefSet[$capName])) {
-                // The local slot becomes another owner of the captured value.
-                $this->emitShareSlot($scope->slot($capName));
-            }
+            // The local slot becomes another owner of the captured value (or
+            // of the reference box for a by-reference capture).
+            $this->emitShareSlot($scope->slot($capName));
         }
         // User args in RDX,R8,R9.
         $this->emitParamBinding($clo['params'], $scope, [X64::RDX, X64::R8, X64::R9]);
@@ -3880,15 +4622,29 @@ final class Compiler
             $asm->addImm(X64::RSP, 32);
         }
         $this->applyParamDefaults($clo['params'], $scope);
+        $this->emitTempRestoreZero();
         $this->boxByRefParams($clo['params'], $scope);
         $scan = $clo['stmts'] ?? [];
         if (isset($clo['arrowExpr']) && $clo['arrowExpr'] !== null) $scan[] = $clo['arrowExpr'];
         $this->preboxByRefVars($scan, $scope);
+        if ($this->currentGeneratorByRef) $this->preboxYieldRefVars($clo['stmts'] ?? [], $scope);
+        if (!empty($clo['byRef'])) {
+            $this->preboxReturnedRefVars($clo['stmts'] ?? [], $scope);
+        }
 
         if ($clo['arrowExpr'] !== null) {
-            // Arrow function: the single expression IS the return value.
-            $this->compileExpr($clo['arrowExpr']);
-            $asm->jmp($retLabel);
+            if (!empty($clo['byRef'])) {
+                // Reference-returning arrow function: reuse the `return`
+                // reference contract for its single expression.
+                $this->compileReturnByRef(new Stmt\Return_($clo['arrowExpr']));
+            } else {
+                // Arrow function: the single expression IS the return value and
+                // follows the same owned-result return contract as `return`.
+                $this->compileExpr($clo['arrowExpr']);
+                $this->emitShareRax();
+                $this->emitTempRestoreZero();
+                $asm->jmp($retLabel);
+            }
         } else {
             $this->compileStatements($clo['stmts']);
             $asm->jmp($fallLabel);
@@ -3897,14 +4653,16 @@ final class Compiler
         $asm->label($fallLabel);
         $asm->movImm(X64::RAX, Value::NULL_);
         $asm->label($retLabel);
-        // Remove the frame handler and release parameter/capture/local owners.
+        // Remove the frame handler/descriptor and release parameter/capture/local owners.
         $this->emitFrameHandlerPop();
+        $this->emitGcFramePop($scope);
         $this->emitFrameSlotReleases($scope);
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
 
         $asm->label($frameExceptionLabel);
+        $this->emitGcFramePop($scope);
         $this->emitFrameSlotReleases($scope);
         // rt_throw takes the pending exception in RCX; reload it because
         // rt_release used RCX while dropping the frame's local owners.
@@ -3919,9 +4677,15 @@ final class Compiler
         $this->tryDepth = $oldTryDepth;
         $this->trySlotDepth = $oldTrySlotDepth;
         $this->pendingReturnDepth = $oldPendingReturnDepth;
+        $this->stmtTempDepth = $oldStmtTempDepth;
+        $this->currentTempBaseSlot = $oldTempBaseSlot;
+        $this->tempMarkDepth = $oldTempMarkDepth;
         $this->gotoLabels = $oldGoto;
+        $this->emitGcFrameMeta($scope, $gcMetaLabel);
+        $this->currentReturnsByRef = $oldReturnsRef;
         $this->scope = $oldScope;
         $this->inGeneratorBody = $oldGenBody;
+        $this->currentGeneratorByRef = $oldGenByRef;
         $this->currentClass = $oldClass;
         $this->currentFunctionName = $oldFnName;
         $this->currentMethodName = $oldMethodName;
@@ -3932,6 +4696,7 @@ final class Compiler
     {
         $asm = $this->asm;
         $scope = new Scope('main');
+        $oldScopeMain = $this->scope;
         $this->scope = $scope;
         $retLabel = $scope->label('epilogue');
         $fallLabel = $scope->label('fallthrough');
@@ -3941,11 +4706,14 @@ final class Compiler
         $this->tryDepth = 0;
         $oldTrySlotDepth = $this->trySlotDepth;
         $this->trySlotDepth = 0;
+        $oldStmtTempDepth = $this->stmtTempDepth;
+        $oldTempBaseSlot = $this->currentTempBaseSlot;
+        $oldTempMarkDepth = $this->tempMarkDepth;
+        $this->stmtTempDepth = 0;
+        $this->currentTempBaseSlot = null;
+        $this->tempMarkDepth = 0;
         $this->predeclareVariables($this->mainAst, $scope);
         $this->reserveTryExceptionSlots($this->mainAst, $scope);
-        foreach ($this->globalVars as $gname => $glabel) {
-            $scope->aliasGlobal($gname, $glabel);
-        }
 
         $oldGoto = $this->gotoLabels;
         $this->gotoLabels = [];
@@ -3958,6 +4726,12 @@ final class Compiler
             $asm->movImm(X64::RAX, Value::NULL_);
             $asm->movToBp($slot, X64::RAX);
         }
+        foreach ($scope->tempSlotOffsets() as $slot) {
+            $asm->movImm(X64::RAX, Value::NULL_);
+            $asm->movToBp($slot, X64::RAX);
+        }
+        $asm->zero(X64::R10);
+        $asm->movToBp($scope->scratch(Scope::TEMP_WATERMARK_SLOT), X64::R10);
         $this->preboxByRefVars($this->mainAst, $scope);
 
         foreach ($this->mainAst as $node) {
@@ -3966,13 +4740,29 @@ final class Compiler
             if ($node instanceof Stmt\Trait_) continue;
             if ($node instanceof Stmt\Interface_) continue;
             if ($node instanceof Stmt\Enum_) continue;
+            $depth = $this->stmtTempDepth;
+            if ($depth >= Scope::TEMP_BASE_SLOTS) {
+                throw new \RuntimeException('statement temporary watermark depth exceeds reserved slots');
+            }
+            $baseSlot = $this->scope->scratch(Scope::TEMP_BASE_BASE + $depth);
+            $oldBase = $this->currentTempBaseSlot;
+            $this->stmtTempDepth++;
+            $this->currentTempBaseSlot = $baseSlot;
+            $this->emitTempMarkTo($baseSlot);
             $this->compileStatement($node);
+            $this->emitTempRestoreTo($baseSlot);
+            $this->currentTempBaseSlot = $oldBase;
+            $this->stmtTempDepth--;
         }
 
         $asm->jmp($fallLabel);
         $asm->label($fallLabel);
         $asm->movImm(X64::RAX, Value::NULL_);
         $asm->label($retLabel);
+        // Top-level frame locals own their values just like routine slots;
+        // releasing them at module shutdown runs pending destructors and
+        // generator close/finally blocks for still-live objects.
+        $this->emitFrameSlotReleases($scope);
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
@@ -3980,7 +4770,11 @@ final class Compiler
         $this->currentReturnLabel = $oldReturn;
         $this->tryDepth = $oldTryDepth;
         $this->trySlotDepth = $oldTrySlotDepth;
+        $this->stmtTempDepth = $oldStmtTempDepth;
+        $this->currentTempBaseSlot = $oldTempBaseSlot;
+        $this->tempMarkDepth = $oldTempMarkDepth;
         $this->gotoLabels = $oldGoto;
+        $this->scope = $oldScopeMain;
     }
 
     // ---------------------------------------------------------------------
@@ -4218,7 +5012,169 @@ final class Compiler
 
     private function compileStatements(array $stmts): void
     {
-        foreach ($stmts as $stmt) $this->compileStatement($stmt);
+        foreach ($stmts as $stmt) {
+            $depth = $this->stmtTempDepth;
+            if ($depth >= Scope::TEMP_BASE_SLOTS) {
+                throw new \RuntimeException('statement temporary watermark depth exceeds reserved slots');
+            }
+            $baseSlot = $this->scope->scratch(Scope::TEMP_BASE_BASE + $depth);
+            $oldBase = $this->currentTempBaseSlot;
+            $this->stmtTempDepth++;
+            $this->currentTempBaseSlot = $baseSlot;
+            $this->emitTempMarkTo($baseSlot);
+            $this->compileStatement($stmt);
+            $this->emitTempRestoreTo($baseSlot);
+            $this->currentTempBaseSlot = $oldBase;
+            $this->stmtTempDepth--;
+        }
+    }
+
+    /**
+     * Materialize (or promote) a reference box for an array-bucket lvalue and
+     * write the detached container chain back to its root. Leaves one owned
+     * TYPE_REF box pointer in RAX for the caller.
+     */
+    private function emitRefArrayDimBox(Expr\ArrayDimFetch $expr): void
+    {
+        $asm = $this->asm;
+        $tempBase = $this->tempTop;
+        $sourceBase = $this->emitDetachContainerValue($expr->var);
+        $sourceKey = $this->allocTemps(1)[0];
+        if ($expr->dim !== null) {
+            $this->compileExpr($expr->dim);
+            $asm->movToBp($sourceKey, X64::RAX);
+        } else {
+            $asm->movImm(X64::RAX, Value::encodeInt(0));
+            $asm->movToBp($sourceKey, X64::RAX);
+        }
+        $asm->movRFromBp(X64::RCX, $sourceBase);
+        $asm->movRFromBp(X64::RDX, $sourceKey);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_array_find_key');
+        $asm->addImm(X64::RSP, 32);
+        $found = $this->scope->label('ret_ref_found');
+        $ready = $this->scope->label('ret_ref_ready');
+        $boxSlot = $this->allocTemps(1)[0];
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->jne($found);
+        // Missing bucket: read the current value (borrowed), box it with its
+        // own shared owner, bind it into the bucket, and hand that owner to
+        // the caller.
+        $asm->movRFromBp(X64::RCX, $sourceBase);
+        $asm->movRFromBp(X64::RDX, $sourceKey);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_dim_get');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRR(X64::RCX, X64::RAX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_box_arg');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp($boxSlot, X64::RAX);
+        $asm->movRFromBp(X64::RCX, $sourceBase);
+        $asm->movRFromBp(X64::RDX, $sourceKey);
+        $asm->movRFromBp(X64::R8, $boxSlot);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_array_bind_ref');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp($sourceBase, X64::RAX);
+        $asm->jmp($ready);
+        $asm->label($found);
+        $asm->movRR(X64::RDX, X64::RAX);
+        $asm->movRFromBp(X64::RCX, $sourceBase);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_array_ref_at');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp($boxSlot, X64::RAX);
+        // The bucket owns one box owner; acquire the caller's own owner.
+        $asm->movRR(X64::RCX, X64::RAX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_share');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp($boxSlot, X64::RAX);
+        $asm->label($ready);
+        $this->emitLValueRawStore($expr->var, $sourceBase);
+        $asm->movRFromBp(X64::RAX, $boxSlot);
+        if ($this->tempTop > $tempBase) $this->tempTop = $tempBase;
+    }
+
+    /**
+     * Compile `return` inside a routine declared `function &`. The routine
+     * returns a TYPE_REF reference box (one owner for the caller) instead of
+     * a plain value. Variables/array buckets are boxed in place so writes
+     * through the caller's alias update the original storage; other
+     * expressions return a box around a temporary value.
+     */
+    private function compileReturnByRef(Stmt\Return_ $node): void
+    {
+        $asm = $this->asm;
+        $expr = $node->expr;
+        if ($expr === null) {
+            $asm->movImm(X64::RAX, Value::NULL_);
+        } elseif ($expr instanceof Expr\Variable && is_string($expr->name)
+            && $expr->name !== 'this') {
+            $this->emitBoxVar($expr->name);
+            $this->emitLoadVarRawIntoRax($expr->name);
+            // Give the caller its own owner of the variable's box.
+            $asm->movRR(X64::RCX, X64::RAX);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_share');
+            $asm->addImm(X64::RSP, 32);
+        } elseif ($expr instanceof Expr\StaticPropertyFetch) {
+            $label = $expr->class instanceof Node\Name && $expr->name instanceof Node\Identifier
+                ? $this->staticPropLabel($expr) : null;
+            if ($label !== null && $expr->class instanceof Node\Name
+                && $expr->name instanceof Node\Identifier) {
+                $className = $this->resolveClassName($expr->class);
+                $propertyName = $expr->name->toString();
+                $meta = $className !== null ? ($this->classes[$className]['staticProps'][$propertyName] ?? null) : null;
+                if ($meta !== null) {
+                    $accessError = $this->propertyAccessError([
+                        'propVisibility' => [$propertyName => $meta['visibility'] ?? 'public'],
+                        'propOwners' => [$propertyName => $meta['owner'] ?? $className],
+                    ], $propertyName, null);
+                    if ($accessError !== null) throw new \RuntimeException($accessError);
+                }
+            }
+            if ($label === null) {
+                $this->unsupported($node);
+                $asm->movImm(X64::RAX, Value::NULL_);
+                return;
+            }
+            $asm->leaRip(X64::RCX, $label);
+            $asm->call('rt_prop_ref_ensure');
+        } elseif ($expr instanceof Expr\PropertyFetch) {
+            $this->emitRefPropEnsure($expr);
+        } elseif ($expr instanceof Expr\FuncCall
+            || $expr instanceof Expr\MethodCall
+            || $expr instanceof Expr\StaticCall) {
+            // Forwarding a call result through a reference-returning routine
+            // preserves its reference box identity (`return &g()` alias).
+            $this->compileCallExprWantRef($expr);
+            // The expression result is owned by the temp stack; acquire an
+            // independent caller owner before that owner is released.
+            $asm->movRR(X64::RCX, X64::RAX);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_share');
+            $asm->addImm(X64::RSP, 32);
+        } elseif ($expr instanceof Expr\ArrayDimFetch) {
+            $this->emitRefArrayDimBox($expr);
+        } else {
+            // Any other expression (literal, call, operator, ...) is returned
+            // through a private box holding an independent value owner.
+            $this->compileExpr($expr);
+            $this->emitShareRax();
+            $this->emitTempRestoreStatement();
+            $asm->movRR(X64::RCX, X64::RAX);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_box_ensure');
+            $asm->addImm(X64::RSP, 32);
+            $this->emitUnwind(0, true, false);
+            $asm->jmp($this->currentReturnLabel);
+            return;
+        }
+        $this->emitTempRestoreStatement();
+        $this->emitUnwind(0, true, false);
+        $asm->jmp($this->currentReturnLabel);
     }
 
     private function compileStatement(Node $node): void
@@ -4243,10 +5199,23 @@ final class Compiler
         }
 
         if ($node instanceof Stmt\Return_) {
-            if ($node->expr !== null) $this->compileExpr($node->expr);
-            else $asm->movImm(X64::RAX, Value::NULL_);
-            $sharePendingReturn = $this->isBorrowedPendingReturnExpr($node->expr);
-            $this->emitUnwind(0, true, $sharePendingReturn);
+            if ($this->currentReturnsByRef) {
+                $this->compileReturnByRef($node);
+                return;
+            }
+            if ($node->expr !== null) {
+                $this->compileExpr($node->expr);
+                // Return values follow one owned-result contract regardless of
+                // expression category: borrow an owner, release the statement's
+                // temporary owners (which may include a fresh allocation or
+                // call result), and leave exactly one owner in RAX.
+                $this->emitShareRax();
+                $this->emitTempRestoreStatement();
+            } else {
+                $asm->movImm(X64::RAX, Value::NULL_);
+                $this->emitTempRestoreStatement();
+            }
+            $this->emitUnwind(0, true, false);
             $asm->jmp($this->currentReturnLabel);
             return;
         }
@@ -4509,6 +5478,31 @@ final class Compiler
                 $name = $sv->var->name;
                 $label = $this->scope->getGlobalAlias($name);
                 if ($label === null) continue;
+                if ($this->scope->isBoxed($name)) {
+                    // Reference-returned static local: lazily initialize the
+                    // slot directly to a reference box holding the default.
+                    $already = $this->scope->label('static_local_boxed_initialized');
+                    $asm->leaRip(X64::R10, $label);
+                    $asm->movRFromMem0(X64::RAX, X64::R10);
+                    $asm->cmpImm(X64::RAX, 0);
+                    $asm->jne($already);
+                    $asm->movImm(X64::RAX, Value::UNDEF_);
+                    $asm->movMem0FromR(X64::R10, X64::RAX);
+                    if ($sv->default !== null) {
+                        $this->compileExpr($sv->default);
+                    } else {
+                        $asm->movImm(X64::RAX, Value::NULL_);
+                    }
+                    $this->emitShareRax();
+                    $asm->movRR(X64::RCX, X64::RAX);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_box_ensure');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->leaRip(X64::R10, $label);
+                    $asm->movMem0FromR(X64::R10, X64::RAX);
+                    $asm->label($already);
+                    continue;
+                }
                 $already = $this->scope->label('static_local_initialized');
                 // Zero means not initialized. Mark before evaluating the
                 // initializer so recursive entry cannot evaluate it twice.
@@ -4531,22 +5525,6 @@ final class Compiler
             return;
         }
         if ($node instanceof Stmt\Use_ || $node instanceof Stmt\GroupUse) return;
-        if ($node instanceof Stmt\Global_) {
-            foreach ($node->vars as $var) {
-                if ($var instanceof Expr\Variable && is_string($var->name)) {
-                    $label = $this->globalVars[$var->name] ?? null;
-                    if ($label === null) {
-                        $label = '__aot_global_' . ($this->anonCounter++);
-                        $this->globalVars[$var->name] = $label;
-                        $this->data->add(str_repeat("\0", 8), $label);
-                    }
-                    $this->scope->aliasGlobal($var->name, $label);
-                } else {
-                    $this->unsupported($var);
-                }
-            }
-            return;
-        }
         if ($node instanceof Stmt\Label) {
             $asm->label($this->gotoLabel($node->name->toString()));
             return;
@@ -4617,6 +5595,7 @@ final class Compiler
 
         $this->compileExpr($node->cond);
         $this->compileToBool();
+        $this->emitTempRestoreStatement();
         $asm->cmpImm(X64::RAX, Value::TRUE_);
         $asm->jne($hasElse ? $nextLabel : $endLabel);
         $this->compileStatements($node->stmts);
@@ -4634,8 +5613,9 @@ final class Compiler
                 $nextLabel = null;
                 $falseTarget = $endLabel;
             }
-            $this->compileExpr($elseif->cond);
+                $this->compileExpr($elseif->cond);
             $this->compileToBool();
+            $this->emitTempRestoreStatement();
             $asm->cmpImm(X64::RAX, Value::TRUE_);
             $asm->jne($falseTarget);
             $this->compileStatements($elseif->stmts);
@@ -4675,6 +5655,7 @@ final class Compiler
         $s->clearConstStrings();
         $this->compileExpr($node->cond);
         $this->compileToBool();
+        $this->emitTempRestoreStatement();
         $asm->cmpImm(X64::RAX, Value::TRUE_);
         $asm->je($body);
         $asm->label($end);
@@ -4705,6 +5686,7 @@ final class Compiler
         $s->clearConstStrings();
         $this->compileExpr($node->cond);
         $this->compileToBool();
+        $this->emitTempRestoreStatement();
         $asm->cmpImm(X64::RAX, Value::TRUE_);
         $asm->je($body);
         $asm->label($end);
@@ -4715,7 +5697,10 @@ final class Compiler
     {
         $asm = $this->asm;
         $s = $this->scope;
-        foreach ($node->init as $e) $this->compileExpr($e);
+        foreach ($node->init as $e) {
+            $this->compileExpr($e);
+            $this->emitTempRestoreStatement();
+        }
 
         $cond = $s->label('fcond');
         $body = $s->label('fbody');
@@ -4736,12 +5721,16 @@ final class Compiler
         array_pop($this->continueDepthStack);
         $asm->label($inc);
         $s->clearConstStrings();
-        foreach ($node->loop as $e) $this->compileExpr($e);
+        foreach ($node->loop as $e) {
+            $this->compileExpr($e);
+            $this->emitTempRestoreStatement();
+        }
         $asm->label($cond);
         $s->clearConstStrings();
         if (!empty($node->cond)) {
-            $this->compileExpr($node->cond[0]);
+                $this->compileExpr($node->cond[0]);
             $this->compileToBool();
+            $this->emitTempRestoreStatement();
             $asm->cmpImm(X64::RAX, Value::TRUE_);
             $asm->je($body);
         } else {
@@ -4918,8 +5907,46 @@ final class Compiler
         $body = $s->label('fe_body');
         $inc  = $s->label('fe_inc');
         $end  = $s->label('fe_end');
+        $byRefVar = !empty($node->byRef)
+            && $node->valueVar instanceof Expr\Variable
+            && is_string($node->valueVar->name);
+        // Per-call temporary owners (current/key/valid/next return values) are
+        // released after each iteration step; the iterable's own temporary
+        // owner (if any) stays below this mark until the foreach statement ends.
+        $feMark = $this->emitTempMark();
+
+        if ($byRefVar) {
+            // PHP only allows by-reference iteration over a generator declared
+            // `function &`; other Iterator objects are rejected with an Error
+            // and a by-value generator with an Exception.
+            $isGen = $s->label('fe_is_gen');
+            $notGen = $s->label('fe_not_gen');
+            $checkByRef = $s->label('fe_check_byref');
+            $asm->movRFromBp(X64::RCX, $ptrSlot);
+            $asm->testRR(X64::RCX, X64::RCX);
+            $asm->je($notGen);
+            $asm->movRR(X64::R10, X64::RCX);
+            $asm->andImm(X64::R10, 0xF);
+            $asm->jne($notGen);
+            $asm->movRFromMem0(X64::R10, X64::RCX);
+            $asm->cmpImm(X64::R10, Value::TYPE_OBJECT);
+            $asm->jne($notGen);
+            $asm->movR32FromMem32(X64::R10, X64::RCX, Value::OBJECT_FLAGS_OFFSET);
+            $asm->andImm(X64::R10, Value::OBJ_FLAG_GENERATOR);
+            $asm->jne($checkByRef);
+            $asm->label($notGen);
+            $this->emitThrowMessage('An iterator cannot be used with foreach by reference');
+            $asm->label($checkByRef);
+            $asm->movRFromBp(X64::RCX, $ptrSlot);
+            $asm->movRFromMem32(X64::R10, X64::RCX, GeneratorRuntime::OFF_BYREF);
+            $asm->testRR(X64::R10, X64::R10);
+            $asm->jne($isGen);
+            $this->emitThrowBuiltinException('You can only iterate a generator by-reference if it declared that it yields by-reference');
+            $asm->label($isGen);
+        }
 
         $this->emitCallOnObjSlots('rewind', $ptrSlot, []);
+        $this->emitTempRestoreTo($feMark);
         $asm->jmp($cond);
 
         $asm->label($body);
@@ -4928,13 +5955,32 @@ final class Compiler
         $this->breakDepthStack[] = $this->tryDepth;
         $this->continueDepthStack[] = $this->tryDepth;
 
-        $this->emitCallOnObjSlots('current', $ptrSlot, []);
         $tmp = $this->allocTemps(2);
-        $asm->movToBp($tmp[0], X64::RAX);
+        if ($byRefVar) {
+            // Bind the loop variable to the generator's yielded reference box.
+            $asm->movRFromBp(X64::RCX, $ptrSlot);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_gen_current_ref');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movToBp($tmp[0], X64::RAX);
+        } else {
+            $this->emitCallOnObjSlots('current', $ptrSlot, []);
+            $asm->movToBp($tmp[0], X64::RAX);
+        }
         $this->emitCallOnObjSlots('key', $ptrSlot, []);
         $asm->movToBp($tmp[1], X64::RAX);
 
-        if ($node->valueVar instanceof Expr\Variable && is_string($node->valueVar->name)) {
+        if ($byRefVar) {
+            $asm->movRFromBp(X64::RAX, $tmp[0]);
+            // Borrow the yielded box into the (already boxed) loop variable,
+            // then drop the owner returned by rt_gen_current_ref.
+            $this->emitStoreBoxPtrToVar($node->valueVar->name, false);
+            $asm->movRFromBp(X64::RCX, $tmp[0]);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_release');
+            $asm->addImm(X64::RSP, 32);
+            $this->scope->setConstString($node->valueVar->name, null);
+        } elseif ($node->valueVar instanceof Expr\Variable && is_string($node->valueVar->name)) {
             $asm->movRFromBp(X64::RAX, $tmp[0]);
             $this->emitStoreRaxToVar($node->valueVar->name);
             $this->scope->setConstString($node->valueVar->name, null);
@@ -4953,6 +5999,9 @@ final class Compiler
             $this->emitStoreRaxToVar($node->keyVar->name);
             $this->scope->setConstString($node->keyVar->name, null);
         }
+        // Loop variables now own their shares; release the current/key
+        // temporary owners before executing the loop body.
+        $this->emitTempRestoreTo($feMark);
         $this->freeTemps(2);
 
         $this->compileStatements($node->stmts);
@@ -4964,13 +6013,16 @@ final class Compiler
 
         $asm->label($inc);
         $this->emitCallOnObjSlots('next', $ptrSlot, []);
+        $this->emitTempRestoreTo($feMark);
 
         $asm->label($cond);
         $this->emitCallOnObjSlots('valid', $ptrSlot, []);
         $this->compileToBool();
+        $this->emitTempRestoreTo($feMark);
         $asm->cmpImm(X64::RAX, Value::TRUE_);
         $asm->je($body);
         $asm->label($end);
+        $this->emitTempRestoreMark($feMark);
         if ($forShare) {
             $asm->movRFromBp(X64::RCX, $ptrSlot);
             $asm->subImm(X64::RSP, 32);
@@ -5049,8 +6101,10 @@ final class Compiler
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_array_ref_at');
             $asm->addImm(X64::RSP, 32);
-            $this->emitStoreRaxRawToVar($node->valueVar->name);
-            $s->markBoxed($node->valueVar->name);
+            // Borrow the bucket's box: release the previous binding (the
+            // placeholder box or the previous iteration's bucket box) and
+            // acquire the iteration's own box owner.
+            $this->emitStoreBoxPtrToVar($node->valueVar->name, false);
             $s->setConstString($node->valueVar->name, null);
             if ($elemCls !== null) $s->setType($node->valueVar->name, $elemCls);
         } else {
@@ -5358,6 +6412,7 @@ final class Compiler
 
         $this->compileExpr($node->cond);
         $asm->movToBp($subjSlot, X64::RAX);
+        $swMark = $this->emitTempMark();
         $asm->jmp($nextTest);
 
         $defaultLabel = null;
@@ -5369,9 +6424,9 @@ final class Compiler
             $nextTest = $s->label('sw_next_test');
 
             $asm->label($testLabel);
-            // R10 = subject (saved), RAX = case value
-            $asm->movRFromBp(X64::R10, $subjSlot);
             $this->compileExpr($case->cond);   // RAX = case value
+            $this->emitTempRestoreTo($swMark);
+            $asm->movRFromBp(X64::R10, $subjSlot);
             $asm->cmpRR(X64::R10, X64::RAX);   // subject - case
             $asm->je($bodyLabel);
             $asm->jmp($nextTest);
@@ -5397,6 +6452,7 @@ final class Compiler
         array_pop($this->breakStack);
         array_pop($this->breakDepthStack);
         $asm->label($end);
+        $this->emitTempRestoreMark($swMark);
     }
 
     // ---------------------------------------------------------------------
@@ -5520,12 +6576,11 @@ final class Compiler
         return null;
     }
 
-    /** Variable name of a Variable node, resolving `$$expr` when constant. */
+    /** Variable name of a Variable node; dynamic names (`$$expr`) are unsupported. */
     private function varNameOf(Node $node): ?string
     {
         if (!($node instanceof Expr\Variable)) return null;
-        if (is_string($node->name)) return $node->name;
-        return $this->constStringOf($node->name);
+        return is_string($node->name) ? $node->name : null;
     }
 
     /** Normalize an explicit PHP array key using PHP's native key-casting rules. */
@@ -5689,12 +6744,31 @@ final class Compiler
                     }
                 }
                 $this->compileExpr($node->expr);
+                // Fresh allocations and call results are owned by a frame
+                // temporary slot; the variable acquires its own owner and the
+                // temporary is dropped at statement completion.
                 $this->emitStoreRaxToVar($targetName);
-                $holdsClosure = $node->expr instanceof Expr\Closure || $node->expr instanceof Expr\ArrowFunction
+                $genClosure = false;
+                if ($node->expr instanceof Expr\Closure) {
+                    $genClosure = $this->containsYield($node->expr->stmts);
+                } elseif ($node->expr instanceof Expr\Variable && is_string($node->expr->name)) {
+                    $genClosure = $this->scope->isGeneratorClosureVar($node->expr->name);
+                } elseif ($node->expr instanceof Expr\FuncCall && $node->expr->name instanceof Node\Name) {
+                    $fnLower = strtolower($node->expr->name->toString());
+                    $nsAttr = $node->expr->name->getAttribute('namespacedName');
+                    if ($nsAttr instanceof Node\Name) {
+                        $nsLower = strtolower($nsAttr->toString());
+                        if (!empty($this->functionGeneratorClosures[$nsLower])) $genClosure = true;
+                    }
+                    if (!empty($this->functionGeneratorClosures[$fnLower])) $genClosure = true;
+                }
+                $holdsClosure = $genClosure
+                    || $node->expr instanceof Expr\Closure || $node->expr instanceof Expr\ArrowFunction
                     || $this->isFirstClassCallableExpr($node->expr)
                     || ($node->expr instanceof Expr\Variable && is_string($node->expr->name)
                         && $this->scope->isClosureVar($node->expr->name));
                 $this->scope->setClosureVar($targetName, $holdsClosure);
+                $this->scope->setGeneratorClosureVar($targetName, $holdsClosure && $genClosure);
                 // Preserve the callable's by-reference parameter contract for
                 // direct closure assignments and copies. Dynamic closure calls
                 // otherwise cannot know which arguments must be boxed.
@@ -5733,11 +6807,11 @@ final class Compiler
                 return;
             }
             if ($node->var instanceof Expr\PropertyFetch) {
-                $this->compilePropertyAssign($node->var, $node->expr);
+                $this->compilePropertyAssign($node->var, $node->expr, null, true);
                 return;
             }
             if ($node->var instanceof Expr\StaticPropertyFetch) {
-                $this->compileStaticPropertyAssign($node->var, $node->expr);
+                $this->compileStaticPropertyAssign($node->var, $node->expr, null, true);
                 return;
             }
             if ($node->var instanceof Expr\List_) {
@@ -5889,6 +6963,60 @@ final class Compiler
     }
 
     /**
+     * Materialize the reference box for a by-reference `yield` value.
+     * Leaves an owned TYPE_REF box pointer in RAX. Lvalue forms promote the
+     * underlying storage (variable / array bucket / property / static
+     * property) so writes through the yielded reference reach it; other
+     * expressions use a private temporary box like PHP's temporary reference.
+     */
+    private function emitYieldRefBox(Node $expr): void
+    {
+        $asm = $this->asm;
+        if ($expr instanceof Expr\Variable && is_string($expr->name) && $expr->name !== 'this') {
+            $this->emitBoxVar($expr->name);
+            $this->emitLoadVarRawIntoRax($expr->name);
+            // Give the caller (the yield slot transfer) its own box owner.
+            $this->emitShareRax();
+            return;
+        }
+        if ($expr instanceof Expr\StaticPropertyFetch) {
+            $label = $this->staticPropLabel($expr);
+            if ($label !== null && $expr->class instanceof Node\Name
+                && $expr->name instanceof Node\Identifier) {
+                $className = $this->resolveClassName($expr->class);
+                $propertyName = $expr->name->toString();
+                $meta = $className !== null ? ($this->classes[$className]['staticProps'][$propertyName] ?? null) : null;
+                if ($meta !== null) {
+                    $accessError = $this->propertyAccessError([
+                        'propVisibility' => [$propertyName => $meta['visibility'] ?? 'public'],
+                        'propOwners' => [$propertyName => $meta['owner'] ?? $className],
+                    ], $propertyName, null);
+                    if ($accessError !== null) throw new \RuntimeException($accessError);
+                }
+                $asm->leaRip(X64::RCX, $label);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_prop_ref_ensure');
+                $asm->addImm(X64::RSP, 32);
+                return;
+            }
+        } elseif ($expr instanceof Expr\PropertyFetch) {
+            $this->emitRefPropEnsure($expr);
+            return;
+        } elseif ($expr instanceof Expr\ArrayDimFetch) {
+            $this->emitRefArrayDimBox($expr);
+            return;
+        }
+        // Non-lvalue expression (literal, call, operator): private box holding
+        // an independent value owner; writes through the reference are local.
+        $this->compileExpr($expr);
+        $this->emitShareRax();
+        $asm->movRR(X64::RCX, X64::RAX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_box_ensure');
+        $asm->addImm(X64::RSP, 32);
+    }
+
+    /**
      * Compile `yield [key =>] value`. R13 holds the generator object while a
      * generator body runs. rt_gen_yield saves the yielded pair, suspends the
      * native stack and returns the value sent into the generator.
@@ -5901,6 +7029,7 @@ final class Compiler
             $asm->movImm(X64::RAX, Value::NULL_);
             return;
         }
+        $byRefGen = $this->currentGeneratorByRef;
         $tmp = $this->allocTemps(2);
         [$keySlot, $valSlot] = $tmp;
         if ($node->key !== null) {
@@ -5910,17 +7039,42 @@ final class Compiler
             $asm->movImm(X64::RAX, Value::UNDEF_);
             $asm->movToBp($keySlot, X64::RAX);
         }
-        if ($node->value !== null) {
+        if ($byRefGen) {
+            if ($node->value !== null) {
+                $this->emitYieldRefBox($node->value);
+            } else {
+                $asm->movImm(X64::RAX, Value::NULL_);
+                $asm->movRR(X64::RCX, X64::RAX);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_box_ensure');
+                $asm->addImm(X64::RSP, 32);
+            }
+            $asm->movToBp($valSlot, X64::RAX);
+        } elseif ($node->value !== null) {
             $this->compileExpr($node->value);
+            $asm->movToBp($valSlot, X64::RAX);
         } else {
             $asm->movImm(X64::RAX, Value::NULL_);
+            $asm->movToBp($valSlot, X64::RAX);
         }
-        $asm->movRR(X64::RDX, X64::RAX);
+        $asm->movRFromBp(X64::RDX, $valSlot);
         $asm->movRFromBp(X64::R8, $keySlot);
         $asm->movRR(X64::RCX, X64::R13);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_gen_yield');
         $asm->addImm(X64::RSP, 32);
+        if ($byRefGen) {
+            // OFF_CUR now owns its own share of the box; drop the caller's
+            // temporary owner while preserving the sent value in RAX.
+            $asm->subImm(X64::RSP, 48);
+            $asm->movToRsp32(32, X64::RAX);
+            $asm->movRFromBp(X64::RCX, $valSlot);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_release');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movRFromRsp32(X64::RAX, 32);
+            $asm->addImm(X64::RSP, 48);
+        }
         $this->freeTemps(2);
     }
 
@@ -5937,6 +7091,9 @@ final class Compiler
             $this->unsupported($node);
             $asm->movImm(X64::RAX, Value::NULL_);
             return;
+        }
+        if ($this->currentGeneratorByRef) {
+            throw new \RuntimeException('Cannot use "yield from" inside a by-reference generator');
         }
         $s = $this->scope;
         $tmp = $this->allocTemps(6);
@@ -6104,11 +7261,22 @@ final class Compiler
      */
     private function emitThrowBuiltinError(string $message): void
     {
+        $this->emitThrowBuiltinThrowable('Error', $message);
+    }
+
+    /** Throw a built-in Exception object carrying a plain string message. */
+    private function emitThrowBuiltinException(string $message): void
+    {
+        $this->emitThrowBuiltinThrowable('Exception', $message);
+    }
+
+    private function emitThrowBuiltinThrowable(string $className, string $message): void
+    {
         $asm = $this->asm;
         $msgSlot = $this->allocTemps(1)[0];
         $this->emitLiteralString($message);
         $asm->movToBp($msgSlot, X64::RAX);
-        $errorInfo = $this->classes['Error'] ?? null;
+        $errorInfo = $this->classes[$className] ?? null;
         $propCount = max(2, count($errorInfo['props'] ?? []));
         $asm->movImm(X64::RCX, Value::encodeInt($propCount));
         $asm->subImm(X64::RSP, 32);
@@ -7675,6 +8843,59 @@ final class Compiler
         $target = $node->var;
         $targetVar = $target instanceof Expr\Variable ? $this->varNameOf($target) : null;
 
+        // Property `.=` goes through rt_prop_append2 so a reference-boxed
+        // property keeps its alias and still appends in place (O(n)).
+        $readonlyTarget = false;
+        if ($target instanceof Expr\PropertyFetch) {
+            $pName = $target->name instanceof Node\Identifier ? $target->name->toString() : null;
+            $pCls = $this->inferClass($target->var);
+            $readonlyTarget = $pName !== null && $pCls !== null
+                && !empty($this->classes[$pCls]['readonlyProps'][$pName]);
+        } elseif ($target instanceof Expr\StaticPropertyFetch) {
+            $pName = $target->name instanceof Node\Identifier ? $target->name->toString() : null;
+            $pCls = $target->class instanceof Node\Name ? $this->resolveClassName($target->class) : null;
+            $readonlyTarget = $pName !== null && $pCls !== null
+                && !empty($this->classes[$pCls]['staticReadonlyProps'][$pName]);
+        }
+        if (!$readonlyTarget && $node instanceof Expr\AssignOp\Concat
+            && ($target instanceof Expr\PropertyFetch || $target instanceof Expr\StaticPropertyFetch)) {
+            $addrSlot = $this->emitRefPropSlotAddress($target);
+            if ($addrSlot !== null) {
+                $this->compileExpr($node->expr);
+                $this->convertRaxToString($this->inferClass($node->expr));
+                $rhsSlot = $this->allocTemps(1)[0];
+                $asm->movToBp($rhsSlot, X64::RAX);
+                $asm->movRFromBp(X64::RCX, $addrSlot);
+                $asm->movRFromBp(X64::RDX, $rhsSlot);
+                $asm->call('rt_prop_append2');
+                $this->freeTemps(1);
+                $this->freeTemps(1);
+                return;
+            }
+            if ($target instanceof Expr\PropertyFetch) {
+                $tmp = $this->allocTemps(3);
+                [$objSlot, $nameSlot, $rhsSlot] = $tmp;
+                $this->compileExpr($target->var);
+                $asm->movToBp($objSlot, X64::RAX);
+                if ($target->name instanceof Node\Identifier) {
+                    $this->emitLiteralStringSlot($nameSlot, $target->name->toString());
+                } else {
+                    $this->compileExpr($target->name);
+                    $this->convertRaxToString($this->inferClass($target->name));
+                    $asm->movToBp($nameSlot, X64::RAX);
+                }
+                $this->compileExpr($node->expr);
+                $this->convertRaxToString($this->inferClass($node->expr));
+                $asm->movToBp($rhsSlot, X64::RAX);
+                $asm->movRFromBp(X64::RCX, $objSlot);
+                $asm->movRFromBp(X64::RDX, $nameSlot);
+                $asm->movRFromBp(X64::R8, $rhsSlot);
+                $asm->call('__aot_prop_append_dyn');
+                $this->freeTemps(3);
+                return;
+            }
+        }
+
         // Load current lvalue into RAX.
         if ($targetVar !== null) {
             $this->emitLoadVarIntoRax($targetVar);
@@ -7768,10 +8989,10 @@ final class Compiler
             $this->compileArrayDimAssign($target, null, $this->scope->scratch(7));
         } elseif ($target instanceof Expr\PropertyFetch) {
             $asm->movToBp($this->scope->scratch(7), X64::RAX);
-            $this->compilePropertyAssign($target, null, $this->scope->scratch(7), !$isAppend);
+            $this->compilePropertyAssign($target, null, $this->scope->scratch(7), !$isAppend, !$isAppend);
         } elseif ($target instanceof Expr\StaticPropertyFetch) {
             $asm->movToBp($this->scope->scratch(7), X64::RAX);
-            $this->compileStaticPropertyAssign($target, null, $this->scope->scratch(7), !$isAppend);
+            $this->compileStaticPropertyAssign($target, null, $this->scope->scratch(7), !$isAppend, !$isAppend);
         }
     }
 
@@ -7837,7 +9058,7 @@ final class Compiler
      * Returns the number of bytes the caller must pop (shadow space + extra
      * stack args + alignment padding) after the call returns.
      */
-    private function emitCallArgs(array $args, array $regs, ?int $targetParams = null, ?array $paramNames = null, bool $variadic = false, ?array $byRef = null): int
+    private function emitCallArgs(array $args, array $regs, ?int $targetParams = null, ?array $paramNames = null, bool $variadic = false, ?array $byRef = null, ?int $dynMaskSlot = null): int
     {
         $asm = $this->asm;
         $args = array_values($args);
@@ -7852,7 +9073,7 @@ final class Compiler
             if ($targetParams !== null && $targetParams > $n) $total = $targetParams;
             // Variadic callees scan for a trailing UNDEF sentinel.
             if ($variadic) $total = max($n, $targetParams ?? 0) + 1;
-            return $this->emitCallArgsSlots($args, $regs, $total, true, $byRef ?? []);
+            return $this->emitCallArgsSlots($args, $regs, $total, true, $byRef ?? [], $dynMaskSlot);
         }
 
         // Named arguments: map each Arg to its parameter index.
@@ -8032,7 +9253,7 @@ final class Compiler
      * ($positional = true) the array is a 0-based list of Arg nodes; in slot
      * mode it is an index => Arg map and gaps become the UNDEF sentinel.
      */
-    private function emitCallArgsSlots(array $args, array $regs, int $total, bool $positional, array $byRef = []): int
+    private function emitCallArgsSlots(array $args, array $regs, int $total, bool $positional, array $byRef = [], ?int $dynMaskSlot = null): int
     {
         $asm = $this->asm;
         $regCount = count($regs);
@@ -8055,7 +9276,68 @@ final class Compiler
         $written = [];
         foreach ($args as $i => $arg) {
             if (!is_int($i) || $i < 0 || $i >= $total) continue;
-            if ($arg instanceof Node\Arg) {
+            if ($arg instanceof Node\Arg && $dynMaskSlot !== null && $positional
+                && $arg->name === null && !$arg->unpack && $i < 32) {
+                // Dynamically typed closure call: the callee's by-reference
+                // parameter mask lives in the closure header, so decide at run
+                // time whether this argument is passed as a shared box.
+                $bit = 1 << $i;
+                if ($arg->value instanceof Expr\Variable && is_string($arg->value->name)
+                    && $arg->value->name !== 'this') {
+                    $vname = $arg->value->name;
+                    // Box unconditionally so the compile-time boxed state stays
+                    // accurate on both branches; value reads dereference it.
+                    $this->emitBoxVar($vname);
+                    foreach ($this->scope->getConstRefAliases($vname) as $aliasName) {
+                        $this->scope->setConstString($aliasName, null);
+                        $this->scope->setConstArray($aliasName, null);
+                        $this->scope->setConstInt($aliasName, null);
+                    }
+                    $normal = $this->scope->label('dynref_val');
+                    $done = $this->scope->label('dynref_done');
+                    $asm->movRFromBp(X64::R10, $dynMaskSlot);
+                    $asm->movR32FromMem32(X64::R10, X64::R10, Value::CLOSURE_BYREF_OFFSET);
+                    $asm->andImm(X64::R10, $bit);
+                    $asm->je($normal);
+                    $this->emitLoadVarRawIntoRax($vname);
+                    $asm->jmp($done);
+                    $asm->label($normal);
+                    $this->compileExpr($arg->value);
+                    $asm->label($done);
+                } elseif ($this->isByRefLvalueNode($arg->value)) {
+                    if ($arg->value instanceof Expr\ArrayDimFetch
+                        && $arg->value->var instanceof Expr\Variable
+                        && is_string($arg->value->var->name)) {
+                        $baseName = $arg->value->var->name;
+                        foreach ($this->scope->getConstRefAliases($baseName) as $aliasName) {
+                            $this->scope->setConstString($aliasName, null);
+                            $this->scope->setConstArray($aliasName, null);
+                            $this->scope->setConstInt($aliasName, null);
+                        }
+                    }
+                    $guardSlot = $this->allocTemps(1)[0];
+                    $asm->movImm(X64::RAX, Value::encodeInt(0));
+                    $asm->movToBp($guardSlot, X64::RAX);
+                    $normal = $this->scope->label('dynref_lv_val');
+                    $done = $this->scope->label('dynref_lv_done');
+                    $asm->movRFromBp(X64::R10, $dynMaskSlot);
+                    $asm->movR32FromMem32(X64::R10, X64::R10, Value::CLOSURE_BYREF_OFFSET);
+                    $asm->andImm(X64::R10, $bit);
+                    $asm->je($normal);
+                    $asm->movImm(X64::RAX, Value::encodeInt(1));
+                    $asm->movToBp($guardSlot, X64::RAX);
+                    $boxSlot = $this->emitByRefLvalueBind($arg->value, $fixups, $guardSlot);
+                    $asm->movRFromBp(X64::RAX, $boxSlot);
+                    $asm->jmp($done);
+                    $asm->label($normal);
+                    $this->compileExpr($arg->value);
+                    $asm->label($done);
+                } else {
+                    // Non-lvalue expression: pass the raw value; the callee
+                    // boxes it on entry when the parameter is by-reference.
+                    $this->compileExpr($arg->value);
+                }
+            } elseif ($arg instanceof Node\Arg) {
                 $isByRefArg = !empty($byRef[$i])
                     || (isset($byRef['variadic_from']) && $i >= $byRef['variadic_from']);
                 if ($isByRefArg && $arg->value instanceof Expr\Variable && is_string($arg->value->name)) {
@@ -8125,7 +9407,7 @@ final class Compiler
      * pointer to the callee, and record a post-call writeback fixup.
      * Returns the temp slot holding the box pointer.
      */
-    private function emitByRefLvalueBind(Node $lv, array &$fixups): int
+    private function emitByRefLvalueBind(Node $lv, array &$fixups, ?int $guardSlot = null): int
     {
         $asm = $this->asm;
         if ($lv instanceof Expr\PropertyFetch) {
@@ -8134,7 +9416,7 @@ final class Compiler
             $propertyName = $lv->name instanceof Node\Identifier
                 ? $lv->name->toString()
                 : $this->constStringOf($lv->name);
-            if ($lv->var instanceof Expr\Variable && is_string($lv->var->name)
+            if ($guardSlot === null && $lv->var instanceof Expr\Variable && is_string($lv->var->name)
                 && $propertyName !== null) {
                 $identity = 'property:' . $lv->var->name . ':' . $propertyName;
                 foreach ($fixups as $existing) {
@@ -8148,19 +9430,19 @@ final class Compiler
             $this->compileExpr($lv->var);
             $asm->movToBp($objSlot, X64::RAX);
             $refVar = '__aot_ref_' . ($this->anonCounter++);
-            $this->scope->aliasSlot($refVar, $objSlot);
+            $this->scope->aliasBorrowedSlot($refVar, $objSlot);
             $cls = $this->inferClass($lv->var);
             if ($cls !== null) $this->scope->setType($refVar, $cls);
             $synth = new Expr\PropertyFetch(new Expr\Variable($refVar), $lv->name);
             $this->compileExpr($synth);
             $this->emitMakeBoxFromRax($boxSlot);
-            $fixups[] = ['kind' => 'lv', 'lv' => $synth, 'box' => $boxSlot, 'identity' => $identity];
+            $fixups[] = ['kind' => 'lv', 'lv' => $synth, 'box' => $boxSlot, 'identity' => $identity, 'guard' => $guardSlot];
             return $boxSlot;
         }
         if ($lv instanceof Expr\StaticPropertyFetch) {
             $staticLabel = $this->staticPropLabel($lv);
             $identity = $staticLabel !== null ? 'static:' . $staticLabel : null;
-            if ($identity !== null) {
+            if ($guardSlot === null && $identity !== null) {
                 foreach ($fixups as $existing) {
                     if (($existing['identity'] ?? null) === $identity) return $existing['box'];
                 }
@@ -8168,7 +9450,7 @@ final class Compiler
             $boxSlot = $this->allocTemps(1)[0];
             $this->compileExpr($lv);
             $this->emitMakeBoxFromRax($boxSlot);
-            $fixups[] = ['kind' => 'lv', 'lv' => $lv, 'box' => $boxSlot, 'identity' => $identity];
+            $fixups[] = ['kind' => 'lv', 'lv' => $lv, 'box' => $boxSlot, 'identity' => $identity, 'guard' => $guardSlot];
             return $boxSlot;
         }
         // ArrayDimFetch: detach the container chain once, then preserve an
@@ -8209,6 +9491,13 @@ final class Compiler
         $asm->movToBp($baseSlot, X64::RAX);
         // Persist any COW-detached parent chain before the next argument runs.
         $this->emitLValueRawStore($lv->var, $baseSlot);
+        // The bucket now owns its own box reference; the fresh temporary
+        // owner in boxSlot is no longer needed (the slot keeps a borrowed
+        // pointer for passing to the callee).
+        $asm->movRFromBp(X64::RCX, $boxSlot);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
         $fixups[] = ['kind' => 'keep'];
         $asm->jmp($done);
         $asm->label($found);
@@ -8246,11 +9535,32 @@ final class Compiler
         $asm->movToBp($retSlot, X64::RAX);
         foreach ($fixups as $f) {
             if ($f['kind'] === 'keep') continue;
+            $guardSkip = null;
+            if (isset($f['guard'])) {
+                $guardSkip = $this->scope->label('byref_fix_skip');
+                $asm->movRFromBp(X64::R10, $f['guard']);
+                // The guard slot holds a tagged value (encodeInt(0) == 1 is
+                // non-zero), so test against the tagged zero explicitly.
+                $asm->cmpImm(X64::R10, Value::encodeInt(0));
+                $asm->je($guardSkip);
+            }
             $valSlot = $this->allocTemps(1)[0];
             $asm->movRFromBp(X64::R10, $f['box']);
             $asm->movRFromMem32(X64::R11, X64::R10, Value::REF_VALUE_OFFSET);
+            // Move the payload owner out of the temporary box: clear the
+            // box payload so releasing the box below cannot double-release
+            // the value now stored in the lvalue.
+            $asm->movImm(X64::R10, Value::NULL_);
+            $asm->movRFromBp(X64::R9, $f['box']);
+            $asm->movMem32FromR(X64::R9, Value::REF_VALUE_OFFSET, X64::R10);
             $asm->movToBp($valSlot, X64::R11);
             $this->emitLValueRawStore($f['lv'], $valSlot);
+            // Drop the temporary box owner (its payload is already NULL).
+            $asm->movRFromBp(X64::RCX, $f['box']);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_release');
+            $asm->addImm(X64::RSP, 32);
+            if ($guardSkip !== null) $asm->label($guardSkip);
         }
         $asm->movRFromBp(X64::RAX, $retSlot);
         if ($this->tempTop > $tempBase) $this->tempTop = $tempBase;
@@ -8306,7 +9616,7 @@ final class Compiler
                 $this->compileExpr($node->var);
                 $this->asm->movToBp($tmp, X64::RAX);
                 $cap = '__aot_fc_recv_' . ($this->anonCounter++);
-                $this->scope->aliasSlot($cap, $tmp);
+                $this->scope->aliasBorrowedSlot($cap, $tmp);
                 $uses[] = new Node\ClosureUse(new Expr\Variable($cap));
                 $call = new Expr\MethodCall(
                     new Expr\Variable($cap),
@@ -8327,9 +9637,68 @@ final class Compiler
             'params' => $params,
             'uses'   => $uses,
             'stmts'  => [new Stmt\Return_($call)],
+            'byRef'  => true,
         ]);
+        // The forwarding wrapper keeps its variadic signature, but a by-ref
+        // target parameter must still receive the caller's shared box: record
+        // the target's parameter mask in the wrapper's closure header.
+        $fcMask = $this->firstClassByRefMask($node);
+        if ($fcMask !== null) {
+            $closure->setAttribute('aot_fc_byref_mask', $fcMask);
+        }
         $this->compileClosureCreate($closure);
         if ($tmp !== null) $this->freeTemps(1);
+    }
+
+    /** Convert paramByRefFlags() output into a closure-header bitmask. */
+    private function byRefFlagsToMask(array $flags): int
+    {
+        $mask = 0;
+        foreach ($flags as $idx => $flag) {
+            if (!$flag) continue;
+            if ($idx === 'variadic_from') {
+                for ($b = (int) $flag; $b < 32; $b++) $mask |= (1 << $b);
+            } elseif (is_int($idx) && $idx < 32) {
+                $mask |= (1 << $idx);
+            }
+        }
+        return $mask;
+    }
+
+    /**
+     * Statically known by-reference parameter mask of a first-class callable
+     * target. Returns null when the target signature cannot be resolved, or
+     * when it has no by-reference parameters.
+     */
+    private function firstClassByRefMask(Node $node): ?int
+    {
+        $flags = null;
+        if ($node instanceof Expr\FuncCall && $node->name instanceof Node\Name) {
+            $lower = strtolower($node->name->toString());
+            $nsAttr = $node->name->getAttribute('namespacedName');
+            if ($nsAttr instanceof Node\Name) {
+                $nsLower = strtolower($nsAttr->toString());
+                if (isset($this->functions[$nsLower])) $lower = $nsLower;
+            }
+            if (!isset($this->functions[$lower])) return null;
+            $flags = $this->functionParamByRef[$lower] ?? [];
+        } elseif ($node instanceof Expr\StaticCall && $node->class instanceof Node\Name
+            && $node->name instanceof Node\Identifier) {
+            $cls = $this->resolveClassName($node->class);
+            if ($cls === null) return null;
+            $meta = $this->classes[$cls]['methods'][strtolower($node->name->toString())] ?? null;
+            if ($meta === null) return null;
+            $flags = $this->paramByRefFlags($meta['params'] ?? []);
+        } elseif ($node instanceof Expr\MethodCall && $node->name instanceof Node\Identifier) {
+            $cls = $this->inferClass($node->var);
+            if ($cls === null) return null;
+            $meta = $this->classes[$cls]['methods'][strtolower($node->name->toString())] ?? null;
+            if ($meta === null) return null;
+            $flags = $this->paramByRefFlags($meta['params'] ?? []);
+        }
+        if ($flags === null) return null;
+        $mask = $this->byRefFlagsToMask($flags);
+        return $mask !== 0 ? $mask : null;
     }
 
     /**
@@ -8384,7 +9753,7 @@ final class Compiler
         }
     }
 
-    private function compileFuncCall(Expr\FuncCall $node): void
+    private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): void
     {
         $asm = $this->asm;
         if ($this->isFirstClassCallable($node->args)) {
@@ -8399,7 +9768,7 @@ final class Compiler
             $constFn = $this->constStringOf($node->name);
             if ($constFn !== null && $constFn !== '') {
                 $this->compileFuncCall(new Expr\FuncCall(
-                    new Node\Name(ltrim($constFn, '\\')), $node->args));
+                    new Node\Name(ltrim($constFn, '\\')), $node->args), $wantRef);
                 return;
             }
             $varCls = $this->inferClass($node->name);
@@ -8408,7 +9777,7 @@ final class Compiler
                 $slot = $this->allocTemps(1)[0];
                 $this->compileExpr($node->name);
                 $asm->movToBp($slot, X64::RAX);
-                if (!$this->emitMethodCallOnSlot('__invoke', $node->args, $slot, $varCls)) {
+                if (!$this->emitMethodCallOnSlot('__invoke', $node->args, $slot, $varCls, $wantRef)) {
                     $this->unsupported($node);
                     $asm->movImm(X64::RAX, Value::NULL_);
                 }
@@ -8457,7 +9826,7 @@ final class Compiler
                     $asm->addImm(X64::RSP, 32);
                     $asm->testRR(X64::RAX, X64::RAX);
                     $asm->je($nextFn);
-                    $this->compileFuncCall(new Expr\FuncCall(new Node\Name($fnName), $node->args));
+                    $this->compileFuncCall(new Expr\FuncCall(new Node\Name($fnName), $node->args), $wantRef);
                     $asm->jmp($done);
                     $asm->label($nextFn);
                 }
@@ -8481,20 +9850,28 @@ final class Compiler
                 $asm->call('rt_apply_meth');
                 $asm->addImm(X64::RSP, 32);
                 $this->freeTemps(2);
+                $this->emitCallResultPrepare($wantRef);
+                $this->emitTempAdoptRax();
                 $asm->jmp($done);
             } else {
                 $byRef = ($node->name instanceof Expr\Variable && is_string($node->name->name))
                     ? $this->scope->getCallableByRef($node->name->name)
                     : null;
                 $frame = $this->emitCallArgs(
-                    $node->args, [X64::RDX, X64::R8, X64::R9], 8, null, true, $byRef
+                    $node->args, [X64::RDX, X64::R8, X64::R9], 8, null, true, $byRef,
+                    $byRef === null ? $slot : null
                 );
+                $fix = $this->pendingRefFixups;
+                $fixBase = $this->pendingRefTempBase;
                 $asm->movRFromBp(X64::R11, $slot);
                 $asm->movRFromMem32(X64::R10, X64::R11, Value::CLOSURE_CODE_OFFSET); // codeptr
                 $asm->movRR(X64::RCX, X64::R11);           // $this = closure obj
                 $asm->callReg(X64::R10);
                 $asm->addImm(X64::RSP, $frame);
+                if (!empty($fix)) $this->emitByRefFixups($fix, $fixBase);
                 $this->freeTemps(1);
+                $this->emitCallResultPrepare($wantRef);
+                $this->emitTempAdoptRax();
                 $asm->jmp($done);
             }
 
@@ -8503,6 +9880,10 @@ final class Compiler
                 if ($arg instanceof Node\Arg) $this->compileExpr($arg->value);
             }
             $asm->movImm(X64::RAX, Value::NULL_);
+            if ($wantRef) {
+                $this->emitCallResultPrepare(true);
+                $this->emitTempAdoptRax();
+            }
             $asm->label($done);
             return;
         }
@@ -8514,6 +9895,16 @@ final class Compiler
         if ($nsAttr instanceof Node\Name) {
             $nsLower = strtolower($nsAttr->toString());
             if (isset($this->functions[$nsLower])) $name = $nsLower;
+        }
+
+        // Mid-execution unreachable-cycle collection. User declarations win
+        // just like other builtin names.
+        if ($name === 'gc_collect_cycles' && !isset($this->functions[$name])
+            && count($node->args) === 0) {
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_gc_collect');
+            $asm->addImm(X64::RSP, 32);
+            return;
         }
 
         // Compile-time lowering of the two regex patterns used by the
@@ -8581,6 +9972,15 @@ final class Compiler
             '__aot_file_write'=> 'rt_file_write',
             '__aot_file_exists'=> 'rt_file_exists',
             '__aot_file_size' => 'rt_file_size',
+            '__aot_fd_open'   => 'rt_fd_open_read',
+            '__aot_fd_close'  => 'rt_fd_close',
+            '__aot_poll_read' => 'rt_fd_poll_read',
+            '__aot_poll_wait' => 'rt_fd_poll_wait_many',
+            '__aot_pipe_new'  => 'rt_pipe_new',
+            '__aot_pipe_read_fd' => 'rt_pipe_read_fd',
+            '__aot_pipe_write_fd' => 'rt_pipe_write_fd',
+            '__aot_fd_write'  => 'rt_fd_write',
+            '__aot_fd_read'   => 'rt_fd_read',
             '__aot_cmdline'   => 'rt_cmdline',
             '__aot_cwd'       => 'rt_cwd',
             '__aot_realpath'  => 'rt_realpath',
@@ -8591,6 +9991,10 @@ final class Compiler
             '__aot_array_pop_fix' => 'rt_array_pop_fix',
             '__aot_array_last_key' => 'rt_array_last_key',
             '__aot_mem' => 'rt_mem_total',
+            '__aot_obj_refs' => 'rt_obj_refs',
+            '__aot_bump_chunks' => 'rt_bump_chunks',
+            '__aot_bump_trim' => 'rt_bump_trim',
+            '__aot_linux_trim' => 'rt_linux_trim',
             '__aot_cow_bytes' => 'rt_cow_bytes',
             '__aot_cow_count' => 'rt_cow_count',
             '__aot_array_cur' => 'rt_array_cur',
@@ -8607,6 +10011,12 @@ final class Compiler
             '__aot_gen_send' => 'rt_gen_send',
             '__aot_gen_throw' => 'rt_gen_throw',
             '__aot_gen_getreturn' => 'rt_gen_getreturn',
+            '__aot_gen_close' => 'rt_gen_close',
+            '__aot_thread_spawn' => 'rt_thread_spawn',
+            '__aot_thread_yield' => 'rt_thread_yield',
+            '__aot_thread_release' => 'rt_thread_release',
+            '__aot_thread_reap_detached' => 'rt_thread_reap_all',
+            '__aot_thread_id' => 'rt_thread_id',
         ];
         $spread = $this->hasSpreadArgs($node->args);
 
@@ -8633,7 +10043,7 @@ final class Compiler
                         $builtinFns = [
                             'strlen', 'count', 'function_exists', 'class_exists',
                             'interface_exists', 'trait_exists', 'enum_exists',
-                            'define', 'defined', 'constant',
+                            'define', 'defined', 'constant', 'gc_collect_cycles',
                         ];
                         $exists = in_array($lowerSym, $builtinFns, true);
                     }
@@ -8736,7 +10146,7 @@ final class Compiler
             if ($this->compileClassIntrospection($node, $name)) return;
         }
         if (($name === 'call_user_func' || $name === 'call_user_func_array') && !$spread) {
-            if ($this->compileCallUserFunc($node, $name === 'call_user_func_array')) return;
+            if ($this->compileCallUserFunc($node, $name === 'call_user_func_array', $wantRef)) return;
         }
 
         // strval($object) with __toString(): call the magic method directly.
@@ -8839,9 +10249,12 @@ final class Compiler
         if (isset($this->functions[$name])) {
             if (!$spread) $this->validateKnownFunctionArgumentTypes($name, $node->args);
             $variadic = $this->functionVariadic[$name] ?? false;
+            $fnReturnsRef = !empty($this->functionReturnsByRef[$name]);
             if ($spread) {
                 $this->emitApplyFn($this->functions[$name], $node->args,
                     $this->functionParamCounts[$name] ?? 0, $variadic);
+                if ($wantRef || $fnReturnsRef) $this->emitCallResultPrepare($wantRef);
+                $this->emitTempAdoptRax();
                 return;
             }
             $frame = $this->emitCallArgs($node->args, [X64::RCX, X64::RDX, X64::R8, X64::R9],
@@ -8852,11 +10265,21 @@ final class Compiler
             $asm->call($this->functions[$name]);
             $asm->addImm(X64::RSP, $frame);
             if (!empty($fix)) $this->emitByRefFixups($fix, $fixBase);
+            // Reference-returning functions leave a TYPE_REF box in RAX;
+            // convert it for value contexts (or keep/wrap it for `=&`).
+            if ($wantRef || $fnReturnsRef) $this->emitCallResultPrepare($wantRef);
+            // User functions return an owned value under the unified return
+            // contract; the call expression adopts it as a temporary owner.
+            $this->emitTempAdoptRax();
             return;
         }
 
         $this->unsupported($node);
         $asm->movImm(X64::RAX, Value::NULL_);
+        if ($wantRef) {
+            $this->emitCallResultPrepare(true);
+            $this->emitTempAdoptRax();
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -8917,6 +10340,7 @@ final class Compiler
             // A by-reference array item must store the shared TYPE_REF box,
             // not the variable's current value. Otherwise later writes through
             // either alias are invisible to the array (and COW copies).
+            $itemMark = $this->emitTempMark();
             if (!empty($item->byRef)) {
                 if (!($item->value instanceof Expr\Variable) || !is_string($item->value->name)) {
                     throw new \RuntimeException('By-reference array items currently require a simple variable');
@@ -8936,6 +10360,9 @@ final class Compiler
                 $asm->call('rt_array_append_arr');
                 $asm->addImm(X64::RSP, 32);
                 $asm->movToBp($arrSlot, X64::RAX);
+                // The container acquired its own shared owner; release any
+                // temporary owner carried by the item expression.
+                $this->emitTempRestoreMark($itemMark);
                 continue;
             }
             $asm->movRR(X64::R8, X64::RAX);
@@ -8945,6 +10372,7 @@ final class Compiler
             $asm->call(!empty($item->byRef) ? 'rt_array_bind_ref' : 'rt_array_set');
             $asm->addImm(X64::RSP, 32);
             $asm->movToBp($arrSlot, X64::RAX);
+            $this->emitTempRestoreMark($itemMark);
         }
         $this->arrayBuildDepth--;
         $asm->movRFromBp(X64::RAX, $arrSlot);
@@ -9061,8 +10489,7 @@ final class Compiler
                 $asm->subImm(X64::RSP, 32);
                 $asm->call('rt_array_ref_at');
                 $asm->addImm(X64::RSP, 32);
-                $this->emitStoreRaxRawToVar($target->name);
-                $s->markBoxed($target->name);
+                $this->emitStoreBoxPtrToVar($target->name, false);
                 $asm->jmp($refKeyDone);
                 $asm->label($missingRefKey);
                 // A missing destructured bucket must become a real reference
@@ -9073,6 +10500,8 @@ final class Compiler
                 $asm->subImm(X64::RSP, 32);
                 $asm->call('rt_box_arg');
                 $asm->addImm(X64::RSP, 32);
+                $freshBoxSlot = $this->allocTemps(1)[0];
+                $asm->movToBp($freshBoxSlot, X64::RAX);
                 $asm->movRR(X64::R8, X64::RAX);
                 $asm->movRFromBp(X64::RCX, $arrSlot);
                 $asm->movRFromBp(X64::RDX, $keySlot);
@@ -9080,6 +10509,12 @@ final class Compiler
                 $asm->call('rt_array_bind_ref');
                 $asm->addImm(X64::RSP, 32);
                 $asm->movToBp($arrSlot, X64::RAX);
+                // The bucket acquired its own box owner; release the fresh
+                // temporary owner before binding the variable by borrow.
+                $asm->movRFromBp(X64::RCX, $freshBoxSlot);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_release');
+                $asm->addImm(X64::RSP, 32);
                 // Reload the inserted bucket box for the destructured variable.
                 $asm->movRFromBp(X64::RCX, $arrSlot);
                 $asm->movRFromBp(X64::RDX, $keySlot);
@@ -9091,9 +10526,9 @@ final class Compiler
                 $asm->subImm(X64::RSP, 32);
                 $asm->call('rt_array_ref_at');
                 $asm->addImm(X64::RSP, 32);
-                $this->emitStoreRaxRawToVar($target->name);
+                $this->emitStoreBoxPtrToVar($target->name, false);
+                $this->freeTemps(1);
                 $asm->label($refKeyDone);
-                $s->markBoxed($target->name);
                 // The destructured variable now aliases an array bucket;
                 // detach its previous fact/alias state like a direct by-ref loop.
                 $s->unlinkConstRefAlias($target->name);
@@ -9184,6 +10619,7 @@ final class Compiler
     private function compileArrayDimAssign(Expr\ArrayDimFetch $target, ?Node $valueExpr, ?int $valueSlot = null): void
     {
         $asm = $this->asm;
+        $dimMark = $this->emitTempMark();
         $baseCls = $this->inferClass($target->var);
         if ($this->implementsInterface($baseCls, 'ArrayAccess')) {
             $tmp = $this->allocTemps(3);
@@ -9206,6 +10642,7 @@ final class Compiler
             $asm->movToBp($valSlot, X64::RAX);
             $this->emitCallOnObjSlots('offsetSet', $objSlot, [$keySlot, $valSlot]);
             $asm->movRFromBp(X64::RAX, $valSlot);
+            $this->emitTempRestoreMark($dimMark);
             $this->freeTemps(3);
             return;
         }
@@ -9297,6 +10734,7 @@ final class Compiler
             $asm->addImm(X64::RSP, 32);
             $asm->movToBp($baseSlot, X64::RAX);
             $this->emitLValueRawStore($target->var, $baseSlot);
+            $this->emitTempRestoreMark($dimMark);
             $asm->movRFromBp(X64::RAX, $valSlot);
         } else {
             $asm->movRFromBp(X64::RCX, $baseSlot);
@@ -9307,6 +10745,7 @@ final class Compiler
             $asm->addImm(X64::RSP, 32);
             $asm->movToBp($baseSlot, X64::RAX);
             $this->emitLValueRawStore($target->var, $baseSlot);
+            $this->emitTempRestoreMark($dimMark);
             $asm->movRFromBp(X64::RAX, $valSlot);
         }
         $this->freeTemps(3);
@@ -9379,6 +10818,10 @@ final class Compiler
         $asm->call('rt_object_new');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp($objSlot, X64::RAX);
+        // The fresh object owner lives in a temporary slot until the enclosing
+        // expression consumes or discards it; constructor exceptions then
+        // release it through normal frame cleanup.
+        $this->emitTempAdoptRax();
 
         // Write the runtime class id in the object header.
         $classId = $this->classes[$className]['classId'] ?? Value::encodeInt(0);
@@ -9499,6 +10942,7 @@ final class Compiler
         $asm->call('rt_object_new');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp($objSlot, X64::RAX);
+        $this->emitTempAdoptRax();
 
         // Copy the runtime class id from $this into the new object.
         $asm->movRFromBp(X64::R10, $thisSlot);
@@ -9671,6 +11115,7 @@ final class Compiler
         $asm->call('rt_object_new');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp($objSlot, X64::RAX);
+        $this->emitTempAdoptRax();
 
         // Copy LSB class id into the new object.
         $asm->movRFromBp(X64::R11, $clsSlot);
@@ -9818,6 +11263,7 @@ final class Compiler
         $asm->call('rt_clone_object');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp($newSlot, X64::RAX);
+        $this->emitTempAdoptRax();
         if (isset($this->methodSlots['__clone'])) {
             $skip = $this->scope->label('clone_noclone');
             $asm->movRFromBp(X64::R10, $newSlot);
@@ -9895,7 +11341,8 @@ final class Compiler
             return;
         }
         $asm->leaRip(X64::R10, $label);
-        $asm->movRFromMem0(X64::RAX, X64::R10);
+        $asm->movRFromMem0(X64::RCX, X64::R10);
+        $asm->call('rt_prop_read');
     }
 
     private function validateKnownStaticPropertyClassAssignment(Expr\StaticPropertyFetch $target, ?Node $valueExpr): void
@@ -9918,7 +11365,7 @@ final class Compiler
         );
     }
 
-    private function compileStaticPropertyAssign(Expr\StaticPropertyFetch $target, ?Node $valueExpr, ?int $valueSlot = null, bool $share = true): void
+    private function compileStaticPropertyAssign(Expr\StaticPropertyFetch $target, ?Node $valueExpr, ?int $valueSlot = null, bool $share = true, bool $releaseOld = true): void
     {
         $asm = $this->asm;
         $label = $this->staticPropLabel($target);
@@ -9947,29 +11394,25 @@ final class Compiler
         } else {
             $asm->movImm(X64::RAX, Value::NULL_);
         }
-        // Preserve the incoming value across release. Transfer writes also
-        // drop the old cell owner, unless the pointers are identical.
+        // Both transfer and shared writes treat self-assignment as a no-op.
+        // Shared writes acquire the new owner before releasing the old cell so
+        // a borrowed RHS from inside the old value stays alive.
+        $done = $this->scope->label('static_prop_done');
+        if ($share) $this->emitShareRax();
         $asm->subImm(X64::RSP, 48);
         $asm->movToRsp32(32, X64::RAX);
-        $asm->leaRip(X64::R10, $label);
-        $asm->movRFromMem0(X64::RCX, X64::R10);
-        if (!$share) {
-            $same = $this->scope->label('static_prop_transfer_same');
-            $asm->movRFromRsp32(X64::R11, 32);
-            $asm->cmpRR(X64::RCX, X64::R11);
-            $asm->je($same);
+        $asm->leaRip(X64::RCX, $label);
+        $asm->movRFromRsp32(X64::RDX, 32);
+        if (!$share && $releaseOld) {
+            $asm->movRFromMem0(X64::R11, X64::RCX);
+            $asm->cmpRR(X64::R11, X64::RDX);
+            $asm->je($done);
         }
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
-        $asm->addImm(X64::RSP, 32);
-        if (!$share) $asm->label($same);
+        $asm->movImm(X64::R8, ($share || $releaseOld) ? 1 : 0);
+        $asm->call('rt_prop_store');
+        $asm->label($done);
         $asm->movRFromRsp32(X64::RAX, 32);
         $asm->addImm(X64::RSP, 48);
-        // The static property cell becomes an owner of a heap value
-        // unless the value already belongs to this write (ownership transfer).
-        if ($share) $this->emitShareRax();
-        $asm->leaRip(X64::R10, $label);
-        $asm->movMem0FromR(X64::R10, X64::RAX);
     }
 
     /** Return an access error for a statically known instance property. */
@@ -10061,7 +11504,8 @@ final class Compiler
                         }
                     } else {
                         $asm->movRFromBp(X64::R10, $tmp[0]);
-                        $asm->movRFromMem32(X64::RAX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
+                        $asm->movRFromMem32(X64::RCX, X64::R10, Value::OBJECT_PROPERTIES_OFFSET + $slot * 8);
+                        $asm->call('rt_prop_read');
                     }
                     $asm->jmp($done);
                     $asm->label($next);
@@ -10111,7 +11555,8 @@ final class Compiler
             }
             $off = Value::OBJECT_PROPERTIES_OFFSET + $info['propIndex'][$propName] * 8;
             $this->compileExpr($node->var);            // RAX = object ptr
-            $asm->movRFromMem32(X64::RAX, X64::RAX, $off);
+            $asm->movRFromMem32(X64::RCX, X64::RAX, $off);
+            $asm->call('rt_prop_read');
             return;
         }
         if ($this->hasMethod($cls, '__get')) {
@@ -10159,7 +11604,29 @@ final class Compiler
         );
     }
 
-    private function compilePropertyAssign(Expr\PropertyFetch $target, ?Node $valueExpr, ?int $valueSlot = null, bool $share = true): void
+    /** Store an owned value through a declared property slot (ref-box aware). */
+    private function emitPropertySlotStore(int $objSlot, int $off, int $valSlot, bool $share, bool $releaseOld): void
+    {
+        $asm = $this->asm;
+        $done = $this->scope->label('prop_slot_store_done');
+        $asm->subImm(X64::RSP, 48);
+        $asm->movToRsp32(32, X64::RAX);
+        $asm->movRFromBp(X64::RCX, $objSlot);
+        $asm->lea(X64::RCX, X64::RCX, $off);
+        $asm->movRFromBp(X64::RDX, $valSlot);
+        if (!$share && $releaseOld) {
+            $asm->movRFromMem0(X64::R11, X64::RCX);
+            $asm->cmpRR(X64::R11, X64::RDX);
+            $asm->je($done);
+        }
+        $asm->movImm(X64::R8, ($share || $releaseOld) ? 1 : 0);
+        $asm->call('rt_prop_store');
+        $asm->label($done);
+        $asm->movRFromRsp32(X64::RAX, 32);
+        $asm->addImm(X64::RSP, 48);
+    }
+
+    private function compilePropertyAssign(Expr\PropertyFetch $target, ?Node $valueExpr, ?int $valueSlot = null, bool $share = true, bool $releaseOld = true): void
     {
         $asm = $this->asm;
         $propName = $target->name instanceof Node\Identifier
@@ -10268,28 +11735,7 @@ final class Compiler
                             $asm->addImm(X64::RSP, 32);
                             $this->emitThrowMessage("Cannot modify readonly property {$cls}::\${$name}");
                         } else {
-                            if ($share) {
-                                $asm->movRFromBp(X64::R10, $objSlot);
-                                $asm->movRFromMem32(X64::RCX, X64::R10, $off);
-                                $asm->subImm(X64::RSP, 32);
-                                $asm->call('rt_release');
-                                $asm->addImm(X64::RSP, 32);
-                            } else {
-                                // Transfer writes also replace the old property owner.
-                                $same = $this->scope->label('dyn_prop_transfer_same');
-                                $asm->movRFromBp(X64::R10, $objSlot);
-                                $asm->movRFromMem32(X64::RCX, X64::R10, $off);
-                                $asm->movRFromBp(X64::R11, $valSlot);
-                                $asm->cmpRR(X64::RCX, X64::R11);
-                                $asm->je($same);
-                                $asm->subImm(X64::RSP, 32);
-                                $asm->call('rt_release');
-                                $asm->addImm(X64::RSP, 32);
-                                $asm->label($same);
-                            }
-                            $asm->movRFromBp(X64::R10, $objSlot);
-                            $asm->movRFromBp(X64::R11, $valSlot);
-                            $asm->movMem32FromR(X64::R10, $off, X64::R11);
+                            $this->emitPropertySlotStore($objSlot, $off, $valSlot, $share, $releaseOld);
                         }
                     }
                     $asm->jmp($done);
@@ -10334,12 +11780,8 @@ final class Compiler
                 $asm->movRFromMem32(X64::R11, X64::R10, $off);
                 $asm->cmpImm(X64::R11, Value::UNDEF_);
                 $asm->jne($err);
-                if ($share) {
-                    $this->emitShareSlot($valSlot);
-                    // emitShareSlot may clobber volatile registers. Reload the
-                    // receiver before writing the first initialized value.
-                    $asm->movRFromBp(X64::R10, $objSlot);
-                }
+                if ($share) $this->emitShareSlot($valSlot);
+                $asm->movRFromBp(X64::R10, $objSlot);
                 $asm->movRFromBp(X64::R11, $valSlot);
                 $asm->movMem32FromR(X64::R10, $off, X64::R11);
                 $asm->jmp($done);
@@ -10347,28 +11789,7 @@ final class Compiler
                 $this->emitThrowMessage("Cannot modify readonly property {$cls}::\${$propName}");
                 $asm->label($done);
             } else {
-                if ($share) {
-                    $asm->movRFromBp(X64::R10, $objSlot);
-                    $asm->movRFromMem32(X64::RCX, X64::R10, $off);
-                    $asm->subImm(X64::RSP, 32);
-                    $asm->call('rt_release');
-                    $asm->addImm(X64::RSP, 32);
-                } else {
-                    // Transfer writes must release the replaced owner too.
-                    $same = $this->scope->label('prop_transfer_same');
-                    $asm->movRFromBp(X64::R10, $objSlot);
-                    $asm->movRFromMem32(X64::RCX, X64::R10, $off);
-                    $asm->movRFromBp(X64::R11, $valSlot);
-                    $asm->cmpRR(X64::RCX, X64::R11);
-                    $asm->je($same);
-                    $asm->subImm(X64::RSP, 32);
-                    $asm->call('rt_release');
-                    $asm->addImm(X64::RSP, 32);
-                    $asm->label($same);
-                }
-                $asm->movRFromBp(X64::R10, $objSlot);
-                $asm->movRFromBp(X64::R11, $valSlot);
-                $asm->movMem32FromR(X64::R10, $off, X64::R11);
+                $this->emitPropertySlotStore($objSlot, $off, $valSlot, $share, $releaseOld);
             }
             $asm->movRFromBp(X64::RAX, $valSlot);
             $this->freeTemps(3);
@@ -10386,7 +11807,7 @@ final class Compiler
         $this->freeTemps(3);
     }
 
-    private function compileMethodCall(Expr\MethodCall $node): void
+    private function compileMethodCall(Expr\MethodCall $node, bool $wantRef = false): void
     {
         $asm = $this->asm;
         if ($this->isFirstClassCallable($node->args)) {
@@ -10396,8 +11817,7 @@ final class Compiler
         if (!($node->name instanceof Node\Identifier)) {
             $dynName = $this->constStringOf($node->name);
             if ($dynName === null || $dynName === '') {
-                $this->unsupported($node);
-                $asm->movImm(X64::RAX, Value::NULL_);
+                $this->compileDynamicMethodCall($node, $wantRef);
                 return;
             }
             $node = new Expr\MethodCall($node->var, new Node\Identifier($dynName), $node->args);
@@ -10413,6 +11833,15 @@ final class Compiler
             $this->emitLiteralStringSlot($tmp[1], $node->name->toString());
             $arrSlot = $this->buildArgsArray($node->args);
             $this->emitCallOnObjSlots('__call', $tmp[0], [$tmp[1], $arrSlot]);
+            if ($wantRef) {
+                // __call results are already normalized+adopted values; a
+                // requested reference gets a private box around that value.
+                $asm->movRR(X64::RCX, X64::RAX);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_box_arg');
+                $asm->addImm(X64::RSP, 32);
+                $this->emitTempAdoptRax();
+            }
             $this->freeTemps(1);           // args array temp
             $this->freeTemps(2);
             return;
@@ -10420,16 +11849,219 @@ final class Compiler
         if (!isset($this->methodSlots[$mname])) {
             $this->unsupported($node);
             $asm->movImm(X64::RAX, Value::NULL_);
+            if ($wantRef) {
+                $this->emitCallResultPrepare(true);
+                $this->emitTempAdoptRax();
+            }
             return;
         }
         $slot = $this->allocTemps(1)[0];
         $this->compileExpr($node->var);            // RAX = object ptr
         $asm->movToBp($slot, X64::RAX);
-        if (!$this->emitMethodCallOnSlot($mname, $node->args, $slot, $cls)) {
+        if (!$this->emitMethodCallOnSlot($mname, $node->args, $slot, $cls, $wantRef)) {
             $this->unsupported($node);
             $asm->movImm(X64::RAX, Value::NULL_);
+            if ($wantRef) {
+                $this->emitCallResultPrepare(true);
+                $this->emitTempAdoptRax();
+            }
         }
         $this->freeTemps(1);
+    }
+
+    /**
+     * Compile `$obj->$name(args)` when the method name is only known at
+     * runtime. Arguments are evaluated once into temp slots; the dynamic name
+     * is compared against compiled method names, its slot id is dispatched
+     * through the per-class vtable, and the selected method is invoked through
+     * the shared runtime dispatch path. Up to three positional arguments are
+     * supported (matching the register argument ABI); other forms degrade to
+     * NULL like the previous unsupported path.
+     */
+    private function compileDynamicMethodCall(Expr\MethodCall $node, bool $wantRef = false): void
+    {
+        $asm = $this->asm;
+        $fast = true;
+        $argCount = 0;
+        foreach ($node->args as $arg) {
+            if (!($arg instanceof Node\Arg) || $arg->unpack || $arg->name !== null) {
+                $fast = false;
+                break;
+            }
+            $argCount++;
+            if ($argCount > 3) { $fast = false; break; }
+        }
+        if (!$fast) {
+            $this->compileDynamicMethodCallApply($node, $wantRef);
+            return;
+        }
+        $cls = $this->inferClass($node->var);
+        $candidates = [];
+        if ($cls !== null && isset($this->classes[$cls])) {
+            foreach ($this->classes[$cls]['methods'] as $mname => $_) {
+                if (isset($this->methodSlots[$mname])) $candidates[] = $mname;
+            }
+        } else {
+            $candidates = array_keys($this->methodSlots);
+        }
+        sort($candidates);
+        if (empty($candidates)) {
+            $this->unsupported($node);
+            $asm->movImm(X64::RAX, Value::NULL_);
+            if ($wantRef) { $this->emitCallResultPrepare(true); $this->emitTempAdoptRax(); }
+            return;
+        }
+        $slots = $this->allocTemps(3 + $argCount);
+        $objSlot = $slots[0];
+        $nameSlot = $slots[1];
+        $slotIdSlot = $slots[2];
+        $argSlots = array_slice($slots, 3);
+        $this->compileExpr($node->var);
+        $asm->movToBp($objSlot, X64::RAX);
+        $this->compileExpr($node->name);
+        $asm->movToBp($nameSlot, X64::RAX);
+        foreach ($node->args as $i => $arg) {
+            $this->compileExpr($arg->value);
+            $asm->movToBp($argSlots[$i], X64::RAX);
+        }
+        $matched = $this->scope->label('dynm_matched');
+        $notFound = $this->scope->label('dynm_notfound');
+        $done = $this->scope->label('dynm_done');
+        foreach ($candidates as $mname) {
+            $next = $this->scope->label('dynm_next');
+            $literal = $this->data->addCString(
+                $mname, '__aot_dynm_' . ($this->anonCounter++)
+            );
+            $asm->movRFromBp(X64::RCX, $nameSlot);
+            $asm->leaRip(X64::RDX, $literal);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_str_eq_cstr');
+            $asm->addImm(X64::RSP, 32);
+            $asm->testRR(X64::RAX, X64::RAX);
+            $asm->je($next);
+            $asm->movImm(X64::R10, $this->methodSlots[$mname]);
+            $asm->movToBp($slotIdSlot, X64::R10);
+            $asm->jmp($matched);
+            $asm->label($next);
+        }
+        $asm->label($notFound);
+        $asm->movImm(X64::RAX, Value::NULL_);
+        if ($wantRef) {
+            $this->emitCallResultPrepare(true);
+            $this->emitTempAdoptRax();
+        }
+        $asm->jmp($done);
+        $asm->label($matched);
+        $asm->movRFromBp(X64::R10, $slotIdSlot);
+        $asm->movRFromBp(X64::R11, $objSlot);
+        $asm->movRFromMem32(X64::RAX, X64::R11, Value::OBJECT_CLASS_ID_OFFSET);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_dispatch');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRR(X64::R11, X64::RAX);
+        $asm->movRFromBp(X64::RCX, $objSlot);
+        $asm->movImm(X64::RDX, Value::UNDEF_);
+        $asm->movImm(X64::R8, Value::UNDEF_);
+        $asm->movImm(X64::R9, Value::UNDEF_);
+        $regs = [X64::RDX, X64::R8, X64::R9];
+        foreach ($argSlots as $i => $slot) {
+            $asm->movRFromBp($regs[$i], $slot);
+        }
+        $asm->subImm(X64::RSP, 32);
+        $asm->callReg(X64::R11);
+        $asm->addImm(X64::RSP, 32);
+        $this->emitCallResultPrepare($wantRef);
+        $this->emitTempAdoptRax();
+        $asm->label($done);
+        $this->freeTemps(3 + $argCount);
+    }
+
+    /** Dynamic method-name call with >3 args, unpacking or named arguments. */
+    private function compileDynamicMethodCallApply(Expr\MethodCall $node, bool $wantRef): void
+    {
+        $asm = $this->asm;
+        $cls = $this->inferClass($node->var);
+        $candidates = [];
+        if ($cls !== null && isset($this->classes[$cls])) {
+            foreach ($this->classes[$cls]['methods'] as $mname => $_) {
+                if (isset($this->methodSlots[$mname])) $candidates[] = $mname;
+            }
+        } else {
+            $candidates = array_keys($this->methodSlots);
+        }
+        sort($candidates);
+        if (empty($candidates)) {
+            $this->unsupported($node);
+            $asm->movImm(X64::RAX, Value::NULL_);
+            if ($wantRef) { $this->emitCallResultPrepare(true); $this->emitTempAdoptRax(); }
+            return;
+        }
+        $targetParams = 0;
+        $variadic = false;
+        foreach ($candidates as $mname) {
+            if ($cls !== null && isset($this->classes[$cls]['methods'][$mname])) {
+                $meta = $this->classes[$cls]['methods'][$mname];
+                $targetParams = max($targetParams, count($meta['params'] ?? []));
+                $variadic = $variadic || !empty($meta['variadic']);
+            } else {
+                foreach ($this->classes as $info) {
+                    if (!isset($info['methods'][$mname])) continue;
+                    $meta = $info['methods'][$mname];
+                    $targetParams = max($targetParams, count($meta['params'] ?? []));
+                    $variadic = $variadic || !empty($meta['variadic']);
+                }
+            }
+        }
+        $slots = $this->allocTemps(3);
+        [$objSlot, $nameSlot, $slotIdSlot] = $slots;
+        $this->compileExpr($node->var);
+        $asm->movToBp($objSlot, X64::RAX);
+        $this->compileExpr($node->name);
+        $asm->movToBp($nameSlot, X64::RAX);
+        $arrSlot = $this->buildArgsArray($node->args);
+        $asm->movRFromBp(X64::RAX, $arrSlot);
+        $this->emitTempAdoptRax();
+        $matched = $this->scope->label('dynm_apply_matched');
+        $notFound = $this->scope->label('dynm_apply_notfound');
+        $done = $this->scope->label('dynm_apply_done');
+        foreach ($candidates as $mname) {
+            $next = $this->scope->label('dynm_apply_next');
+            $literal = $this->data->addCString(
+                $mname, '__aot_dynma_' . ($this->anonCounter++)
+            );
+            $asm->movRFromBp(X64::RCX, $nameSlot);
+            $asm->leaRip(X64::RDX, $literal);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_str_eq_cstr');
+            $asm->addImm(X64::RSP, 32);
+            $asm->testRR(X64::RAX, X64::RAX);
+            $asm->je($next);
+            $asm->movImm(X64::R10, $this->methodSlots[$mname]);
+            $asm->movToBp($slotIdSlot, X64::R10);
+            $asm->jmp($matched);
+            $asm->label($next);
+        }
+        $asm->label($notFound);
+        $asm->movImm(X64::RAX, Value::NULL_);
+        if ($wantRef) { $this->emitCallResultPrepare(true); $this->emitTempAdoptRax(); }
+        $asm->jmp($done);
+        $asm->label($matched);
+        $asm->movRFromBp(X64::R10, $slotIdSlot);
+        $asm->movRFromBp(X64::R11, $objSlot);
+        $asm->movRFromMem32(X64::RAX, X64::R11, Value::OBJECT_CLASS_ID_OFFSET);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_dispatch');
+        $asm->addImm(X64::RSP, 32);
+        $targetSlot = $this->allocTemps(1)[0];
+        $asm->movToBp($targetSlot, X64::RAX);
+        $meta = $targetParams | ($variadic ? (1 << 20) : 0);
+        $this->emitApplyMeth($targetSlot, $arrSlot, $objSlot, $meta);
+        $this->freeTemps(1);
+        $this->emitCallResultPrepare($wantRef);
+        $this->emitTempAdoptRax();
+        $asm->label($done);
+        $this->freeTemps(2);   // buildArgsArray temporaries
+        $this->freeTemps(3);   // obj/name/slotId
     }
 
     /** Return an access error for a statically known method call, if any. */
@@ -10510,7 +12142,7 @@ final class Compiler
      * class id and per-class vtable, so overrides and inherited methods are
      * dispatched virtually. Returns false if the method name is unknown.
      */
-    private function emitMethodCallOnSlot(string $mname, array $args, int $objSlot, ?string $cls): bool
+    private function emitMethodCallOnSlot(string $mname, array $args, int $objSlot, ?string $cls, bool $wantRef = false): bool
     {
         $asm = $this->asm;
         $mname = strtolower($mname);
@@ -10519,6 +12151,10 @@ final class Compiler
         if ($cls !== null && isset($this->classes[$cls]['methods'][$mname])) {
             $meta = $this->classes[$cls]['methods'][$mname];
         }
+        // A subclass override may change whether a method returns by
+        // reference (PHP permits mixing `function m()` and `function &m()` in
+        // an inheritance chain), so the dispatched result must be normalized
+        // at runtime rather than trusted from the static receiver's metadata.
         $byRef = null;
         if ($meta !== null) {
             $accessError = $this->methodAccessError($meta, $cls);
@@ -10585,6 +12221,8 @@ final class Compiler
             $meta = $targetParams | ($variadic ? (1 << 20) : 0);
             $this->emitApplyMeth($targetSlot, $arrSlot, $objSlot, $meta);
             $this->freeTemps(2);
+            $this->emitCallResultPrepare($wantRef);
+            $this->emitTempAdoptRax();
             return true;
         }
         $frame = $this->emitCallArgs($args, [X64::RDX, X64::R8, X64::R9], $targetParams, $paramNames, $variadic, $byRef);
@@ -10600,6 +12238,8 @@ final class Compiler
         $asm->callReg(X64::R11);
         $asm->addImm(X64::RSP, $frame);
         if (!empty($fix)) $this->emitByRefFixups($fix, $fixBase);
+        $this->emitCallResultPrepare($wantRef);
+        $this->emitTempAdoptRax();
         return true;
     }
 
@@ -10671,7 +12311,63 @@ final class Compiler
         $this->freeTemps(1);
     }
 
-    private function compileStaticCall(Expr\StaticCall $node): void
+    /** Load the current late-static-binding class id (tagged) into RAX. */
+    private function emitLoadLsbClass(string $declaringClass): void
+    {
+        $asm = $this->asm;
+        if ($this->scope->has('this')) {
+            $this->compileExpr(new Expr\Variable('this'));
+            $asm->movRFromMem32(X64::RAX, X64::RAX, Value::OBJECT_CLASS_ID_OFFSET);
+            return;
+        }
+        $asm->leaRip(X64::R10, '__aot_lsb_class');
+        $asm->movRFromMem0(X64::RAX, X64::R10);
+        $have = $this->scope->label('lsb_have_class');
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->jne($have);
+        $asm->movImm(X64::RAX, $this->classes[$declaringClass]['classId'] ?? Value::encodeInt(0));
+        $asm->label($have);
+    }
+
+    /** Save __aot_lsb_class and install the callee's LSB class; returns [oldSlot, newSlot]. */
+    private function emitBeginStaticLsb(string $classRef, string $declaringClass): array
+    {
+        $asm = $this->asm;
+        $oldSlot = $this->allocTemps(1)[0];
+        $newSlot = $this->allocTemps(1)[0];
+        $asm->leaRip(X64::R10, '__aot_lsb_class');
+        $asm->movRFromMem0(X64::RAX, X64::R10);
+        $asm->movToBp($oldSlot, X64::RAX);
+        $raw = strtolower($classRef);
+        if ($raw === 'static') {
+            $this->emitLoadLsbClass($declaringClass);
+        } elseif ($raw === 'self' || $raw === 'parent') {
+            $asm->movRFromBp(X64::RAX, $oldSlot);
+            $have = $this->scope->label('lsb_inherit_have');
+            $asm->testRR(X64::RAX, X64::RAX);
+            $asm->jne($have);
+            $asm->movImm(X64::RAX, $this->classes[$declaringClass]['classId'] ?? Value::encodeInt(0));
+            $asm->label($have);
+        } else {
+            $asm->movImm(X64::RAX, $this->classes[$declaringClass]['classId'] ?? Value::encodeInt(0));
+        }
+        $asm->movToBp($newSlot, X64::RAX);
+        $asm->leaRip(X64::R10, '__aot_lsb_class');
+        $asm->movMem0FromR(X64::R10, X64::RAX);
+        return [$oldSlot, $newSlot];
+    }
+
+    /** Restore __aot_lsb_class after a static call and release its temp slots. */
+    private function emitEndStaticLsb(int $oldSlot): void
+    {
+        $asm = $this->asm;
+        $asm->leaRip(X64::R10, '__aot_lsb_class');
+        $asm->movRFromBp(X64::R11, $oldSlot);
+        $asm->movMem0FromR(X64::R10, X64::R11);
+        $this->freeTemps(2);
+    }
+
+    private function compileStaticCall(Expr\StaticCall $node, bool $wantRef = false): void
     {
         $asm = $this->asm;
         if ($this->isFirstClassCallable($node->args)) {
@@ -10686,6 +12382,7 @@ final class Compiler
             $frame = $this->emitCallArgs($node->args, [X64::RCX, X64::RDX, X64::R8, X64::R9], null);
             $asm->call('rt_patch_i32');
             $asm->addImm(X64::RSP, $frame);
+            if ($wantRef) { $this->emitCallResultPrepare(true); $this->emitTempAdoptRax(); }
             return;
         }
         if (!($node->class instanceof Node\Name) || !($node->name instanceof Node\Identifier)) {
@@ -10696,6 +12393,7 @@ final class Compiler
                 if ($cs === null || $cs === '') {
                     $this->unsupported($node);
                     $asm->movImm(X64::RAX, Value::NULL_);
+                    if ($wantRef) { $this->emitCallResultPrepare(true); $this->emitTempAdoptRax(); }
                     return;
                 }
                 $clsExpr = new Node\Name(ltrim($cs, '\\'));
@@ -10705,6 +12403,7 @@ final class Compiler
                 if ($ns === null || $ns === '') {
                     $this->unsupported($node);
                     $asm->movImm(X64::RAX, Value::NULL_);
+                    if ($wantRef) { $this->emitCallResultPrepare(true); $this->emitTempAdoptRax(); }
                     return;
                 }
                 $nameExpr = new Node\Identifier($ns);
@@ -10733,7 +12432,7 @@ final class Compiler
             && isset($this->classes[$this->currentClass]['methods'][$mname])
             && empty($this->classes[$this->currentClass]['methods'][$mname]['static'])) {
             $thisSlot = $this->scope->slot('this');
-            if ($this->emitMethodCallOnSlot($mname, $node->args, $thisSlot, $this->currentClass)) {
+            if ($this->emitMethodCallOnSlot($mname, $node->args, $thisSlot, $this->currentClass, $wantRef)) {
                 return;
             }
         }
@@ -10747,15 +12446,19 @@ final class Compiler
                 $asm->subImm(X64::RSP, 32);
                 $asm->call($this->classes[$cls]['methods']['__callstatic']['label']);
                 $asm->addImm(X64::RSP, 32);
+                $this->emitCallResultPrepare($wantRef);
+                $this->emitTempAdoptRax();
                 $this->freeTemps(1);
                 $this->freeTemps(1);
                 return;
             }
             $this->unsupported($node);
             $asm->movImm(X64::RAX, Value::NULL_);
+            if ($wantRef) { $this->emitCallResultPrepare(true); $this->emitTempAdoptRax(); }
             return;
         }
         $meta = $this->classes[$cls]['methods'][$mname];
+        $methodReturnsRef = !empty($meta['byRef']);
         $accessError = $this->methodAccessError($meta, $cls);
         if ($accessError !== null) {
             $this->emitThrowMessage($accessError);
@@ -10769,17 +12472,39 @@ final class Compiler
             $this->validateKnownTypedArguments(($meta['owner'] ?? $cls) . '::' . ($meta['name'] ?? $mname), $meta['params'], $node->args);
         }
         if (!empty($meta['static'])) {
-            // Late static binding: only methods whose body contains `new static`
-            // consume the LSB class. Writing it here for every static call would
-            // be clobbered by unrelated calls (e.g. self::init()).
-            if (isset($this->methodsNeedingLsb[$meta['label']])) {
-                $lsbId = $this->classes[$cls]['classId'] ?? Value::encodeInt(0);
-                $asm->leaRip(X64::R10, '__aot_lsb_class');
-                $asm->movImm(X64::RAX, $lsbId);
-                $asm->movMem0FromR(X64::R10, X64::RAX);
-            }
+            // Late static binding: propagate the caller's runtime class through
+            // `static::` / `self::` / `parent::` static calls, save/restore the
+            // frame-local LSB slot around the call so nested explicit calls do
+            // not clobber it, and dispatch `static::` through the vtable so
+            // overridden static methods in the called class are honored.
+            $isStaticKeyword = strtolower($classRef) === 'static';
             if ($spread) {
-                $this->emitApplyFn($meta['label'], $node->args, count($meta['params']), $variadic);
+                $arrSlot = $this->buildArgsArray($node->args);
+                [$oldLsb, $newLsb] = $this->emitBeginStaticLsb($classRef, $cls);
+                $metaVal = count($meta['params']) | ($variadic ? (1 << 20) : 0);
+                if ($isStaticKeyword && isset($this->methodSlots[$mname])) {
+                    $asm->movImm(X64::R10, $this->methodSlots[$mname]);
+                    $asm->movRFromBp(X64::RAX, $newLsb);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_dispatch');
+                    $asm->addImm(X64::RSP, 32);
+                    $targetSlot = $this->allocTemps(1)[0];
+                    $asm->movToBp($targetSlot, X64::RAX);
+                    $asm->movRFromBp(X64::RCX, $targetSlot);
+                    $asm->movRFromBp(X64::RDX, $arrSlot);
+                    $asm->movImm(X64::R8, $metaVal);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_apply_fn');
+                    $asm->addImm(X64::RSP, 32);
+                    $this->freeTemps(1);
+                } else {
+                    $this->emitApplyFn($meta['label'], $node->args, count($meta['params']), $variadic);
+                }
+                $this->emitEndStaticLsb($oldLsb);
+                if ($wantRef || $methodReturnsRef) $this->emitCallResultPrepare($wantRef);
+                $this->emitTempAdoptRax();
+                $this->freeTemps(1);   // buildArgsArray value temp
+                $this->freeTemps(1);   // buildArgsArray array temp
                 return;
             }
             // Static method: no $this, args in RCX,RDX,R8,R9.
@@ -10787,15 +12512,29 @@ final class Compiler
                 count($meta['params']), $paramNames, $variadic, $byRef);
             $fix = $this->pendingRefFixups;
             $fixBase = $this->pendingRefTempBase;
-            $asm->call($meta['label']);
+            [$oldLsb, $newLsb] = $this->emitBeginStaticLsb($classRef, $cls);
+            if ($isStaticKeyword && isset($this->methodSlots[$mname])) {
+                $asm->movImm(X64::R10, $this->methodSlots[$mname]);
+                $asm->movRFromBp(X64::RAX, $newLsb);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_dispatch');
+                $asm->addImm(X64::RSP, 32);
+                $asm->callReg(X64::RAX);
+            } else {
+                $asm->call($meta['label']);
+            }
+            $this->emitEndStaticLsb($oldLsb);
             $asm->addImm(X64::RSP, $frame);
             if (!empty($fix)) $this->emitByRefFixups($fix, $fixBase);
+            if ($wantRef || $methodReturnsRef) $this->emitCallResultPrepare($wantRef);
+            $this->emitTempAdoptRax();
             return;
         }
         // Instance method invoked via parent::/self:: — pass the current $this.
         if ($this->currentClass === null || !$this->scope->has('this')) {
             $this->unsupported($node);
             $asm->movImm(X64::RAX, Value::NULL_);
+            if ($wantRef) { $this->emitCallResultPrepare(true); $this->emitTempAdoptRax(); }
             return;
         }
         $slot = $this->allocTemps(1)[0];
@@ -10811,6 +12550,8 @@ final class Compiler
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_apply_meth');
             $asm->addImm(X64::RSP, 32);
+            if ($wantRef || $methodReturnsRef) $this->emitCallResultPrepare($wantRef);
+            $this->emitTempAdoptRax();
             $this->freeTemps(2);
             return;
         }
@@ -10822,6 +12563,8 @@ final class Compiler
         $asm->call($meta['label']);
         $asm->addImm(X64::RSP, $frame);
         if (!empty($fix)) $this->emitByRefFixups($fix, $fixBase);
+        if ($wantRef || $methodReturnsRef) $this->emitCallResultPrepare($wantRef);
+        $this->emitTempAdoptRax();
         $this->freeTemps(1);
     }
 
@@ -11022,6 +12765,12 @@ final class Compiler
         $asm->addImm(X64::RSP, 32);
         $asm->movRR(X64::R11, X64::RAX);
         $asm->movRFromBp(X64::RCX, $objSlot);
+        // Missing argument registers must carry the omitted-argument sentinel:
+        // callees (notably generator wrappers) share every incoming argument
+        // register, so stale caller-saved values must never look like values.
+        $asm->movImm(X64::RDX, Value::UNDEF_);
+        $asm->movImm(X64::R8, Value::UNDEF_);
+        $asm->movImm(X64::R9, Value::UNDEF_);
         $regs = [X64::RDX, X64::R8, X64::R9];
         foreach ($argSlots as $i => $slot) {
             if ($i < 3) $asm->movRFromBp($regs[$i], $slot);
@@ -11029,6 +12778,10 @@ final class Compiler
         $asm->subImm(X64::RSP, 32);
         $asm->callReg(X64::R11);
         $asm->addImm(X64::RSP, 32);
+        // Magic methods and property hooks normalize call results for value
+        // contexts (a reference-returning hook exposes its current value).
+        $this->emitCallResultPrepare(false);
+        $this->emitTempAdoptRax();
     }
 
     /**
@@ -11066,11 +12819,11 @@ final class Compiler
             // yield the runtime class of $this, not the declaring class. This
             // matters for inherited methods (e.g. php-parser's createTokenMap)
             // that build strings like `static::class . '::' . $name`.
-            if ($rawClass === 'static' && $this->scope->has('this')) {
-                $this->compileExpr(new Expr\Variable('this'));
+            if ($rawClass === 'static') {
+                $this->emitLoadLsbClass($cls);
                 $asm->movRR(X64::RCX, X64::RAX);
                 $asm->subImm(X64::RSP, 32);
-                $asm->call('__aot_class_name');
+                $asm->call('__aot_class_id_name');
                 $asm->addImm(X64::RSP, 32);
                 return;
             }
@@ -11219,6 +12972,7 @@ final class Compiler
             'stmts'      => $isArrow ? null : $node->stmts,
             'arrowExpr'  => $isArrow ? $node->expr : null,
             'generator'  => !$isArrow && $this->containsYield($node->stmts),
+            'byRef'      => !empty($node->byRef),
             'classScope' => $classScope,
             'traitScope' => $this->currentTraitName,
             'namespace'  => (string) ($node->getAttribute('aot_namespace') ?? ''),
@@ -11232,11 +12986,32 @@ final class Compiler
         $asm->call('rt_closure_new');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp($this->scope->scratch(1), X64::RAX);
+        $this->emitTempAdoptRax();
 
         // Write code pointer in the closure payload.
         $asm->leaRip(X64::R11, $label);
         $asm->movRFromBp(X64::R10, $this->scope->scratch(1));
         $asm->movMem32FromR(X64::R10, Value::CLOSURE_CODE_OFFSET, X64::R11);
+
+        // Publish the by-reference parameter mask in the closure header so
+        // dynamically typed calls can box the matching arguments at run time.
+        $fcMask = $node->getAttribute('aot_fc_byref_mask');
+        if (is_int($fcMask)) {
+            $byRefMask = $fcMask;
+        } else {
+            $byRefMask = 0;
+            foreach ($params as $paramIndex => $paramNode) {
+                if (empty($paramNode->byRef)) continue;
+                if (!empty($paramNode->variadic)) {
+                    for ($b = $paramIndex; $b < 32; $b++) $byRefMask |= (1 << $b);
+                } elseif ($paramIndex < 32) {
+                    $byRefMask |= (1 << $paramIndex);
+                }
+            }
+        }
+        $asm->movRFromBp(X64::R10, $this->scope->scratch(1));
+        $asm->movImm(X64::R11, $byRefMask);
+        $asm->movMem32FromR32(X64::R10, Value::CLOSURE_BYREF_OFFSET, X64::R11);
 
         // Copy captured values into the closure capture area. By-reference captures share
         // a box with the enclosing scope: box the outer variable, then copy
@@ -11245,6 +13020,8 @@ final class Compiler
             if (isset($byRefSet[$capName])) {
                 $this->emitBoxVar($capName);
                 $this->emitLoadVarRawIntoRax($capName);
+                // The closure capture slot becomes another owner of the box.
+                $this->emitShareRax();
             } else {
                 $this->emitLoadVarIntoRax($capName);
                 // The closure object owns its captured values: retain heap values.
@@ -11265,6 +13042,195 @@ final class Compiler
      * storage is pointed at the same box. Only plain variables are supported;
      * references to array elements / properties remain unsupported.
      */
+    /** Emit a temp slot holding the address of a declared property slot, or null. */
+    private function emitRefPropSlotAddress(Node $target): ?int
+    {
+        $asm = $this->asm;
+        if ($target instanceof Expr\StaticPropertyFetch) {
+            if (!($target->class instanceof Node\Name)
+                || !($target->name instanceof Node\Identifier)) return null;
+            $label = $this->staticPropLabel($target);
+            if ($label === null) return null;
+            $className = $this->resolveClassName($target->class);
+            $propertyName = $target->name->toString();
+            $meta = $className !== null ? ($this->classes[$className]['staticProps'][$propertyName] ?? null) : null;
+            if ($meta !== null) {
+                $accessError = $this->propertyAccessError([
+                    'propVisibility' => [$propertyName => $meta['visibility'] ?? 'public'],
+                    'propOwners' => [$propertyName => $meta['owner'] ?? $className],
+                ], $propertyName, null);
+                if ($accessError !== null) throw new \RuntimeException($accessError);
+            }
+            $slot = $this->allocTemps(1)[0];
+            $asm->leaRip(X64::R10, $label);
+            $asm->movToBp($slot, X64::R10);
+            return $slot;
+        }
+        if ($target instanceof Expr\PropertyFetch) {
+            $propName = $target->name instanceof Node\Identifier
+                ? $target->name->toString()
+                : $this->constStringOf($target->name);
+            $cls = $this->inferClass($target->var);
+            if ($propName === null || $cls === null
+                || !isset($this->classes[$cls]['propIndex'][$propName])) return null;
+            $accessError = $this->propertyAccessError($this->classes[$cls], $propName, $cls);
+            if ($accessError !== null) throw new \RuntimeException($accessError);
+            $off = Value::OBJECT_PROPERTIES_OFFSET + $this->classes[$cls]['propIndex'][$propName] * 8;
+            $slot = $this->allocTemps(1)[0];
+            $this->compileExpr($target->var);
+            $asm->lea(X64::R10, X64::RAX, $off);
+            $asm->movToBp($slot, X64::R10);
+            return $slot;
+        }
+        return null;
+    }
+
+    /** Emit receiver+name arguments for a dynamic property reference helper. */
+    private function emitRefPropDynamicArgs(Node $target): void
+    {
+        $asm = $this->asm;
+        $tmp = $this->allocTemps(2);
+        $this->compileExpr($target->var);
+        $asm->movToBp($tmp[0], X64::RAX);
+        if ($target->name instanceof Node\Identifier) {
+            $this->emitLiteralStringSlot($tmp[1], $target->name->toString());
+        } else {
+            $this->compileExpr($target->name);
+            $this->convertRaxToString($this->inferClass($target->name));
+            $asm->movToBp($tmp[1], X64::RAX);
+        }
+        $asm->movRFromBp(X64::RCX, $tmp[0]);
+        $asm->movRFromBp(X64::RDX, $tmp[1]);
+        $this->freeTemps(2);
+    }
+
+    /** Ensure a property slot holds a reference box; RAX = owned box. */
+    private function emitRefPropEnsure(Node $target): void
+    {
+        $asm = $this->asm;
+        if ($target instanceof Expr\StaticPropertyFetch) {
+            $label = $this->staticPropLabel($target);
+            if ($label !== null) {
+                $asm->leaRip(X64::RCX, $label);
+                $asm->call('rt_prop_ref_ensure');
+                return;
+            }
+        }
+        $addrSlot = $this->emitRefPropSlotAddress($target);
+        if ($addrSlot !== null) {
+            $asm->movRFromBp(X64::RCX, $addrSlot);
+            $asm->call('rt_prop_ref_ensure');
+            $this->freeTemps(1);
+            return;
+        }
+        $this->emitRefPropDynamicArgs($target);
+        $asm->call('__aot_prop_ref_dyn');
+    }
+
+    /** Bind a property slot to a borrowed box/value in $valSlot. */
+    private function emitRefPropBind(Node $target, int $valSlot): void
+    {
+        $asm = $this->asm;
+        if ($target instanceof Expr\StaticPropertyFetch) {
+            $label = $this->staticPropLabel($target);
+            if ($label !== null) {
+                $asm->leaRip(X64::RCX, $label);
+                $asm->movRFromBp(X64::RDX, $valSlot);
+                $asm->call('rt_prop_bind_ref');
+                return;
+            }
+        }
+        $addrSlot = $this->emitRefPropSlotAddress($target);
+        if ($addrSlot !== null) {
+            $asm->movRFromBp(X64::RCX, $addrSlot);
+            $asm->movRFromBp(X64::RDX, $valSlot);
+            $asm->call('rt_prop_bind_ref');
+            $this->freeTemps(1);
+            return;
+        }
+        $this->emitRefPropDynamicArgs($target);
+        $asm->movRFromBp(X64::R8, $valSlot);
+        $asm->call('__aot_prop_bind_ref_dyn');
+    }
+
+    /**
+     * Assign-ref helper: bind an array bucket (possibly nested or append-style)
+     * to a reference box inside its detached container chain. Writes the detached container
+     * back through the lvalue chain and leaves the borrowed box pointer in
+     * RAX. The bucket retains its own box owner, so callers only observe a
+     * borrowed pointer (no extra release is needed after the pointer is
+     * shared into another binding).
+     */
+    private function emitAssignRefArrayDimBox(Expr\ArrayDimFetch $dimNode): void
+    {
+        $asm = $this->asm;
+        $sourceBase = $this->emitDetachContainerValue($dimNode->var);
+        $sourceKey = $this->allocTemps(1)[0];
+        if ($dimNode->dim !== null) {
+            $this->compileExpr($dimNode->dim);
+            $asm->movToBp($sourceKey, X64::RAX);
+        } else {
+            // A reference to $array[] creates a fresh append bucket; it
+            // must use nextKey rather than aliasing integer key zero.
+            $asm->movRFromBp(X64::RCX, $sourceBase);
+            $asm->movRFromMem32(X64::RAX, X64::RCX, 48);
+            $asm->testRR(X64::RAX, X64::RAX);
+            $hasNextKey = $this->scope->label('assign_ref_source_append_has_key');
+            $asm->jne($hasNextKey);
+            $asm->movImm(X64::RAX, Value::encodeInt(0));
+            $asm->label($hasNextKey);
+            $asm->movToBp($sourceKey, X64::RAX);
+            $asm->movImm(X64::RDX, Value::NULL_);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_array_append_arr');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movToBp($sourceBase, X64::RAX);
+        }
+        $asm->movRFromBp(X64::RCX, $sourceBase);
+        $asm->movRFromBp(X64::RDX, $sourceKey);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_array_find_key');
+        $asm->addImm(X64::RSP, 32);
+        $sourceFound = $this->scope->label('ref_dim_source_found');
+        $sourceReady = $this->scope->label('ref_dim_source_ready');
+        // Both control-flow branches must write the same merge slot.
+        // Allocating a second slot in the found branch made the missing
+        // branch read an uninitialized box pointer after the join.
+        $boxSlot = $this->allocTemps(1)[0];
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->jne($sourceFound);
+        $asm->movRFromBp(X64::RCX, $sourceBase);
+        $asm->movRFromBp(X64::RDX, $sourceKey);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_dim_get');
+        $asm->addImm(X64::RSP, 32);
+        $this->emitMakeBoxFromRax($boxSlot);
+        $asm->movRFromBp(X64::RCX, $sourceBase);
+        $asm->movRFromBp(X64::RDX, $sourceKey);
+        $asm->movRFromBp(X64::R8, $boxSlot);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_array_bind_ref');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp($sourceBase, X64::RAX);
+        // The bound bucket owns a box reference; drop the fresh temporary
+        // owner so boxSlot holds only a borrowed pointer.
+        $asm->movRFromBp(X64::RCX, $boxSlot);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->jmp($sourceReady);
+        $asm->label($sourceFound);
+        $asm->movRR(X64::RDX, X64::RAX);
+        $asm->movRFromBp(X64::RCX, $sourceBase);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_array_ref_at');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp($boxSlot, X64::RAX);
+        $asm->label($sourceReady);
+        $this->emitLValueRawStore($dimNode->var, $sourceBase);
+        $asm->movRFromBp(X64::RAX, $boxSlot);
+    }
+
     private function compileAssignRef(Expr\AssignRef $node): void
     {
         // Non-variable reference bindings can alias arbitrary array buckets;
@@ -11307,6 +13273,7 @@ final class Compiler
             $asm->movToBp($baseSlot, X64::RAX);
             $this->emitLValueRawStore($node->var->var, $baseSlot);
             $asm->movRFromBp(X64::RAX, $boxSlot);
+            $this->scope->clearPreboxedUnique($source);
             $this->tempTop = $tempBase;
             return;
         }
@@ -11317,71 +13284,9 @@ final class Compiler
             $tempBase = $this->tempTop;
             $target = $node->var->name;
             $this->scope->setConstString($target, null);
-            $sourceBase = $this->emitDetachContainerValue($node->expr->var);
-            $sourceKey = $this->allocTemps(1)[0];
-            if ($node->expr->dim !== null) {
-                $this->compileExpr($node->expr->dim);
-                $asm->movToBp($sourceKey, X64::RAX);
-            } else {
-                // A reference to $array[] creates a fresh append bucket; it
-                // must use nextKey rather than aliasing integer key zero.
-                $asm->movRFromBp(X64::RCX, $sourceBase);
-                $asm->movRFromMem32(X64::RAX, X64::RCX, 48);
-                $asm->testRR(X64::RAX, X64::RAX);
-                $hasNextKey = $this->scope->label('assign_ref_source_append_has_key');
-                $asm->jne($hasNextKey);
-                $asm->movImm(X64::RAX, Value::encodeInt(0));
-                $asm->label($hasNextKey);
-                $asm->movToBp($sourceKey, X64::RAX);
-                $asm->movImm(X64::RDX, Value::NULL_);
-                $asm->subImm(X64::RSP, 32);
-                $asm->call('rt_array_append_arr');
-                $asm->addImm(X64::RSP, 32);
-                $asm->movToBp($sourceBase, X64::RAX);
-            }
-            $asm->movRFromBp(X64::RCX, $sourceBase);
-            $asm->movRFromBp(X64::RDX, $sourceKey);
-            $asm->subImm(X64::RSP, 32);
-            $asm->call('rt_array_find_key');
-            $asm->addImm(X64::RSP, 32);
-            $sourceFound = $this->scope->label('assign_ref_var_source_found');
-            $sourceReady = $this->scope->label('assign_ref_var_source_ready');
-            // Both control-flow branches must write the same merge slot.
-            // Allocating a second slot in the found branch made the missing
-            // branch read an uninitialized box pointer after the join.
-            $boxSlot = $this->allocTemps(1)[0];
-            $asm->testRR(X64::RAX, X64::RAX);
-            $asm->jne($sourceFound);
-            $asm->movRFromBp(X64::RCX, $sourceBase);
-            $asm->movRFromBp(X64::RDX, $sourceKey);
-            $asm->subImm(X64::RSP, 32);
-            $asm->call('rt_dim_get');
-            $asm->addImm(X64::RSP, 32);
-            $this->emitMakeBoxFromRax($boxSlot);
-            $asm->movRFromBp(X64::RCX, $sourceBase);
-            $asm->movRFromBp(X64::RDX, $sourceKey);
-            $asm->movRFromBp(X64::R8, $boxSlot);
-            $asm->subImm(X64::RSP, 32);
-            $asm->call('rt_array_bind_ref');
-            $asm->addImm(X64::RSP, 32);
-            $asm->movToBp($sourceBase, X64::RAX);
-            $asm->jmp($sourceReady);
-            $asm->label($sourceFound);
-            $asm->movRR(X64::RDX, X64::RAX);
-            $asm->movRFromBp(X64::RCX, $sourceBase);
-            $asm->subImm(X64::RSP, 32);
-            $asm->call('rt_array_ref_at');
-            $asm->addImm(X64::RSP, 32);
-            $asm->movToBp($boxSlot, X64::RAX);
-            $asm->label($sourceReady);
-            $this->emitLValueRawStore($node->expr->var, $sourceBase);
-            $asm->movRFromBp(X64::RAX, $boxSlot);
-            if ($this->scope->getGlobalAlias($target) !== null) {
-                $this->emitStoreRaxRawToVar($target);
-            } else {
-                $asm->movToBp($this->scope->slot($target), X64::RAX);
-            }
-            $this->scope->markBoxed($target);
+            $this->emitAssignRefArrayDimBox($node->expr);
+            $this->scope->clearPreboxedUnique($target);
+            $this->emitStoreBoxPtrToVar($target, false);
             $this->tempTop = $tempBase;
             return;
         }
@@ -11438,6 +13343,12 @@ final class Compiler
             $asm->call('rt_array_bind_ref');
             $asm->addImm(X64::RSP, 32);
             $asm->movToBp($sourceBase, X64::RAX);
+            // The source bucket owns its box reference; drop the fresh
+            // temporary owner so sourceBox holds only a borrowed pointer.
+            $asm->movRFromBp(X64::RCX, $sourceBox);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_release');
+            $asm->addImm(X64::RSP, 32);
             $asm->jmp($sourceReady);
             $asm->label($sourceFound);
             $asm->movRR(X64::RDX, X64::RAX);
@@ -11474,8 +13385,138 @@ final class Compiler
             $this->tempTop = $tempBase;
             return;
         }
-        if ($node->var instanceof Expr\PropertyFetch || $node->var instanceof Expr\StaticPropertyFetch) {
-            throw new \RuntimeException('Reference assignment to object and static properties is not supported');
+        // `$x = &foo()` / `$arr[k] = &obj->m()`: a reference-returning call
+        // yields a reference box; bind it like any other reference source.
+        $callRhs = ($node->expr instanceof Expr\FuncCall
+            || $node->expr instanceof Expr\MethodCall
+            || $node->expr instanceof Expr\StaticCall) ? $node->expr : null;
+        if ($callRhs !== null) {
+            if ($node->var instanceof Expr\Variable && is_string($node->var->name)) {
+                $tempBase = $this->tempTop;
+                $target = $node->var->name;
+                $this->scope->unlinkConstRefAlias($target);
+                $this->scope->clearPreboxedUnique($target);
+                $this->scope->setConstString($target, null);
+                $this->scope->setConstArray($target, null);
+                $this->scope->setConstInt($target, null);
+                $this->compileCallExprWantRef($callRhs);
+                // RAX is a borrowed box owner in the temporary-owner stack;
+                // the variable acquires its own shared box owner.
+                $this->emitStoreBoxPtrToVar($target, false);
+                $this->tempTop = $tempBase;
+                return;
+            }
+            if ($node->var instanceof Expr\ArrayDimFetch) {
+                $tempBase = $this->tempTop;
+                $this->compileCallExprWantRef($callRhs);
+                $boxSlot = $this->allocTemps(1)[0];
+                $asm->movToBp($boxSlot, X64::RAX);
+                $baseSlot = $this->emitDetachContainerValue($node->var->var);
+                if ($node->var->dim === null) {
+                    $asm->movRFromBp(X64::RCX, $baseSlot);
+                    $asm->movRFromBp(X64::RDX, $boxSlot);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_array_append_arr');
+                    $asm->addImm(X64::RSP, 32);
+                } else {
+                    $keySlot = $this->allocTemps(1)[0];
+                    $this->compileExpr($node->var->dim);
+                    $asm->movToBp($keySlot, X64::RAX);
+                    $asm->movRFromBp(X64::RCX, $baseSlot);
+                    $asm->movRFromBp(X64::RDX, $keySlot);
+                    $asm->movRFromBp(X64::R8, $boxSlot);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_array_bind_ref');
+                    $asm->addImm(X64::RSP, 32);
+                }
+                $asm->movToBp($baseSlot, X64::RAX);
+                $this->emitLValueRawStore($node->var->var, $baseSlot);
+                $asm->movRFromBp(X64::RAX, $boxSlot);
+                $this->tempTop = $tempBase;
+                return;
+            }
+        }
+        // Reference binding to/from declared instance or static properties:
+        // the property slot is promoted to a TYPE_REF box on first reference.
+        $propTarget = ($node->var instanceof Expr\PropertyFetch
+            || $node->var instanceof Expr\StaticPropertyFetch) ? $node->var : null;
+        $propSource = ($node->expr instanceof Expr\PropertyFetch
+            || $node->expr instanceof Expr\StaticPropertyFetch) ? $node->expr : null;
+        if ($propTarget !== null) {
+            $tempBase = $this->tempTop;
+            if ($node->expr instanceof Expr\Variable && is_string($node->expr->name)) {
+                $srcName = $node->expr->name;
+                $this->scope->unlinkConstRefAlias($srcName);
+                $this->scope->clearPreboxedUnique($srcName);
+                $this->scope->setConstString($srcName, null);
+                $this->scope->setConstArray($srcName, null);
+                $this->scope->setConstInt($srcName, null);
+                $this->emitBoxVar($srcName);
+                $this->emitLoadVarRawIntoRax($srcName);
+            } elseif ($node->expr instanceof Expr\ArrayDimFetch) {
+                // Share the source bucket's own reference box so both the
+                // property and the array element alias the same cell.
+                $this->emitAssignRefArrayDimBox($node->expr);
+            } elseif ($node->expr instanceof Expr\PropertyFetch
+                || $node->expr instanceof Expr\StaticPropertyFetch) {
+                // Promote the source property slot to a box and share it; the
+                // temporary owner is released at statement end.
+                $this->emitRefPropEnsure($node->expr);
+                $this->emitTempAdoptRax();
+            } elseif ($callRhs !== null) {
+                $this->compileCallExprWantRef($callRhs);
+            } else {
+                $this->compileExpr($node->expr);
+            }
+            $valSlot = $this->allocTemps(1)[0];
+            $asm->movToBp($valSlot, X64::RAX);
+            $this->emitRefPropBind($propTarget, $valSlot);
+            $this->tempTop = $tempBase;
+            return;
+        }
+        if ($propSource !== null) {
+            $tempBase = $this->tempTop;
+            $this->emitRefPropEnsure($propSource);
+            $this->emitTempAdoptRax();
+            if ($node->var instanceof Expr\Variable && is_string($node->var->name)) {
+                $target = $node->var->name;
+                $this->scope->unlinkConstRefAlias($target);
+                $this->scope->clearPreboxedUnique($target);
+                $this->scope->setConstString($target, null);
+                $this->emitStoreBoxPtrToVar($target, false);
+                $this->tempTop = $tempBase;
+                return;
+            }
+            if ($node->var instanceof Expr\ArrayDimFetch) {
+                $boxSlot = $this->allocTemps(1)[0];
+                $asm->movToBp($boxSlot, X64::RAX);
+                $baseSlot = $this->emitDetachContainerValue($node->var->var);
+                if ($node->var->dim === null) {
+                    $asm->movRFromBp(X64::RCX, $baseSlot);
+                    $asm->movRFromBp(X64::RDX, $boxSlot);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_array_append_arr');
+                    $asm->addImm(X64::RSP, 32);
+                } else {
+                    $keySlot = $this->allocTemps(1)[0];
+                    $this->compileExpr($node->var->dim);
+                    $asm->movToBp($keySlot, X64::RAX);
+                    $asm->movRFromBp(X64::RCX, $baseSlot);
+                    $asm->movRFromBp(X64::RDX, $keySlot);
+                    $asm->movRFromBp(X64::R8, $boxSlot);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_array_bind_ref');
+                    $asm->addImm(X64::RSP, 32);
+                }
+                $asm->movToBp($baseSlot, X64::RAX);
+                $this->emitLValueRawStore($node->var->var, $baseSlot);
+                $asm->movRFromBp(X64::RAX, $boxSlot);
+                $this->tempTop = $tempBase;
+                return;
+            }
+            $this->unsupported($node);
+            $this->tempTop = $tempBase;
+            return;
         }
         if (!($node->var instanceof Expr\Variable) || !is_string($node->var->name)
             || !($node->expr instanceof Expr\Variable) || !is_string($node->expr->name)) {
@@ -11490,6 +13531,8 @@ final class Compiler
             $this->scope->unlinkConstRefAlias($target);
         }
         $this->scope->linkConstRefAliases($target, $source);
+        $this->scope->clearPreboxedUnique($target);
+        $this->scope->clearPreboxedUnique($source);
         $this->scope->setConstString($target, $this->scope->getConstString($source));
         $this->scope->setConstArray($target, $this->scope->getConstArray($source));
         $this->scope->setConstInt($target, $this->scope->getConstInt($source));
@@ -11499,12 +13542,36 @@ final class Compiler
         }
         $this->emitBoxVar($source);
         $this->emitLoadVarRawIntoRax($source);          // box pointer (untagged)
-        if ($this->scope->getGlobalAlias($target) !== null) {
-            $this->emitStoreRaxRawToVar($target);
-        } else {
-            $asm->movToBp($this->scope->slot($target), X64::RAX);
+        // The source variable owns its box; the target releases whatever it
+        // previously held and acquires its own owner of the same box. When
+        // both already alias the same box, the store is a no-op.
+        $this->scope->clearPreboxedUnique($target);
+        $this->emitStoreBoxPtrToVar($target, false);
+    }
+
+    /**
+     * Compile a call expression whose raw reference-box result is wanted
+     * (`$x = &call()`). The result is normalized to a borrowed reference box
+     * in RAX: reference-returning routines pass their box through, ordinary
+     * routines wrap the returned value in a fresh box.
+     */
+    private function compileCallExprWantRef(Node $expr): void
+    {
+        if ($expr instanceof Expr\FuncCall) {
+            $this->compileFuncCall($expr, true);
+            return;
         }
-        $this->scope->markBoxed($target);
+        if ($expr instanceof Expr\MethodCall) {
+            $this->compileMethodCall($expr, true);
+            return;
+        }
+        if ($expr instanceof Expr\StaticCall) {
+            $this->compileStaticCall($expr, true);
+            return;
+        }
+        $this->compileExpr($expr);
+        $this->emitCallResultPrepare(true);
+        $this->emitTempAdoptRax();
     }
 
     /** Case-insensitive lookup of a declared class/enum name. */
@@ -11710,7 +13777,7 @@ final class Compiler
      * method] arrays, closures/arrow functions, first-class callables and
      * variables known to hold a closure.
      */
-    private function compileCallUserFunc(Expr\FuncCall $node, bool $arrayArgs): bool
+    private function compileCallUserFunc(Expr\FuncCall $node, bool $arrayArgs, bool $wantRef = false): bool
     {
         $args = array_values($node->args);
         if (empty($args) || !($args[0] instanceof Node\Arg)
@@ -11732,7 +13799,7 @@ final class Compiler
         if ($cbStr !== null) {
             $fn = ltrim($cbStr, '\\');
             if ($fn === '') return false;
-            $this->compileFuncCall(new Expr\FuncCall(new Node\Name($fn), $callArgs));
+            $this->compileFuncCall(new Expr\FuncCall(new Node\Name($fn), $callArgs), $wantRef);
             return true;
         }
         if ($cb instanceof Expr\Array_ && count($cb->items) === 2
@@ -11758,10 +13825,10 @@ final class Compiler
             if ($recvStr !== null) {
                 $this->compileStaticCall(new Expr\StaticCall(
                     new Node\Name(ltrim($recvStr, '\\')),
-                    new Node\Identifier($mname), $callArgs));
+                    new Node\Identifier($mname), $callArgs), $wantRef);
                 return true;
             }
-            $this->compileMethodCall(new Expr\MethodCall($receiver, new Node\Identifier($mname), $callArgs));
+            $this->compileMethodCall(new Expr\MethodCall($receiver, new Node\Identifier($mname), $callArgs), $wantRef);
             return true;
         }
         $invokeCls = $this->inferClass($cb);
@@ -11770,7 +13837,7 @@ final class Compiler
             || ($cb instanceof Expr\Variable && is_string($cb->name))
             || ($invokeCls !== null && isset($this->classes[$invokeCls]['methods']['__invoke']));
         if ($isCallableExpr) {
-            $this->compileFuncCall(new Expr\FuncCall($cb, $callArgs));
+            $this->compileFuncCall(new Expr\FuncCall($cb, $callArgs), $wantRef);
             return true;
         }
         return false;
@@ -11944,6 +14011,10 @@ final class Compiler
         $slotKey = 'try:depth:' . $slotDepth;
         $excSlot = $s->tempSlot($slotKey . ':exception');
         $savedExcSlot = $s->tempSlot($slotKey . ':saved_exception');
+        // savedExcSlot owns the pending exception while a finally body runs
+        // (including across a yield); excSlot is a borrowed catch-handler copy
+        // and must not be subtracted as an ownership edge.
+        $s->markGcTempSlot($savedExcSlot);
         $this->trySlotDepth++;
 
         $end = $s->label('try_end');
@@ -11973,6 +14044,9 @@ final class Compiler
 
         if ($hasCatch) {
             $asm->label($catchLabel);
+            // A throw may have bypassed statement-end cleanup; drop owners
+            // created by the failing statement before running catch code.
+            $this->emitTempRestoreStatement();
             // Exception value was saved globally by rt_throw.
             $asm->leaRip(X64::R10, '__aot_exc');
             $asm->movRFromMem0(X64::RAX, X64::R10);
@@ -11982,11 +14056,19 @@ final class Compiler
             foreach ($node->catches as $catch) {
                 $catches[] = [$catch, $s->label('catch_body')];
             }
+            // A generator close unwind token must bypass catch matching and
+            // flow straight to the finally/cleanup path. It is not a PHP
+            // exception and user catches must never observe it.
+            $catchNoMatch = $s->label('catch_no_match');
+            $asm->movRFromBp(X64::RAX, $excSlot);
+            $asm->cmpImm(X64::RAX, Value::CLOSE_TOKEN);
+            $asm->je($catchNoMatch);
             // Type dispatch.
             foreach ($catches as [$catch, $bodyLabel]) {
                 $this->compileCatchCheck($catch, $bodyLabel, $excSlot);
             }
             // No catch matched.
+            $asm->label($catchNoMatch);
             if ($hasFinally) {
                 $asm->jmp($finallyExc);
             } else {
@@ -12003,6 +14085,17 @@ final class Compiler
                     $s->declare($catch->var->name);
                     $asm->movRFromBp(X64::RAX, $excSlot);
                     $this->emitStoreRaxToVar($catch->var->name);
+                    // The catch variable now owns the exception; release the
+                    // pending-exception cell's owner so the object can be
+                    // destroyed when the catch variable leaves scope.
+                    $asm->leaRip(X64::R10, '__aot_exc');
+                    $asm->movRFromMem0(X64::RCX, X64::R10);
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_release');
+                    $asm->addImm(X64::RSP, 32);
+                    $asm->leaRip(X64::R10, '__aot_exc');
+                    $asm->movImm(X64::R11, Value::NULL_);
+                    $asm->movMem0FromR(X64::R10, X64::R11);
                     $s->setConstString($catch->var->name, null);
                     // Infer a declared catch type for static method dispatch.
                     $catchType = null;
@@ -12041,13 +14134,19 @@ final class Compiler
             $asm->jmp($end);
 
             $asm->label($finallyExc);
+            $this->emitTempRestoreStatement();
             $asm->leaRip(X64::R10, '__aot_exc');
             $asm->movRFromMem0(X64::RAX, X64::R10);
             $asm->movToBp($savedExcSlot, X64::RAX);
+            // Keep the pending exception alive while the finally body runs;
+            // a nested throw replaces __aot_exc and releases its own owner.
+            $this->emitShareSlot($savedExcSlot);
             $this->compileStatements($node->finally->stmts);
             $asm->movRFromBp(X64::RCX, $savedExcSlot);
+            $asm->movImm(X64::R10, Value::NULL_);
+            $asm->movToBp($savedExcSlot, X64::R10);
             $asm->subImm(X64::RSP, 32);
-            $asm->call('rt_throw');
+            $asm->call('rt_throw_take');
             $asm->addImm(X64::RSP, 32);
         }
         $asm->label($end);
@@ -12169,6 +14268,7 @@ final class Compiler
             . '   public $__g_return; public $__g_sent; public $__g_action;'
             . '   public $__g_head; public $__g_callerHead; public $__g_primed;'
             . '   public $__g_advanced; public $__g_barrier; public $__g_busy;'
+            . '   public $__g_frameHead; public $__g_callerFrameHead; public $__g_byRef;'
             . '   public function rewind(): void { __aot_gen_rewind($this); }'
             . '   public function valid(): bool { return __aot_gen_valid($this); }'
             . '   public function current(): mixed { return __aot_gen_current($this); }'
@@ -12177,6 +14277,7 @@ final class Compiler
             . '   public function send($value) { return __aot_gen_send($this, $value); }'
             . '   public function throw($exception) { return __aot_gen_throw($this, $exception); }'
             . '   public function getReturn() { return __aot_gen_getreturn($this); }'
+            . '   public function close(): void { __aot_gen_close($this); }'
             . ' }'
             // Minimal SplObjectStorage shim used by php-parser to track object
             // sets (createdArrays / parenthesizedArrowFunctions). Only the API
@@ -12204,6 +14305,20 @@ final class Compiler
             . '   function key() { return $this->pos; }'
             . '   function next() { $this->pos = $this->pos + 1; }'
             . ' }';
+        // Cooperative async runtime primitives (Task/Future/Promise/Scheduler/
+        // EventLoop/Timer/Channel/CancellationToken) are injected alongside
+        // the builtin protocol declarations. User classes with the same names
+        // win via the $existing filter below.
+        $asyncSrc = AsyncRuntime::source();
+        if (strncmp($asyncSrc, '<?php', 5) === 0) {
+            $asyncSrc = substr($asyncSrc, 5);
+        }
+        $src .= "\n" . $asyncSrc;
+        $threadSrc = ThreadRuntime::source();
+        if (strncmp($threadSrc, '<?php', 5) === 0) {
+            $threadSrc = substr($threadSrc, 5);
+        }
+        $src .= "\n" . $threadSrc;
         $parser = (new \PhpParser\ParserFactory())->createForNewestSupportedVersion();
         try {
             $extra = $parser->parse($src) ?? [];
@@ -12217,40 +14332,6 @@ final class Compiler
             }
         }
         return array_merge($prepend, $ast);
-    }
-
-    /**
-     * Collect variable names referenced by `global $x;` anywhere in the
-     * program (functions, methods, closures) and assign each a writable data
-     * slot shared between top-level code and routines.
-     */
-    private function collectGlobalVars(array $ast): void
-    {
-        $stack = [];
-        foreach ($ast as $sn) $stack[] = $sn;
-        while (!empty($stack)) {
-            $n = array_pop($stack);
-            if (!($n instanceof Node)) continue;
-            if ($n instanceof Stmt\Global_) {
-                foreach ($n->vars as $v) {
-                    if ($v instanceof Expr\Variable && is_string($v->name)) {
-                        $name = $v->name;
-                        if (!isset($this->globalVars[$name])) {
-                            $label = '__aot_global_' . ($this->anonCounter++);
-                            $this->globalVars[$name] = $label;
-                            $this->data->add(str_repeat("\0", 8), $label);
-                        }
-                    }
-                }
-            }
-            foreach ($this->subNodeNames($n) as $sub) {
-                $vv = $n->$sub;
-                if ($vv instanceof Node) $stack[] = $vv;
-                elseif (is_array($vv)) {
-                    foreach ($vv as $item) if ($item instanceof Node) $stack[] = $item;
-                }
-            }
-        }
     }
 
     /** Record the source directory on every Include_ node for later use. */
@@ -12619,6 +14700,28 @@ final class Compiler
                         }
                     }
                 }
+                if ($lname === 'call_user_func' || $lname === 'call_user_func_array') {
+                    // Lowered to a dynamic callable invocation; its arguments
+                    // may be boxed at the call site, so pre-box variables here
+                    // to keep compile-time boxed state valid on every branch.
+                    foreach (array_slice($n->args, 1) as $arg) {
+                        if ($arg instanceof Node\Arg && !$arg->unpack
+                            && $arg->value instanceof Expr\Variable && is_string($arg->value->name)) {
+                            $names[$arg->value->name] = true;
+                        }
+                    }
+                }
+            } elseif ($n instanceof Expr\FuncCall) {
+                // Dynamic callable call (`$cb(...)`, `($factory())(...)`):
+                // the callee's by-reference parameter mask is only known at
+                // run time, so box plain variable arguments at routine entry
+                // instead of emitting a conditional in-place box later.
+                foreach ($n->args as $arg) {
+                    if ($arg instanceof Node\Arg && !$arg->unpack
+                        && $arg->value instanceof Expr\Variable && is_string($arg->value->name)) {
+                        $names[$arg->value->name] = true;
+                    }
+                }
             } elseif ($n instanceof Expr\MethodCall || $n instanceof Expr\NullsafeMethodCall
                 || $n instanceof Expr\StaticCall) {
                 if ($n->name instanceof Node\Identifier) {
@@ -12676,7 +14779,112 @@ final class Compiler
         foreach ($names as $name => $_) {
             if ($name === 'this') continue;
             if (!$scope->has($name)) continue;
-            if (!$scope->isBoxed($name)) $this->emitBoxVar($name);
+            if (!$scope->isBoxed($name)) {
+                $this->emitBoxVar($name);
+                $scope->markPreboxedUnique($name);
+            }
+        }
+    }
+
+    /**
+     * Pre-box variables that a `function &` routine returns directly.
+     * A conditional `return $x;` must not leave later code compiled with a
+     * boxed-variable assumption on a branch where the return never executed,
+     * so boxing happens unconditionally at routine entry like =& targets.
+     */
+    private function preboxReturnedRefVars(array $nodes, Scope $scope): void
+    {
+        $names = [];
+        $globalNames = [];
+        $stack = [];
+        foreach ($nodes as $n) if ($n instanceof Node) $stack[] = $n;
+        while (!empty($stack)) {
+            $n = array_pop($stack);
+            if (!($n instanceof Node)) continue;
+            if ($n instanceof Stmt\Function_ || $n instanceof Stmt\Class_
+                || $n instanceof Stmt\Interface_ || $n instanceof Stmt\Trait_
+                || $n instanceof Stmt\Enum_) {
+                continue;
+            }
+            if ($n instanceof Expr\Closure || $n instanceof Expr\ArrowFunction) {
+                continue;
+            }
+            if ($n instanceof Stmt\Return_ && $n->expr instanceof Expr\Variable
+                && is_string($n->expr->name)) {
+                $names[$n->expr->name] = true;
+            }
+            foreach ($this->subNodeNames($n) as $sub) {
+                $v = $n->$sub;
+                if ($v instanceof Node) $stack[] = $v;
+                elseif (is_array($v)) {
+                    foreach ($v as $item) if ($item instanceof Node) $stack[] = $item;
+                }
+            }
+        }
+        foreach ($names as $name => $_) {
+            if ($name === 'this' || isset($globalNames[$name])) continue;
+            if (!$scope->has($name)) continue;
+            if ($scope->isBoxed($name)) continue;
+            $label = $scope->getGlobalAlias($name);
+            if ($label !== null && isset($this->staticLocalDefaults[$label])) {
+                // Static locals are lazily initialized at their declaration
+                // site from a zero sentinel. Marking the variable boxed now
+                // makes the static initializer create the box once, without
+                // boxing the not-yet-initialized zero slot in the prologue.
+                $scope->markBoxed($name);
+                continue;
+            }
+            $this->emitBoxVar($name);
+        }
+    }
+
+    /**
+     * Pre-box variables yielded by reference inside a `function &` generator.
+     * A conditional `yield $x;` must not leave later code compiled with a
+     * boxed-variable assumption on a branch where that yield never executed,
+     * so boxing happens unconditionally at generator entry.
+     */
+    private function preboxYieldRefVars(array $nodes, Scope $scope): void
+    {
+        $names = [];
+        $globalNames = [];
+        $stack = [];
+        foreach ($nodes as $n) if ($n instanceof Node) $stack[] = $n;
+        while (!empty($stack)) {
+            $n = array_pop($stack);
+            if (!($n instanceof Node)) continue;
+            if ($n instanceof Stmt\Function_ || $n instanceof Stmt\Class_
+                || $n instanceof Stmt\Interface_ || $n instanceof Stmt\Trait_
+                || $n instanceof Stmt\Enum_) {
+                continue;
+            }
+            if ($n instanceof Expr\Closure || $n instanceof Expr\ArrowFunction) {
+                continue;
+            }
+            if ($n instanceof Expr\Yield_ && $n->value instanceof Expr\Variable
+                && is_string($n->value->name)) {
+                $names[$n->value->name] = true;
+            }
+            foreach ($this->subNodeNames($n) as $sub) {
+                $v = $n->$sub;
+                if ($v instanceof Node) $stack[] = $v;
+                elseif (is_array($v)) {
+                    foreach ($v as $item) if ($item instanceof Node) $stack[] = $item;
+                }
+            }
+        }
+        foreach ($names as $name => $_) {
+            if ($name === 'this' || isset($globalNames[$name])) continue;
+            if (!$scope->has($name)) continue;
+            if ($scope->isBoxed($name)) continue;
+            $label = $scope->getGlobalAlias($name);
+            if ($label !== null && isset($this->staticLocalDefaults[$label])) {
+                // Static locals lazily initialize at their declaration site;
+                // marking them boxed makes that initializer create the box.
+                $scope->markBoxed($name);
+                continue;
+            }
+            $this->emitBoxVar($name);
         }
     }
 

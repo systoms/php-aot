@@ -253,6 +253,8 @@ require '../src/Backend/PE.php';
 require '../src/Backend/ELF.php';
 require '../src/Compiler/Runtime.php';
 require '../src/Compiler/GeneratorRuntime.php';
+require '../src/Compiler/AsyncRuntime.php';
+require '../src/Compiler/ThreadRuntime.php';
 require '../src/Compiler/Stdlib.php';
 require '../src/Compiler/Compiler.php';
 $av = argv();
