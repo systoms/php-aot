@@ -296,6 +296,20 @@ try {
 }
 $imports = \Aot\Compiler\Runtime::imports($target);
 $code2 = $asm->code();
+
+        $traceNames = $data->labelNames();
+        $traceOffsets = $data->labelOffsetList();
+        $traceCount = count($traceNames);
+        for ($traceIndex = 0; $traceIndex < $traceCount; $traceIndex += 256) {
+            $traceNext = ($traceIndex + 1 < $traceCount) ? $traceOffsets[$traceIndex + 1] : $data->size();
+            out('STAGE2_DATA_CHECKPOINT:' . $traceIndex . ':' . $traceNames[$traceIndex] . ':' .
+                $traceOffsets[$traceIndex] . ':' . ($traceNext - $traceOffsets[$traceIndex]));
+        }
+        if ($traceCount > 0) {
+            $traceLast = $traceCount - 1;
+            out('STAGE2_DATA_CHECKPOINT:' . $traceLast . ':' . $traceNames[$traceLast] . ':' .
+                $traceOffsets[$traceLast] . ':' . ($data->size() - $traceOffsets[$traceLast]));
+        }
 echo 'STAGE2_LAYOUT:code_bytes=' . strlen($code2) .
     ' data_bytes=' . strlen($data->blob()) .
     ' data_size=' . $data->size() .
