@@ -51,6 +51,10 @@ run_compiler() {
       -ex "set pagination off" \
       -ex "set confirm off" \
       -ex run \
+      -ex 'info registers' \
+      -ex 'x/24i $pc-48' \
+      -ex 'x/24gx $rsp-64' \
+      -ex 'x/16gx $rbp-64' \
       -ex "thread apply all bt full" \
       --args "$compiler" --target=linux tests/_stage1_full.php "$output"
   else
