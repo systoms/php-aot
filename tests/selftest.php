@@ -14,6 +14,22 @@ use Aot\Compiler\DataSection;
 use Aot\Compiler\Runtime;
 use PhpParser\ParserFactory;
 
+// DataSection::blob() must preserve every packed entry in insertion order.
+$bulkData = new DataSection();
+$bulkDataExpected = '';
+for ($bulkDataIndex = 0; $bulkDataIndex < 4096; $bulkDataIndex++) {
+    $bulkDataValue = chr(65 + ($bulkDataIndex % 26)) . str_repeat(
+        chr(97 + ($bulkDataIndex % 26)),
+        1 + ($bulkDataIndex % 17)
+    );
+    $bulkData->add($bulkDataValue, 'bulk_data_' . $bulkDataIndex);
+    $bulkDataExpected .= $bulkDataValue;
+}
+$bulkDataBlob = $bulkData->blob();
+if ($bulkDataBlob !== $bulkDataExpected || $bulkData->size() !== strlen($bulkDataExpected)) {
+    throw new RuntimeException('DataSection bulk blob order or size mismatch');
+}
+
 // Group-1 immediate instructions use ModRM.reg as an opcode extension.
 // Verify REX.R stays clear for every register, including R8-R15.
 foreach ([
