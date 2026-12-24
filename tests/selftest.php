@@ -780,6 +780,7 @@ $tests = [
     'arithmetic' => ["<?php echo 40+2;", "42", 0],
     'submuldiv'  => ["<?php echo 20-3; echo 6*7; echo 100/4; echo 17%5;", "1742252", 0],
     'string'     => ["<?php echo \"hello\"; echo \"a\".\"b\".\"c\"; echo strlen(\"abcdef\");", "helloabc6", 0],
+    'strlen_scalar_coercion' => ["<?php echo strlen(null), '|', strlen(false), '|', strlen(true), '|', strlen(12345), '|', strlen(-12);", "0|0|1|5|3", 0],
     // echo true prints "1", echo false prints "" (PHP semantics: no newline).
     'compare'    => ["<?php echo 3<5; echo 3>5; echo 4==4; echo 4!=5;", "111", 0],
     'variables'  => ["<?php \$x=7; \$y=8; echo \$x+\$y;", "15", 0],
