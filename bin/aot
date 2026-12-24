@@ -110,6 +110,12 @@ if ($cmd === 'compile' || $cmd === 'run') {
     file_put_contents($out, $exe);
 
     $u = $compiler->unsupportedReport();
+    if (getenv('AOT_DEBUG_TRACE')) {
+        out('AOT_TRACE code_bytes=' . strlen($code) .
+            ' data_bytes=' . strlen($data->blob()) .
+            ' imports=' . count($imports) .
+            ' labels=' . count($asm->labels()));
+    }
     out("compiled: {$out} (" . strlen($exe) . " bytes)");
     if (!empty($u)) {
         $parts = [];
