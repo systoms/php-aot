@@ -54,5 +54,6 @@ jobs:
           sudo apt-get install -y --no-install-recommends gdb
       - name: Verify Linux self-host fixed point and full self-tests
         env:
+          AOT_DEBUG_TRACE: '1'
           AOT_GDB_ON_CRASH: '1'
         run: bash tests/linux_full.sh selftest
