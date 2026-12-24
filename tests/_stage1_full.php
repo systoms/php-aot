@@ -296,6 +296,10 @@ try {
 }
 $imports = \Aot\Compiler\Runtime::imports($target);
 $code2 = $asm->code();
+echo 'STAGE2_LAYOUT:code_bytes=' . strlen($code2) .
+    ' data_bytes=' . strlen($data->blob()) .
+    ' imports=' . count($imports) .
+    ' labels=' . count($asm->labels()) . ';';
 if ($target === 'elf') {
     $layout = \Aot\Backend\ELF::layout($imports, strlen($code2), strlen($data->blob()));
     $ov = [];
