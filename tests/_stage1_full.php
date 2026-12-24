@@ -305,6 +305,11 @@ $code2 = $asm->code();
             echo 'STAGE2_DATA_CHECKPOINT:' . $traceIndex . ':' . $traceNames[$traceIndex] . ':' .
                 $traceOffsets[$traceIndex] . ':' . ($traceNext - $traceOffsets[$traceIndex]) . "\n";
         }
+        for ($traceIndex = 28784; $traceIndex <= 28800 && $traceIndex < $traceCount; $traceIndex++) {
+            $traceNext = ($traceIndex + 1 < $traceCount) ? $traceOffsets[$traceIndex + 1] : $data->size();
+            echo 'STAGE2_DATA_DETAIL:' . $traceIndex . ':' . $traceNames[$traceIndex] . ':' .
+                $traceOffsets[$traceIndex] . ':' . ($traceNext - $traceOffsets[$traceIndex]) . "\n";
+        }
         if ($traceCount > 0) {
             $traceLast = $traceCount - 1;
             echo 'STAGE2_DATA_CHECKPOINT:' . $traceLast . ':' . $traceNames[$traceLast] . ':' .
