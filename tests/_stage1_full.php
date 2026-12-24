@@ -290,7 +290,7 @@ $realInput = $root . $input;
 $compiler->setBaseDir(dirname($realInput), $realInput);
 foreach (['AsyncRuntime', 'ThreadRuntime'] as $runtimeFile) {
     $runtimeCode = file_get_contents($root . 'src/Compiler/' . $runtimeFile . '.php');
-    $runtimeTokens = \\PhpParser\\Token::tokenize($runtimeCode);
+    $runtimeTokens = \PhpParser\\Token::tokenize($runtimeCode);
     $maxTokenLength = 0;
     $maxTokenId = 0;
     foreach ($runtimeTokens as $runtimeToken) {
@@ -305,15 +305,15 @@ foreach (['AsyncRuntime', 'ThreadRuntime'] as $runtimeFile) {
     $maxScalarLength = 0;
     while (!empty($todo)) {
         $candidate = array_pop($todo);
-        if (!($candidate instanceof \\PhpParser\\Node)) continue;
-        if ($candidate instanceof \\PhpParser\\Node\\Scalar\\String_) {
+        if (!($candidate instanceof \PhpParser\\Node)) continue;
+        if ($candidate instanceof \PhpParser\\Node\\Scalar\\String_) {
             $maxScalarLength = max($maxScalarLength, strlen($candidate->value));
         }
         foreach ($candidate->getSubNodeNames() as $subName) {
             $child = $candidate->$subName;
-            if ($child instanceof \\PhpParser\\Node) $todo[] = $child;
+            if ($child instanceof \PhpParser\\Node) $todo[] = $child;
             elseif (is_array($child)) {
-                foreach ($child as $item) if ($item instanceof \\PhpParser\\Node) $todo[] = $item;
+                foreach ($child as $item) if ($item instanceof \PhpParser\\Node) $todo[] = $item;
             }
         }
     }
