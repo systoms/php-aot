@@ -163,9 +163,14 @@ final class DataSection
 
     public function blob(): string
     {
+        // $datas is a dense append-only list. Use indexed traversal here:
+        // this method runs while the native self-host compiler is building
+        // its own data section, so relying on foreach cursor semantics would
+        // make the emitted blob depend on the runtime's array iterator.
         $out = '';
-        foreach ($this->datas as $bytes) {
-            $out .= $bytes;
+        $n = count($this->datas);
+        for ($i = 0; $i < $n; $i++) {
+            $out .= $this->datas[$i];
         }
         return $out;
     }
