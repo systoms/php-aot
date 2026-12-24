@@ -14450,6 +14450,19 @@ final class Compiler
             }
         }
 
+        if (getenv('AOT_DEBUG_TRACE')
+            && (strpos($path, 'AsyncRuntime.php') !== false || strpos($path, 'ThreadRuntime.php') !== false)) {
+            $debugTokens = token_get_all($code);
+            foreach ($debugTokens as $debugToken) {
+                if (is_array($debugToken) && ($debugToken[0] === 386 || $debugToken[0] === 387 || $debugToken[0] === 314)) {
+                    echo 'RUNTIME_HEREDOC_TOKEN:file=' . basename($path)
+                        . ':id=' . $debugToken[0]
+                        . ':len=' . strlen($debugToken[1])
+                        . ':prefix=' . bin2hex(substr($debugToken[1], 0, 24)) . "\\n";
+                }
+            }
+        }
+
         // Use the same non-Emulative parser as the stage1 entry point. In the
         // native runtime, ParserFactory::createForNewestSupportedVersion()
         // builds a Lexer\Emulative(8.5), whose token-emulator chain mis-tags
