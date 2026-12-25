@@ -546,18 +546,18 @@ class Task {
         // A wait source may resume a task only once; ignore duplicate or
         // stale notifications after the task has left SUSPENDED.
         if ($this->state !== self::SUSPENDED) return;
-        if ($this->waitTimer !== null) {
-            $timer = $this->waitTimer;
-            $this->waitTimer = null;
-            $timer->cancel();
-            if ($this->isDone() || $waitId !== $this->waitId ||
-                $this->state !== self::SUSPENDED) return;
-        }
+        $timer = $this->waitTimer;
+        $this->waitTimer = null;
         $this->pendingValue = $value;
         $this->pendingThrow = $isThrow;
-        // Consume this wait before unsubscribe: a no-subscriber hook may
-        // re-enter resumeFromWait with the same waitId.
-        $this->state = 1;
+        // Consume this wait before invoking any user-overridable cleanup:
+        // Timer::cancel() and Future unsubscribe hooks may re-enter this Task.
+        $this->state = self::READY;
+        if ($timer !== null) {
+            $timer->cancel();
+            if ($this->isDone() || $waitId !== $this->waitId ||
+                $this->state !== self::READY) return;
+        }
         if ($this->awaitingFuture !== null) {
             $future = $this->awaitingFuture;
             $callbackId = $this->awaitingCallbackId;
