@@ -99,9 +99,9 @@ if [[ "$MODE" == "selftest" ]]; then
     echo "ERROR: PHP executable not found: $PHP" >&2
     exit 127
   fi
-  # The PE workflow already runs four shards in parallel. Match that strategy
-  # here so the ELF suite does not serialize hundreds of independent compiles.
-  shard_count=${AOT_SELFTEST_SHARDS:-4}
+  # Keep the PE and ELF self-test shard counts aligned. Sixteen workers expose
+  # independent fixture compiles to the runner's scheduler; override when needed.
+  shard_count=${AOT_SELFTEST_SHARDS:-16}
   if [[ ! "$shard_count" =~ ^[1-9][0-9]*$ ]] || (( shard_count > 16 )); then
     echo "ERROR: AOT_SELFTEST_SHARDS must be an integer between 1 and 16" >&2
     exit 2

@@ -56,12 +56,12 @@ jobs:
           }
       - name: Benchmark compiler fixtures (single sample)
         run: php tests/bench_compile.php 1 tests/fixtures/hello.php tests/fixtures/advanced.php tests/fixtures/closure.php tests/fixtures/oop.php tests/fixtures/features.php
-      - name: Run self-tests (4 parallel shards)
+      - name: Run self-tests (16 parallel shards)
         shell: pwsh
         run: |
           $php = (Get-Command php).Source
           $workers = @()
-          $shardCount = 4
+          $shardCount = 16
           for ($i = 0; $i -lt $shardCount; $i++) {
             $stdout = Join-Path $env:RUNNER_TEMP "selftest-$i.stdout.log"
             $stderr = Join-Path $env:RUNNER_TEMP "selftest-$i.stderr.log"
