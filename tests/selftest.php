@@ -8575,10 +8575,11 @@ class ReentrantCancelTimer extends Timer {
     }
 }
 $scheduler = new Scheduler();
-$task = $scheduler->createTask(function() { return 'unused'; });
-$waitId = 41;
-$task->setWaitId($waitId);
-$task->setState(Task::SUSPENDED);
+$generator = (function() { $value = yield 100; return $value; })();
+$task = $scheduler->createTask($generator);
+$scheduler->schedule($task);
+$scheduler->tick();
+$waitId = $task->getWaitId();
 $timer = new ReentrantCancelTimer($task, $waitId);
 $timer->markScheduled();
 $task->setWaitTimer($timer);
