@@ -245,6 +245,40 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
     $data = new DataSection();
     $compiler = new Compiler($asm, $data, $target);
     if ($baseDir !== null) $compiler->setBaseDir($baseDir);
+    if ($selftestTimingEnabled) {
+        // Compiler already exposes stable phase markers. Time each interval
+        // without changing compiler output or adding work when timing is off.
+        $compilerPhaseNames = [
+            'P0' => 'compiler_namespace_resolution',
+            'P1' => 'compiler_include_expansion',
+            'P2' => 'compiler_ast_rewrites',
+            'P3' => 'compiler_ast_registration',
+            'P3g' => 'compiler_declaration_collection',
+            'P4' => 'compiler_constant_and_lsb_scan',
+            'P5' => 'compiler_stdlib_reachability',
+            'P6' => 'compiler_runtime_emission',
+            'P7' => 'compiler_user_function_emission',
+            'P8' => 'compiler_stdlib_function_emission',
+            'P9' => 'compiler_class_method_emission',
+            'P10' => 'compiler_main_emission',
+            'P11' => 'compiler_closure_and_entry_emission',
+        ];
+        $lastCompilerPhase = null;
+        $lastCompilerPhaseAt = 0.0;
+        $compiler->traceCb = function (string $marker) use (
+            &$lastCompilerPhase,
+            &$lastCompilerPhaseAt,
+            $compilerPhaseNames
+        ): void {
+            if (!isset($compilerPhaseNames[$marker])) return;
+            $now = microtime(true);
+            if ($lastCompilerPhase !== null) {
+                recordSelftestPhase($lastCompilerPhase, $lastCompilerPhaseAt);
+            }
+            $lastCompilerPhase = $compilerPhaseNames[$marker];
+            $lastCompilerPhaseAt = $now;
+        };
+    }
     $phaseStartedAt = $selftestTimingEnabled ? microtime(true) : 0.0;
     $compiler->compileProgram($ast);
     recordSelftestPhase('compile_program', $phaseStartedAt);
