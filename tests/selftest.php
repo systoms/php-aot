@@ -8972,7 +8972,7 @@ $loop->run();
 echo $task->getStateName(), '|', $task->getResult(), '|',
      $future->getSubscriberCount(), '|', $loop->pendingCount();
 SRC
-, 'COMPLETED|inner|0|0', 0],
+, 'COMPLETED|outer|0|0', 0],
 
     'async_task_wait_cleanup_cannot_override_consumed_resume' => [<<<'SRC'
 <?php
