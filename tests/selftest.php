@@ -11165,13 +11165,33 @@ if ($selftestTimingEnabled) {
             $metrics['count'] > 0 ? $metrics['seconds'] / $metrics['count'] : 0.0,
             $phase);
     }
+    $selftestRoutinePhaseTimings = [];
+    foreach ($selftestMethodPhaseTimings as $key => $metrics) {
+        $parts = explode('|', $key, 2);
+        if (count($parts) !== 2) continue;
+        $phase = $parts[1];
+        if (!isset($selftestRoutinePhaseTimings[$phase])) {
+            $selftestRoutinePhaseTimings[$phase] = ['seconds' => 0.0, 'count' => 0];
+        }
+        $selftestRoutinePhaseTimings[$phase]['seconds'] += $metrics['seconds'];
+        $selftestRoutinePhaseTimings[$phase]['count'] += $metrics['count'];
+    }
+    uasort($selftestRoutinePhaseTimings, static fn(array $a, array $b): int =>
+        $b['seconds'] <=> $a['seconds']
+    );
+    foreach ($selftestRoutinePhaseTimings as $phase => $metrics) {
+        echo sprintf("SELFTEST_ROUTINE_PHASE %.3fs count=%d avg=%.4fs %s\n",
+            $metrics['seconds'], $metrics['count'],
+            $metrics['count'] > 0 ? $metrics['seconds'] / $metrics['count'] : 0.0,
+            $phase);
+    }
     uasort($selftestMethodPhaseTimings, static fn(array $a, array $b): int =>
         $b['seconds'] <=> $a['seconds']
     );
     $shownMethodPhases = 0;
     foreach ($selftestMethodPhaseTimings as $key => $metrics) {
         if ($shownMethodPhases++ >= 30) break;
-        echo sprintf("SELFTEST_METHOD_PHASE %.3fs count=%d avg=%.4fs %s\\n",
+        echo sprintf("SELFTEST_METHOD_PHASE %.3fs count=%d avg=%.4fs %s\n",
             $metrics['seconds'], $metrics['count'],
             $metrics['count'] > 0 ? $metrics['seconds'] / $metrics['count'] : 0.0,
             $key);
