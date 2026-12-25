@@ -9029,6 +9029,23 @@ echo $task->getStateName(), '|', $task->getResult(), '|',
 SRC
 , 'COMPLETED|sync-value|0|0', 0],
 
+    'async_future_adoption_subscribe_exception_rejects_instead_of_locking' => [<<<'SRC'
+<?php
+class ThrowingFutureAdoptionSource extends Future {
+    function subscribe($onFulfilled, $onRejected) {
+        throw new RuntimeException('adoption subscribe failed');
+    }
+}
+$target = new Future();
+$accepted = $target->resolve(new ThrowingFutureAdoptionSource());
+$lateResolve = $target->resolve('late-value');
+echo ($accepted ? 'accepted' : 'not-accepted'), '|',
+     ($target->isRejected() ? 'rejected' : 'not-rejected'), '|',
+     $target->getException()->getMessage(), '|',
+     ($lateResolve ? 'overwrote' : 'terminal');
+SRC
+, 'accepted|rejected|adoption subscribe failed|terminal', 0],
+
     'async_task_awaits_already_fulfilled_future_without_stale_wait' => [<<<'SRC'
 <?php
 $loop = new EventLoop();

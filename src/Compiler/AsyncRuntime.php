@@ -106,18 +106,30 @@ class Future {
             $this->resolutionLocked = true;
             $this->resolutionTarget = $value;
             $target = $this;
-            $value->subscribe(
-                function ($resolved) use ($target) {
-                    $target->resolutionLocked = false;
-                    $target->resolutionTarget = null;
-                    $target->resolve($resolved);
-                },
-                function ($error) use ($target) {
-                    $target->resolutionLocked = false;
-                    $target->resolutionTarget = null;
-                    $target->settle(2, null, $error);
+            try {
+                $value->subscribe(
+                    function ($resolved) use ($target) {
+                        $target->resolutionLocked = false;
+                        $target->resolutionTarget = null;
+                        $target->resolve($resolved);
+                    },
+                    function ($error) use ($target) {
+                        $target->resolutionLocked = false;
+                        $target->resolutionTarget = null;
+                        $target->settle(2, null, $error);
+                    }
+                );
+            } catch (Throwable $e) {
+                // A Future subclass may throw while registering the adoption
+                // callback. Do not leave this Future permanently locked and
+                // pending when the resolution source cannot be observed.
+                if ($this->state === 0 && $this->resolutionLocked &&
+                    $this->resolutionTarget === $value) {
+                    $this->resolutionLocked = false;
+                    $this->resolutionTarget = null;
+                    $this->settle(2, null, $e);
                 }
-            );
+            }
             return true;
         }
         return $this->settle(1, $value, null);
