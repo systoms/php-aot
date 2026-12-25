@@ -8362,6 +8362,23 @@ echo implode(",", $events), "|state=", $tc->getStateName(), "|";
 SRC
 , 'a:10,b:11|recovered:bad|start,t3,t3b,after,complete:done|now=ok|await=42|110|xy|0|begin,cancel,finally|state=CANCELLED|', 0],
 
+    'async_task_cancel_during_step_before_suspend' => [<<<'SRC'
+<?php
+$loop = new EventLoop();
+$future = new Future();
+$task = null;
+$events = [];
+$task = $loop->spawn(function() use (&$task, $future, &$events) {
+    $events[] = 'start';
+    $task->cancel();
+    yield $future;
+    $events[] = 'resumed';
+});
+$loop->run();
+echo implode(',', $events), '|', $task->getStateName(), '|', $loop->pendingCount();
+SRC
+, 'start|CANCELLED|0', 0],
+
     'async_future_wait_cancellation_unsubscribes' => [<<<'SRC'
 <?php
 $loop = new EventLoop();
