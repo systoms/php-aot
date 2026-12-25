@@ -696,6 +696,9 @@ class EventLoop extends Scheduler {
                 }
                 $io = $this->pollIo($waitMs);
                 if ($io) break;
+                // A blocking poll must not monopolize the cooperative runtime
+                // token: workers may be the producers that make an FD ready.
+                __aot_thread_yield();
                 if (count($this->timers) > 0) {
                     $this->clockNow = $this->clockNow + $waitMs;
                     if ($this->fireDueTimers()) break;
