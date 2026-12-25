@@ -57,6 +57,7 @@ final class Runtime
             'PeekNamedPipe'   => 'kernel32.dll',
             'GetFileType'     => 'kernel32.dll',
             'Sleep'           => 'kernel32.dll',
+            'GetTickCount64'   => 'kernel32.dll',
             'CreateThread'    => 'kernel32.dll',
             'printf'         => 'msvcrt.dll',
             'fflush'         => 'msvcrt.dll',
@@ -155,6 +156,7 @@ final class Runtime
         self::emitLinuxTrim($asm);
         self::emitOsHelpers($asm);
         self::emitSleep1ms($asm);
+        self::emitMonotonicMs($asm);
         self::emitThreads($asm);
         self::emitMemTotal($asm);
         $asm->label('rt_obj_refs');
@@ -4078,6 +4080,50 @@ final class Runtime
             $asm->movImm(X64::RAX, Value::TRUE_);
             $asm->movRR(X64::RSP, X64::RBP);
             $asm->pop(X64::RBP);
+            $asm->ret();
+        }
+    }
+
+    /**
+     * rt_monotonic_ms() -> tagged integer milliseconds from a monotonic OS clock.
+     * The EventLoop uses this instead of virtual time so timers remain correct
+     * while tasks are running and when I/O wakes before a timeout.
+     */
+    private static function emitMonotonicMs(X64 $asm): void
+    {
+        $asm->label('rt_monotonic_ms');
+        if (self::$target === 'elf') {
+            $asm->push(X64::RBP);
+            $asm->movRR(X64::RBP, X64::RSP);
+            $asm->subImm(X64::RSP, 32);
+            $asm->movImm(X64::RAX, 228); // SYS_clock_gettime
+            $asm->movImm(X64::RDI, 1);   // CLOCK_MONOTONIC
+            $asm->lea(X64::RSI, X64::RBP, -16);
+            $asm->syscall();
+            $asm->movRFromBp(X64::RAX, -16);
+            $asm->movImm(X64::R10, 1000);
+            $asm->imulRR(X64::RAX, X64::R10);
+            $asm->movRFromBp(X64::R10, -8);
+            $asm->movRR(X64::RAX, X64::R10);
+            $asm->zero(X64::RDX);
+            $asm->movImm(X64::RCX, 1000000);
+            $asm->idiv(X64::RCX);
+            $asm->movRR(X64::R10, X64::RAX);
+            $asm->movRFromBp(X64::RAX, -16);
+            $asm->movImm(X64::RCX, 1000);
+            $asm->imulRR(X64::RAX, X64::RCX);
+            $asm->addRR(X64::RAX, X64::R10);
+            $asm->shlImm(X64::RAX, 1);
+            $asm->orImm(X64::RAX, 1);
+            $asm->movRR(X64::RSP, X64::RBP);
+            $asm->pop(X64::RBP);
+            $asm->ret();
+        } else {
+            $asm->subImm(X64::RSP, 40);
+            $asm->callIndirectRip('GetTickCount64');
+            $asm->shlImm(X64::RAX, 1);
+            $asm->orImm(X64::RAX, 1);
+            $asm->addImm(X64::RSP, 40);
             $asm->ret();
         }
     }
