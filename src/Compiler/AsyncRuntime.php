@@ -748,18 +748,26 @@ class EventLoop extends Scheduler {
     function pollIo($timeoutMs = 0) {
         if ($this->pollIoReady()) return true;
         if ($timeoutMs <= 0 || count($this->fdCallbacks) === 0) return false;
-        $fds = [];
-        foreach ($this->fdCallbacks as $fd => $cb) $fds[] = $fd;
-        $count = count($fds);
-        if ($count === 0) return false;
-        $start = $this->fdPollCursor % $count;
-        $n = $count < 64 ? $count : 64;
-        $packed = "";
-        for ($i = 0; $i < $n; $i++) {
-            $packed .= pack("P", $fds[($start + $i) % $count]);
+        $deadline = __aot_monotonic_ms() + $timeoutMs;
+        while (__aot_monotonic_ms() < $deadline) {
+            if ($this->pollIoReady()) return true;
+            $fds = [];
+            foreach ($this->fdCallbacks as $fd => $cb) $fds[] = $fd;
+            $count = count($fds);
+            if ($count === 0) return false;
+            $start = $this->fdPollCursor % $count;
+            $n = $count < 64 ? $count : 64;
+            $packed = "";
+            for ($i = 0; $i < $n; $i++) {
+                $packed .= pack("P", $fds[($start + $i) % $count]);
+            }
+            $this->fdPollCursor = ($start + $n) % $count;
+            if (__aot_poll_wait($packed, 1) && $this->pollIoReady()) return true;
+            // A one-millisecond slice bounds large descriptor sets and gives
+            // worker threads a chance to produce readiness on another batch.
+            __aot_thread_sleep_1ms();
+            __aot_thread_yield();
         }
-        $this->fdPollCursor = ($start + $n) % $count;
-        if (!__aot_poll_wait($packed, $timeoutMs)) return false;
         return $this->pollIoReady();
     }
     function runOnce() { return $this->tick(); }
@@ -775,10 +783,10 @@ class EventLoop extends Scheduler {
             if ($this->fireDueTimers(false)) return true;
             $io = $this->pollIo(count($this->fdCallbacks) > 0 ? 1 : 0);
             if ($io) return true;
-            // Some Windows pipe readiness paths are non-blocking even when
-            // asked to wait. A short sleep makes poll(timeout) bounded there.
-            __aot_thread_sleep_1ms();
-            __aot_thread_yield();
+            if (count($this->fdCallbacks) === 0) {
+                __aot_thread_sleep_1ms();
+                __aot_thread_yield();
+            }
         }
         $this->clockNow = __aot_monotonic_ms();
         if ($this->fireDueTimers(false)) return true;
@@ -815,9 +823,6 @@ class EventLoop extends Scheduler {
                 if (count($this->fdCallbacks) > 0) {
                     $io = $this->pollIo($waitMs);
                     if ($io) break;
-                    // Windows pipe readiness checks can return immediately.
-                    __aot_thread_sleep_1ms();
-                    __aot_thread_yield();
                     $this->clockNow = __aot_monotonic_ms();
                 } else {
                     // Timer-only loops must wait in real time rather than
