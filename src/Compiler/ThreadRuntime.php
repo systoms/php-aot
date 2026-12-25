@@ -79,15 +79,22 @@ class ConditionVariable {
     function notify() { return $this->notifyOne(); }
     function notifyOne() {
         $this->sequence = $this->sequence + 1;
-        foreach ($this->waiters as $waiter) {
-            if (__aot_fd_write($waiter['write'], '1') !== false) break;
+        foreach ($this->waiters as $id => $waiter) {
+            if ($waiter['notified']) continue;
+            if (__aot_fd_write($waiter['write'], '1') !== false) {
+                $this->waiters[$id]['notified'] = true;
+                break;
+            }
         }
         return true;
     }
     function notifyAll() {
         $this->sequence = $this->sequence + 1;
-        foreach ($this->waiters as $waiter) {
-            __aot_fd_write($waiter['write'], '1');
+        foreach ($this->waiters as $id => $waiter) {
+            if ($waiter['notified']) continue;
+            if (__aot_fd_write($waiter['write'], '1') !== false) {
+                $this->waiters[$id]['notified'] = true;
+            }
         }
         return true;
     }
@@ -106,7 +113,7 @@ class ConditionVariable {
 
         $id = $this->nextWaiter;
         $this->nextWaiter = $this->nextWaiter + 1;
-        $this->waiters[$id] = ['read' => $readFd, 'write' => $writeFd];
+        $this->waiters[$id] = ['read' => $readFd, 'write' => $writeFd, 'notified' => false];
         $wasLocked = $mutex->isLocked();
         if ($wasLocked) $mutex->unlock();
 
@@ -116,15 +123,16 @@ class ConditionVariable {
         // plus cooperative handoff latency rather than yield-count duration.
         $notified = false;
         $elapsed = 0;
-        while ($timeoutMs === null || $elapsed < $timeoutMs) {
+        while (!$this->waiters[$id]['notified']
+            && ($timeoutMs === null || $elapsed < $timeoutMs)) {
             if (__aot_poll_read($readFd, 1)) {
-                $notified = __aot_fd_read($readFd, 1) === '1';
-                if ($notified) break;
+                __aot_fd_read($readFd, 1);
+            } else {
+                if ($timeoutMs !== null) $elapsed = $elapsed + 1;
+                __aot_thread_yield();
             }
-            if ($timeoutMs !== null) $elapsed = $elapsed + 1;
-            __aot_thread_yield();
         }
-
+        $notified = $this->waiters[$id]['notified'];
         unset($this->waiters[$id]);
         __aot_fd_close($readFd);
         __aot_fd_close($writeFd);
