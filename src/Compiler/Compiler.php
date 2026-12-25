@@ -14446,6 +14446,30 @@ final class Compiler
         // unusually large literal. Parse a short placeholder, then restore
         // the exact heredoc value in the AST before compilation.
         $embeddedStdlib = null;
+        $embeddedRuntimeSource = null;
+        if (strpos($path, 'AsyncRuntime.php') !== false
+            || strpos($path, 'ThreadRuntime.php') !== false) {
+            // The self-hosted parser currently tokenizes long runtime nowdocs
+            // but drops their literal AST value. Parse a short placeholder and
+            // restore the exact source string before compiling the included
+            // class, just as we do for Stdlib::SOURCE below.
+            $runtimeLabel = strpos($path, 'AsyncRuntime.php') !== false
+                ? 'AOT_ASYNC'
+                : 'AOT_THREAD';
+            $marker = "<<<'" . $runtimeLabel . "'\n";
+            $markerPos = strpos($code, $marker);
+            if ($markerPos !== false) {
+                $bodyStart = $markerPos + strlen($marker);
+                $endMarker = "\n" . $runtimeLabel . ';';
+                $end = strpos($code, $endMarker, $bodyStart);
+                if ($end !== false) {
+                    $embeddedRuntimeSource = substr($code, $bodyStart, $end - $bodyStart + 1);
+                    $code = substr($code, 0, $markerPos)
+                        . "'__AOT_EMBEDDED_RUNTIME_SOURCE__';"
+                        . substr($code, $end + strlen($endMarker));
+                }
+            }
+        }
         if (strpos($path, 'Stdlib.php') !== false) {
             $marker = "<<<'PHP'\n";
             $markerPos = strpos($code, $marker);
@@ -14502,6 +14526,11 @@ final class Compiler
             while (!empty($restoreStack)) {
                 $candidate = array_pop($restoreStack);
                 if (!($candidate instanceof Node)) continue;
+                if ($embeddedRuntimeSource !== null
+                    && $candidate instanceof Scalar\String_
+                    && $candidate->value === '__AOT_EMBEDDED_RUNTIME_SOURCE__') {
+                    $candidate->value = $embeddedRuntimeSource;
+                }
                 if ($candidate instanceof Stmt\Class_
                     && strtolower($candidate->name->toString()) === 'stdlib') {
                     foreach ($candidate->stmts as $member) {
