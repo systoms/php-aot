@@ -8417,6 +8417,30 @@ echo $result->isRejected() ? $result->getException()->getMessage() : "bad";
 SRC
 , 'cleanup', 0],
 
+    'eventloop_timer_callback_exception_isolated' => [<<<'SRC'
+<?php
+$loop = new EventLoop();
+$events = [];
+$loop->addTimer(0, function () { throw new RuntimeException("timer boom"); });
+$loop->addTimer(0, function () use (&$events) { $events[] = "later"; });
+$loop->run();
+$errors = $loop->getCallbackErrors();
+echo implode(",", $events), "|", count($errors), "|", $errors[0]->getMessage();
+SRC
+, 'later|1|timer boom', 0],
+
+    'eventloop_readable_callback_exception_isolated' => [<<<'SRC'
+<?php
+$loop = new EventLoop();
+$loop->registerReadable("bad", function () { throw new RuntimeException("read boom"); });
+$loop->registerReadable("good", function () { echo "good|"; });
+$loop->notifyReadable("bad");
+$loop->notifyReadable("good");
+$errors = $loop->drainCallbackErrors();
+echo count($errors), "|", $errors[0]->getMessage(), "|", count($loop->getCallbackErrors());
+SRC
+, 'good|1|read boom|0', 0],
+
     'async_task_cancel_during_step_before_suspend' => [<<<'SRC'
 <?php
 $loop = new EventLoop();
