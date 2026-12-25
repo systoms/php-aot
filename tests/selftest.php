@@ -8559,6 +8559,37 @@ echo ($accepted ? 'accepted' : 'rejected'), '|',
 SRC
 , 'rejected|COMPLETED|done|0|fired', 0],
 
+    'async_task_timer_cleanup_cannot_override_consumed_resume' => [<<<'SRC'
+<?php
+class ReentrantCancelTimer extends Timer {
+    public $task;
+    public $waitId;
+    function __construct($task, $waitId) {
+        parent::__construct(10, function() {});
+        $this->task = $task;
+        $this->waitId = $waitId;
+    }
+    function cancel() {
+        parent::cancel();
+        $this->task->resumeFromWait($this->waitId, 'cleanup-value', false);
+    }
+}
+$scheduler = new Scheduler();
+$task = $scheduler->createTask(function() { return 'unused'; });
+$waitId = 41;
+$task->setWaitId($waitId);
+$task->setState(Task::SUSPENDED);
+$timer = new ReentrantCancelTimer($task, $waitId);
+$timer->markScheduled();
+$task->setWaitTimer($timer);
+$task->resumeFromWait($waitId, 'source-value', false);
+$scheduler->run();
+echo $task->getStateName(), '|', $task->getResult(), '|',
+     ($timer->isCancelled() ? 'cancelled' : 'active'), '|',
+     $scheduler->pendingCount();
+SRC
+, 'COMPLETED|source-value|cancelled|0', 0],
+
     'async_task_replacing_wait_timer_cancels_previous_timer' => [<<<'SRC'
 <?php
 $first = new Timer(10, function() {});
