@@ -724,21 +724,18 @@ class EventLoop extends Scheduler {
     function poll($timeoutMs = 0) {
         $timers = $this->fireDueTimers(false);
         if ($timers) return true;
-        $io = $this->pollIo($timeoutMs);
-        if (!$io && $timeoutMs > 0) {
-            if (count($this->fdCallbacks) === 0) {
-                for ($waited = 0; $waited < $timeoutMs; $waited++) {
-                    __aot_thread_sleep_1ms();
-                    __aot_thread_yield();
-                }
-            } else {
-                // A timeout return means the requested poll interval elapsed.
-                __aot_thread_yield();
-            }
-            $this->clockNow = $this->clockNow + $timeoutMs;
-            $timers = $this->fireDueTimers(false);
+        if ($timeoutMs <= 0) return $this->pollIo(0);
+        for ($waited = 0; $waited < $timeoutMs; $waited++) {
+            $io = $this->pollIo(count($this->fdCallbacks) > 0 ? 1 : 0);
+            if ($io) return true;
+            // Some Windows pipe readiness paths are non-blocking even when
+            // asked to wait. A short sleep makes poll(timeout) bounded there.
+            __aot_thread_sleep_1ms();
+            __aot_thread_yield();
+            $this->clockNow = $this->clockNow + 1;
+            if ($this->fireDueTimers(false)) return true;
         }
-        return $timers || $io;
+        return false;
     }
     function timer($delayMs, $callback) { return $this->addTimer($delayMs, $callback); }
     function delay($delayMs, $callback) { return $this->addTimer($delayMs, $callback); }
