@@ -8797,6 +8797,24 @@ echo $task->getStateName(), '|',
 SRC
 , 'FAILED|same-error|0|0', 0],
 
+    'async_future_no_subscribers_exception_does_not_break_task_cancellation' => [<<<'SRC'
+<?php
+$loop = new EventLoop();
+$future = new Future();
+$future->setOnNoSubscribers(function() { throw new RuntimeException('cleanup failed'); });
+$token = new CancellationToken();
+$completed = 0;
+$task = $loop->spawn(function() use ($future) {
+    yield $future;
+}, $token);
+$task->onComplete(function() use (&$completed) { $completed++; });
+$loop->tick();
+$token->cancel();
+echo $task->getStateName(), '|', $completed, '|',
+     $future->getSubscriberCount(), '|', $loop->pendingCount();
+SRC
+, 'CANCELLED|1|0|0', 0],
+
     'async_future_wait_cancellation_unsubscribes' => [<<<'SRC'
 <?php
 $loop = new EventLoop();
