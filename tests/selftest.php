@@ -8591,6 +8591,43 @@ echo $task->getStateName(), '|', $task->getResult(), '|',
 SRC
 , 'COMPLETED|source-value|cancelled|0', 0],
 
+    'async_task_completion_clears_attached_wait_timer' => [<<<'SRC'
+<?php
+$scheduler = new Scheduler();
+$timer = new Timer(100, function() {});
+$task = null;
+$task = $scheduler->createTask(function() use (&$task, $timer) {
+    $task->setWaitTimer($timer);
+    return 'finished';
+});
+$timer->markScheduled();
+$scheduler->schedule($task);
+$scheduler->run();
+echo $task->getStateName(), '|', $task->getResult(), '|',
+     ($timer->isCancelled() ? 'cancelled' : 'active'), '|',
+     $scheduler->pendingCount();
+SRC
+, 'COMPLETED|finished|cancelled|0', 0],
+
+    'async_task_failure_clears_attached_wait_timer' => [<<<'SRC'
+<?php
+$scheduler = new Scheduler();
+$timer = new Timer(100, function() {});
+$task = null;
+$task = $scheduler->createTask(function() use (&$task, $timer) {
+    $task->setWaitTimer($timer);
+    throw new RuntimeException('failed');
+});
+$timer->markScheduled();
+$scheduler->schedule($task);
+$scheduler->run();
+echo $task->getStateName(), '|',
+     ($task->getException() instanceof RuntimeException ? 'failed' : 'wrong-error'), '|',
+     ($timer->isCancelled() ? 'cancelled' : 'active'), '|',
+     $scheduler->pendingCount();
+SRC
+, 'FAILED|failed|cancelled|0', 0],
+
     'async_task_reentrant_wait_timer_replacement_is_preserved' => [<<<'SRC'
 <?php
 class ReentrantReplacingTimer extends Timer {
