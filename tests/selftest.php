@@ -25,6 +25,7 @@ $selftestTimings = [];
 $selftestPhaseTimings = [];
 $selftestMethodTimings = [];
 $selftestMethodPhaseTimings = [];
+$selftestMethodStatementTimings = [];
 $t = '';
 for ($i = 1; $i < $argc; $i++) {
     if ($argv[$i] === '--target' && isset($argv[$i + 1])) {
@@ -296,11 +297,33 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
             &$activeMethodAt,
             &$lastRoutinePhase,
             &$lastRoutinePhaseAt,
+            &$activeStatementStack,
             $compilerPhaseNames,
             $routinePhaseNames
         ): void {
-            global $selftestMethodTimings, $selftestMethodPhaseTimings;
+            global $selftestMethodTimings, $selftestMethodPhaseTimings, $selftestMethodStatementTimings;
             $now = microtime(true);
+            if (str_starts_with($marker, 'ST+')) {
+                $activeStatementStack[] = [$activeMethod, substr($marker, 3), $now];
+                return;
+            }
+            if ($marker === 'ST-') {
+                $statementFrame = array_pop($activeStatementStack);
+                if ($statementFrame !== null && $statementFrame[0] !== null) {
+                    [$method, $statementClass, $startedAt] = $statementFrame;
+                    $separator = strrpos($statementClass, '\\\\');
+                    $statementType = $separator === false
+                        ? $statementClass
+                        : substr($statementClass, $separator + 1);
+                    $key = $method . '|' . $statementType;
+                    if (!isset($selftestMethodStatementTimings[$key])) {
+                        $selftestMethodStatementTimings[$key] = ['seconds' => 0.0, 'count' => 0];
+                    }
+                    $selftestMethodStatementTimings[$key]['seconds'] += $now - $startedAt;
+                    $selftestMethodStatementTimings[$key]['count']++;
+                }
+                return;
+            }
             if (str_starts_with($marker, 'M+')) {
                 $activeMethod = substr($marker, 2);
                 $activeMethodAt = $now;
@@ -11193,6 +11216,17 @@ if ($selftestTimingEnabled) {
     foreach ($selftestMethodPhaseTimings as $key => $metrics) {
         if ($shownMethodPhases++ >= 30) break;
         echo sprintf("SELFTEST_METHOD_PHASE %.3fs count=%d avg=%.4fs %s\n",
+            $metrics['seconds'], $metrics['count'],
+            $metrics['count'] > 0 ? $metrics['seconds'] / $metrics['count'] : 0.0,
+            $key);
+    }
+    uasort($selftestMethodStatementTimings, static fn(array $a, array $b): int =>
+        $b['seconds'] <=> $a['seconds']
+    );
+    $shownMethodStatements = 0;
+    foreach ($selftestMethodStatementTimings as $key => $metrics) {
+        if ($shownMethodStatements++ >= 30) break;
+        echo sprintf("SELFTEST_METHOD_STATEMENT %.3fs count=%d avg=%.4fs %s\\n",
             $metrics['seconds'], $metrics['count'],
             $metrics['count'] > 0 ? $metrics['seconds'] / $metrics['count'] : 0.0,
             $key);
