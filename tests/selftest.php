@@ -8815,6 +8815,31 @@ echo $task->getStateName(), '|', $completed, '|',
 SRC
 , 'CANCELLED|1|0|0', 0],
 
+    'async_cancellation_token_late_callback_exception_isolated' => [<<<'SRC'
+<?php
+$token = new CancellationToken();
+$token->cancel();
+$called = 0;
+$id = $token->onCancel(function() use (&$called) {
+    $called++;
+    throw new RuntimeException('late callback failed');
+});
+echo $id, '|', $called, '|', ($token->isCancelled() ? 'cancelled' : 'active');
+SRC
+, '0|1|cancelled', 0],
+
+    'async_task_created_with_pre_cancelled_token_is_terminal' => [<<<'SRC'
+<?php
+$token = new CancellationToken();
+$token->cancel();
+$called = 0;
+$task = new Task(function() use (&$called) { $called++; }, $token);
+echo $task->getStateName(), '|', $called, '|',
+     ($task->getFuture()->isRejected() ? 'rejected' : 'pending'), '|',
+     $task->getToken()->isCancelled();
+SRC
+, 'CANCELLED|0|rejected|1', 0],
+
     'async_future_wait_cancellation_unsubscribes' => [<<<'SRC'
 <?php
 $loop = new EventLoop();
