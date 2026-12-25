@@ -323,7 +323,10 @@ class Channel {
                 if ($f->resolve($value)) return true;
             }
         }
-        if ($this->capacity > 0 && count($this->buffer) >= $this->capacity) return false;
+        // A zero-capacity channel is a rendezvous: without a waiting
+        // receiver, the sender must remain pending rather than buffering.
+        if ($this->capacity <= 0) return false;
+        if (count($this->buffer) >= $this->capacity) return false;
         $this->buffer[] = $value;
         return true;
     }
@@ -335,10 +338,12 @@ class Channel {
             if (count($this->sendWaiters) > 0) {
                 foreach ($this->sendWaiters as $id => $entry) {
                     unset($this->sendWaiters[$id]);
-                    // Ignore externally settled send Futures without losing their values.
-                    if (!$entry[0]->isPending()) continue;
+                    // Settling the acknowledgement Future externally does not
+                    // retract a value that has already been accepted by the channel.
                     $this->buffer[] = $entry[1];
-                    if (!$entry[0]->resolve(true)) array_pop($this->buffer);
+                    if ($entry[0]->isPending() && !$entry[0]->resolve(true)) {
+                        array_pop($this->buffer);
+                    }
                     break;
                 }
             }
@@ -347,7 +352,7 @@ class Channel {
         // A zero-capacity channel rendezvous directly with a blocked sender.
         foreach ($this->sendWaiters as $id => $entry) {
             unset($this->sendWaiters[$id]);
-            if (!$entry[0]->isPending()) continue;
+            if (!$entry[0]->isPending()) return $entry[1];
             if ($entry[0]->resolve(true)) return $entry[1];
         }
         return null;
@@ -375,7 +380,7 @@ class Channel {
         // Match an already waiting sender before registering a receiver waiter.
         foreach ($this->sendWaiters as $id => $entry) {
             unset($this->sendWaiters[$id]);
-            if (!$entry[0]->isPending()) continue;
+            if (!$entry[0]->isPending()) return Future::resolved($entry[1]);
             if ($entry[0]->resolve(true)) return Future::resolved($entry[1]);
         }
         $f = new Future();
@@ -452,6 +457,9 @@ class Task {
     function setScheduler($scheduler) {
         if ($scheduler === null) return false;
         if ($this->scheduler === $scheduler) return true;
+        // A CREATED task may be bound once; rebinding it would leave the
+        // original scheduler holding a task that can no longer be enqueued.
+        if ($this->scheduler !== null) return false;
         if ($this->state !== 0 || $this->queued) return false;
         $this->scheduler = $scheduler;
         return true;
