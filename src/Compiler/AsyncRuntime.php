@@ -695,6 +695,17 @@ class EventLoop extends Scheduler {
     private $readables = [];
     private $fdCallbacks = [];
     private $fdPollCursor = 0;
+    function __construct() {
+        $this->clockNow = __aot_monotonic_ms();
+    }
+    function now() {
+        $this->clockNow = __aot_monotonic_ms();
+        return $this->clockNow;
+    }
+    function addTimer($delayMs, $callback) {
+        $this->clockNow = __aot_monotonic_ms();
+        return parent::addTimer($delayMs, $callback);
+    }
     function stop() { $this->stopped = true; }
     function reset() { $this->stopped = false; }
     function registerReadable($id, $callback) { $this->readables[$id] = $callback; }
@@ -752,15 +763,17 @@ class EventLoop extends Scheduler {
         if ($timers) return true;
         if ($timeoutMs <= 0) return $this->pollIo(0);
         for ($waited = 0; $waited < $timeoutMs; $waited++) {
+            $this->clockNow = __aot_monotonic_ms();
+            if ($this->fireDueTimers(false)) return true;
             $io = $this->pollIo(count($this->fdCallbacks) > 0 ? 1 : 0);
             if ($io) return true;
             // Some Windows pipe readiness paths are non-blocking even when
             // asked to wait. A short sleep makes poll(timeout) bounded there.
             __aot_thread_sleep_1ms();
             __aot_thread_yield();
-            $this->clockNow = $this->clockNow + 1;
-            if ($this->fireDueTimers(false)) return true;
         }
+        $this->clockNow = __aot_monotonic_ms();
+        if ($this->fireDueTimers(false)) return true;
         return false;
     }
     function timer($delayMs, $callback) { return $this->addTimer($delayMs, $callback); }
@@ -771,6 +784,7 @@ class EventLoop extends Scheduler {
             // indication that the loop is idle. Keep polling until readiness,
             // a timer callback, or stop() makes progress possible.
             while (count($this->queue) === 0 && !$this->stopped) {
+                $this->clockNow = __aot_monotonic_ms();
                 $timers = $this->fireDueTimers(false);
                 $io = $this->pollIoReady();
                 if ($timers || $io) break;
@@ -796,7 +810,7 @@ class EventLoop extends Scheduler {
                     // Windows pipe readiness checks can return immediately.
                     __aot_thread_sleep_1ms();
                     __aot_thread_yield();
-                    $this->clockNow = $this->clockNow + $waitMs;
+                    $this->clockNow = __aot_monotonic_ms();
                 } else {
                     // Timer-only loops must wait in real time rather than
                     // advancing a virtual clock and firing immediately.
@@ -804,12 +818,14 @@ class EventLoop extends Scheduler {
                         __aot_thread_sleep_1ms();
                         __aot_thread_yield();
                     }
-                    $this->clockNow = $this->clockNow + $waitMs;
+                    $this->clockNow = __aot_monotonic_ms();
                 }
                 if ($this->fireDueTimers(false)) break;
             }
             if ($this->stopped && count($this->queue) === 0) return false;
         } else {
+            $this->clockNow = __aot_monotonic_ms();
+            $this->fireDueTimers(false);
             $this->pollIoReady();
         }
         if (count($this->queue) === 0) return count($this->timers) > 0 || count($this->fdCallbacks) > 0;
