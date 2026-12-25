@@ -568,7 +568,8 @@ class Task {
         // Timer::cancel() and Future unsubscribe hooks may re-enter this Task.
         $this->state = self::READY;
         if ($timer !== null) {
-            $timer->cancel();
+            // Cleanup failures must not strand a consumed wait in READY.
+            try { $timer->cancel(); } catch (Throwable $e) {}
             if ($this->isDone() || $waitId !== $this->waitId ||
                 $this->state !== self::READY) return;
         }
@@ -577,7 +578,7 @@ class Task {
             $callbackId = $this->awaitingCallbackId;
             $this->awaitingFuture = null;
             $this->awaitingCallbackId = 0;
-            $future->unsubscribe($callbackId);
+            try { $future->unsubscribe($callbackId); } catch (Throwable $e) {}
             if ($this->isDone() || $waitId !== $this->waitId || $this->state !== 1) return;
         }
         if ($this->scheduler !== null) {
