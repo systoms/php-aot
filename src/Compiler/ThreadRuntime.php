@@ -126,7 +126,11 @@ class ConditionVariable {
         while (!$this->waiters[$id]['notified']
             && ($timeoutMs === null || $elapsed < $timeoutMs)) {
             if (__aot_poll_read($readFd, 1)) {
-                __aot_fd_read($readFd, 1);
+                $signal = __aot_fd_read($readFd, 1);
+                if ($signal === false || $signal === '') {
+                    if ($timeoutMs !== null) $elapsed = $elapsed + 1;
+                    __aot_thread_yield();
+                }
             } else {
                 if ($timeoutMs !== null) $elapsed = $elapsed + 1;
                 __aot_thread_yield();
