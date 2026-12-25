@@ -8533,6 +8533,33 @@ echo count($errors), "|", $errors[0]->getMessage(), "|", count($loop->getCallbac
 SRC
 , 'good|1|read boom|0', 0],
 
+    'async_scheduler_enqueue_rejects_task_suspended_on_timer' => [<<<'SRC'
+<?php
+$scheduler = new Scheduler();
+$task = $scheduler->createTask(function() { yield 20; return 'done'; });
+$timer = $scheduler->scheduleAfter($task, 20);
+$accepted = $scheduler->enqueue($task);
+$scheduler->run();
+echo ($accepted ? 'accepted' : 'rejected'), '|',
+     $task->getStateName(), '|', $task->getResult(), '|',
+     $scheduler->pendingCount(), '|', ($timer->isFired() ? 'fired' : 'pending');
+SRC
+, 'rejected|COMPLETED|done|0|fired', 0],
+
+    'async_task_replacing_wait_timer_cancels_previous_timer' => [<<<'SRC'
+<?php
+$first = new Timer(10, function() {});
+$first->markScheduled();
+$second = new Timer(20, function() {});
+$second->markScheduled();
+$task = new Task(function() {});
+$task->setWaitTimer($first);
+$task->setWaitTimer($second);
+echo ($first->isCancelled() ? 'cancelled' : 'active'), '|',
+     ($second->isCancelled() ? 'cancelled' : 'active');
+SRC
+, 'cancelled|active', 0],
+
     'async_scheduler_schedule_after_rejects_foreign_task' => [<<<'SRC'
 <?php
 $first = new Scheduler();
