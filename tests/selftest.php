@@ -8533,6 +8533,44 @@ echo count($errors), "|", $errors[0]->getMessage(), "|", count($loop->getCallbac
 SRC
 , 'good|1|read boom|0', 0],
 
+    'async_scheduler_pending_count_ignores_cancelled_queued_tasks' => [<<<'SRC'
+<?php
+$scheduler = new Scheduler();
+$task = $scheduler->spawn(function() { yield 10; });
+$before = $scheduler->pendingCount();
+$task->cancel();
+$after = $scheduler->pendingCount();
+$queueSize = $scheduler->queueSize();
+$scheduler->tick();
+echo $before, '|', $after, '|', $queueSize, '|',
+     $scheduler->pendingCount(), '|', $scheduler->isEmpty();
+SRC
+, '1|0|0|0|1', 0],
+
+    'async_scheduler_pending_count_ignores_cancelled_timers' => [<<<'SRC'
+<?php
+$scheduler = new Scheduler();
+$timer = $scheduler->addTimer(100, function() {});
+$before = $scheduler->pendingCount();
+$timer->cancel();
+$after = $scheduler->pendingCount();
+echo $before, '|', $after, '|', ($scheduler->hasTimers() ? 'active' : 'idle');
+SRC
+, '1|0|idle', 0],
+
+    'async_scheduler_queue_compacts_completed_task_before_tick' => [<<<'SRC'
+<?php
+$scheduler = new Scheduler();
+$task = $scheduler->spawn(function() { return 'done'; });
+$task->cancel();
+$emptyBefore = $scheduler->isEmpty();
+$worked = $scheduler->tick();
+echo ($emptyBefore ? 'empty' : 'queued'), '|',
+     ($worked ? 'worked' : 'idle'), '|', $scheduler->queueSize(), '|',
+     $scheduler->pendingCount();
+SRC
+, 'empty|idle|0|0', 0],
+
     'async_scheduler_rejects_task_owned_by_another_scheduler' => [<<<'SRC'
 <?php
 $first = new Scheduler();
