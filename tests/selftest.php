@@ -8401,6 +8401,25 @@ echo $task->getStateName(), '|', $first, '|', $sent ? 'sent' : 'blocked', '|', $
 SRC
 , 'CANCELLED|first|sent|second', 0],
 
+    'async_channel_waiter_ids_survive_queue_consumption' => [<<<'SRC'
+<?php
+$ch = new Channel(1);
+$loop = new EventLoop();
+$token1 = new CancellationToken();
+$token2 = new CancellationToken();
+$first = '';
+$second = '';
+$t1 = $loop->spawn(function() use ($ch, &$first) { $first = yield $ch; }, $token1);
+$t2 = $loop->spawn(function() use ($ch, &$second) { $second = yield $ch; }, $token2);
+$loop->run();
+$ch->send('one');
+$token2->cancel();
+$ch->send('two');
+$loop->run();
+echo $first, '|', $ch->receive(), '|', $t2->getStateName();
+SRC
+, 'one|two|CANCELLED', 0],
+
     'async_channel_close_releases_waiters' => [<<<'SRC'
 <?php
 $ch = new Channel(1);
