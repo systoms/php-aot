@@ -350,7 +350,7 @@ foreach (['AsyncRuntime', 'ThreadRuntime'] as $runtimeFile) {
     }
     $runtimeSourceClasses = [];
     foreach ($runtimeSourceAst as $runtimeSourceNode) {
-        if ($runtimeSourceNode instanceof \PhpParser\Node\\Stmt\\ClassLike) {
+        if ($runtimeSourceNode instanceof \PhpParser\Node\Stmt\ClassLike) {
             $runtimeSourceClasses[] = $runtimeSourceNode->name->toString();
         }
     }
