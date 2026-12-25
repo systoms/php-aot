@@ -259,8 +259,7 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
         $ov = [];
         $base = $layout['dataFileOff'];
         foreach ($offsets as $label => $off) $ov[$label] = $base + $off;
-        $asm->link(0x1000, $ov);
-        $code = $asm->code();
+        $code = HostLink::linkFast($asm, $ov, 0x1000);
         recordSelftestPhase('layout_and_link', $phaseStartedAt);
         $phaseStartedAt = $selftestTimingEnabled ? microtime(true) : 0.0;
         $binary = ELF::build($code, $imports, $data->blob(), $asm->labels()['_start']);
@@ -277,8 +276,7 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
     $base = $layout['rdataRva'] + $layout['userDataOffset'];
     foreach ($offsets as $label => $off) $ov[$label] = $base + $off;
 
-    $asm->link(0x1000, $ov);
-    $code = $asm->code();
+    $code = HostLink::linkFast($asm, $ov, 0x1000);
     recordSelftestPhase('layout_and_link', $phaseStartedAt);
     $phaseStartedAt = $selftestTimingEnabled ? microtime(true) : 0.0;
     $binary = PE::build($code, $imports, $data->blob(), $layout['iatRvas'], $asm->labels()['_start']);
