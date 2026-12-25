@@ -9013,6 +9013,18 @@ echo implode(",", $log);
 SRC
 , 'L,K,B,U,R,x,sync,15,15,17,T,20,7,S,res,0,1,tf,F,K,F,v', 0],
 
+    'condition_variable_timeout_relocks_mutex' => [<<<'SRC'
+<?php
+$cv = new ConditionVariable();
+$mutex = new Mutex();
+$mutex->lock();
+$notified = $cv->wait($mutex, 3);
+$locked = $mutex->isLocked();
+$mutex->unlock();
+echo $notified ? 'notified' : 'timeout', '|', $locked ? 'locked' : 'unlocked';
+SRC
+    , 'timeout|locked', 0],
+
     'condition_variable_notify_one_wakes_one_waiter' => [<<<'SRC'
 <?php
 $cv = new ConditionVariable();
