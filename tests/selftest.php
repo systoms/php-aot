@@ -8362,6 +8362,26 @@ echo implode(",", $events), "|state=", $tc->getStateName(), "|";
 SRC
 , 'a:10,b:11|recovered:bad|start,t3,t3b,after,complete:done|now=ok|await=42|110|xy|0|begin,cancel,finally|state=CANCELLED|', 0],
 
+    'async_future_adopts_fulfilled_and_rejected_futures' => [<<<'SRC'
+<?php
+$inner = Future::resolved(7);
+$outer = Future::resolved($inner);
+$chain = $outer->then(function ($v) { return Future::resolved($v + 1); });
+echo $outer->getResult(), "|", $chain->getResult(), "|";
+$bad = Future::rejected(new RuntimeException("nested"));
+$adopted = Future::resolved($bad);
+echo $adopted->isRejected() ? $adopted->getException()->getMessage() : "bad";
+SRC
+, '7|8|nested', 0],
+
+    'async_future_rejects_direct_self_resolution' => [<<<'SRC'
+<?php
+$f = new Future();
+$f->resolve($f);
+echo $f->isRejected() ? get_class($f->getException()) : "bad";
+SRC
+, 'TypeError', 0],
+
     'async_task_cancel_during_step_before_suspend' => [<<<'SRC'
 <?php
 $loop = new EventLoop();
