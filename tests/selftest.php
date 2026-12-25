@@ -8413,8 +8413,13 @@ $loop->registerFd($r, function($fd) use (&$got, $loop) {
     $got .= __aot_fd_read($fd, 32);
     $loop->unregisterFd($fd);
 });
-$loop->addTimer(5, function() use ($w) { __aot_fd_write($w, 'later'); });
+$writer = new Thread(function() use ($w) {
+    Thread::sleep(3);
+    __aot_fd_write($w, 'later');
+});
+$writer->start();
 $loop->run();
+$writer->join();
 __aot_fd_close($r);
 __aot_fd_close($w);
 echo $got;
