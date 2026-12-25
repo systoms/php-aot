@@ -448,6 +448,12 @@ class Task {
     private function cancelNow() {
         if ($this->isDone()) return;
         $this->waitId = $this->waitId + 1;
+        $this->state = 6;
+        $this->exception = new CancelledException('Task cancelled');
+        if ($this->tokenCallbackId > 0) {
+            $this->token->unregister($this->tokenCallbackId);
+            $this->tokenCallbackId = 0;
+        }
         if ($this->waitTimer !== null) {
             $this->waitTimer->cancel();
             $this->waitTimer = null;
@@ -458,10 +464,10 @@ class Task {
             $this->awaitingCallbackId = 0;
         }
         if ($this->generator !== null) {
-            try { $this->generator->close(); } catch (Throwable $e) {}
+            $generator = $this->generator;
+            $this->generator = null;
+            try { $generator->close(); } catch (Throwable $e) {}
         }
-        $this->state = 6;
-        $this->exception = new CancelledException('Task cancelled');
         $this->releaseExecutionState();
         $this->future->reject($this->exception);
         $this->runCompletionCallbacks();
@@ -530,6 +536,14 @@ class Task {
                     $result = $fn();
                     if ($result instanceof Generator) {
                         $this->generator = $result;
+                    }
+                    if ($this->token->isCancelled() || $this->cancelRequested) {
+                        $this->cancelRequested = false;
+                        $this->cancelNow();
+                        return;
+                    }
+                    if ($result instanceof Generator) {
+                        // The generator was retained above so cancellation can close it safely.
                     } elseif ($result instanceof Future) {
                         $this->awaitFuture($result);
                         return;
