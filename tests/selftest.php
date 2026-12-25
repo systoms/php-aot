@@ -8362,6 +8362,57 @@ echo implode(",", $events), "|state=", $tc->getStateName(), "|";
 SRC
 , 'a:10,b:11|recovered:bad|start,t3,t3b,after,complete:done|now=5|await=42|110|xy|0|begin,cancel,finally|state=CANCELLED|', 0],
 
+    'async_future_wait_cancellation_unsubscribes' => [<<<'SRC'
+<?php
+$loop = new EventLoop();
+$future = new Future();
+$token = new CancellationToken();
+$events = [];
+$task = $loop->spawn(function() use ($future, &$events) {
+    $events[] = 'waiting';
+    yield $future;
+    $events[] = 'resumed';
+}, $token);
+$loop->addTimer(2, function() use ($token, &$events) {
+    $events[] = 'cancel';
+    $token->cancel();
+});
+$loop->addTimer(4, function() use ($future) { $future->resolve('late'); });
+$loop->run();
+echo implode(',', $events), '|', $task->getStateName(), '|', $loop->pendingCount();
+SRC
+, 'waiting,cancel|CANCELLED|0', 0],
+
+    'async_channel_close_releases_waiters' => [<<<'SRC'
+<?php
+$ch = new Channel(1);
+$ch->send('buffered');
+$send = $ch->sendAsync('blocked');
+$sendResult = '';
+$send->catch(function($e) use (&$sendResult) {
+    $sendResult = get_class($e) . ':' . $e->getMessage();
+});
+$receive = $ch->receiveAsync();
+$receiveResult = '';
+$receive->then(function($v) use (&$receiveResult) {
+    $receiveResult = $v === null ? 'null' : $v;
+});
+$ch->close();
+echo $sendResult, '|', $ch->receive(), '|', $receiveResult, '|';
+echo $ch->receive() === null ? 'drained' : 'unexpected';
+SRC
+, 'RuntimeException:Channel closed|buffered|null|drained', 0],
+
+    'eventloop_timer_waits_without_io' => [<<<'SRC'
+<?php
+$loop = new EventLoop();
+$events = [];
+$loop->addTimer(4, function() use (&$events) { $events[] = 'fired'; });
+$loop->run();
+echo implode(',', $events), '|', $loop->now();
+SRC
+, 'fired|4', 0],
+
     'eventloop_real_io_readiness' => [<<<'SRC'
 <?php
 $path = 'tests/_selftest_poll_fixture.bin';
@@ -8400,7 +8451,7 @@ $loop3 = new EventLoop();
 $o[] = $loop3->watchFile('tests/__never_exists_poll__.bin', function($d) {}) === false ? "nofile" : "unexpected";
 echo implode("|", $o) . "|" . implode(",", $events) . "|" . $n;
 SRC
-, 'fd|fc:1|polled|fc2:0|empty|badfdRejected|multi|badmultiRejected|order:TR|nofile|ready,closed|15', 0],
+, 'fd|fc:1|polled|fc2:0|empty|badfdRejected|multi|badmultiRejected|order:RT|nofile|ready,closed|15', 0],
 
     'eventloop_run_keeps_registered_fd_alive' => [<<<'SRC'
 <?php
