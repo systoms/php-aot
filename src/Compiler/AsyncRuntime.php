@@ -521,9 +521,14 @@ class Task {
             $this->waitTimer = null;
         }
         if ($this->awaitingFuture !== null) {
-            $this->awaitingFuture->unsubscribe($this->awaitingCallbackId);
+            // Detach before invoking the Future's no-subscriber hook: that
+            // hook may re-enter this Task and cancel or resume it.
+            $future = $this->awaitingFuture;
+            $callbackId = $this->awaitingCallbackId;
             $this->awaitingFuture = null;
             $this->awaitingCallbackId = 0;
+            $future->unsubscribe($callbackId);
+            if ($this->isDone() || $waitId !== $this->waitId || $this->state !== 3) return;
         }
         $this->pendingValue = $value;
         $this->pendingThrow = $isThrow;
