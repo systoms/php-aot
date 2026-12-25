@@ -8417,6 +8417,56 @@ echo $result->isRejected() ? $result->getException()->getMessage() : "bad";
 SRC
 , 'cleanup', 0],
 
+    'async_channel_pending_senders_resume_in_fifo_order' => [<<<'SRC'
+<?php
+$ch = new Channel(1);
+$ch->send('buffer');
+$first = $ch->sendAsync('one');
+$second = $ch->sendAsync('two');
+$firstValue = '';
+$secondValue = '';
+$first->then(function($v) use (&$firstValue) { $firstValue = $v ? 'ok' : 'bad'; });
+$second->then(function($v) use (&$secondValue) { $secondValue = $v ? 'ok' : 'bad'; });
+$a = $ch->receive();
+$b = $ch->receive();
+$c = $ch->receive();
+echo $a, ',', $b, ',', $c, '|', $firstValue, ',', $secondValue;
+SRC
+, 'buffer,one,two|ok,ok', 0],
+
+    'async_channel_close_wakes_all_receivers' => [<<<'SRC'
+<?php
+$ch = new Channel(1);
+$loop = new EventLoop();
+$values = [];
+$t1 = $loop->spawn(function() use ($ch, &$values) { $values[] = yield $ch; });
+$t2 = $loop->spawn(function() use ($ch, &$values) { $values[] = yield $ch; });
+$loop->run();
+$ch->close();
+$loop->run();
+echo count($values), '|', $values[0] === null ? 'null' : 'value', '|',
+     $values[1] === null ? 'null' : 'value', '|',
+     $t1->getStateName(), ',', $t2->getStateName();
+SRC
+, '2|null|null|COMPLETED,COMPLETED', 0],
+
+    'eventloop_stop_preserves_remaining_due_timers' => [<<<'SRC'
+<?php
+$loop = new EventLoop();
+$events = [];
+$loop->addTimer(0, function() use ($loop, &$events) {
+    $events[] = 'stop';
+    $loop->stop();
+});
+$loop->addTimer(0, function() use (&$events) { $events[] = 'later'; });
+$loop->run();
+echo implode(',', $events), '|';
+$loop->reset();
+$loop->run();
+echo implode(',', $events);
+SRC
+, 'stop|stop,later', 0],
+
     'eventloop_timer_callback_exception_isolated' => [<<<'SRC'
 <?php
 $loop = new EventLoop();
