@@ -61,6 +61,7 @@ class Future {
     private $nextCallbackId = 1;
     private $onNoSubscribers = null;
     private $resolutionLocked = false;
+    private $resolutionTarget = null;
     static function resolved($value) {
         $f = new Future();
         $f->resolve($value);
@@ -89,15 +90,26 @@ class Future {
             return $this->settle(2, null, new TypeError('A Future cannot resolve itself'));
         }
         if ($value instanceof Future) {
+            $cursor = $value;
+            while ($cursor instanceof Future) {
+                if ($cursor === $this) {
+                    return $this->settle(2, null, new TypeError('Circular Future resolution'));
+                }
+                if ($cursor->resolutionTarget === null) break;
+                $cursor = $cursor->resolutionTarget;
+            }
             $this->resolutionLocked = true;
+            $this->resolutionTarget = $value;
             $target = $this;
             $value->subscribe(
                 function ($resolved) use ($target) {
                     $target->resolutionLocked = false;
-                    $target->settle(1, $resolved, null);
+                    $target->resolutionTarget = null;
+                    $target->resolve($resolved);
                 },
                 function ($error) use ($target) {
                     $target->resolutionLocked = false;
+                    $target->resolutionTarget = null;
                     $target->settle(2, null, $error);
                 }
             );
@@ -181,11 +193,17 @@ class Future {
     function catch($onRejected) { return $this->then(null, $onRejected); }
     function finally($onFinally) {
         $fulfilled = function ($value) use ($onFinally) {
-            $onFinally();
+            $cleanup = $onFinally();
+            if ($cleanup instanceof Future) {
+                return $cleanup->then(function () use ($value) { return $value; });
+            }
             return $value;
         };
         $rejected = function ($exception) use ($onFinally) {
-            $onFinally();
+            $cleanup = $onFinally();
+            if ($cleanup instanceof Future) {
+                return $cleanup->then(function () use ($exception) { throw $exception; });
+            }
             throw $exception;
         };
         return $this->then($fulfilled, $rejected);
