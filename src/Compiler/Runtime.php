@@ -154,6 +154,7 @@ final class Runtime
         self::emitBumpTrim($asm);
         self::emitLinuxTrim($asm);
         self::emitOsHelpers($asm);
+        self::emitSleep1ms($asm);
         self::emitThreads($asm);
         self::emitMemTotal($asm);
         $asm->label('rt_obj_refs');
@@ -4044,6 +4045,43 @@ final class Runtime
     // keeps its exception-handler, exception, GC-frame and late-static-
     // binding slots in its per-thread context across handoffs.
     // ---------------------------------------------------------------------
+    /**
+     * A bounded wall-clock pause used by timed synchronization waits.
+     * Keeping this separate from rt_thread_yield preserves the fast handoff
+     * semantics of ordinary cooperative scheduling.
+     */
+    private static function emitSleep1ms(X64 $asm): void
+    {
+        $asm->label('rt_thread_sleep_1ms');
+        if (self::$target === 'elf') {
+            $asm->push(X64::RBP);
+            $asm->movRR(X64::RBP, X64::RSP);
+            $asm->subImm(X64::RSP, 32);
+            $asm->zero(X64::RAX);
+            $asm->movToBp(-16, X64::RAX); // struct timespec.tv_sec
+            $asm->movImm(X64::RAX, 1000000);
+            $asm->movToBp(-8, X64::RAX);  // struct timespec.tv_nsec
+            $asm->movImm(X64::RAX, 35);   // SYS_nanosleep
+            $asm->lea(X64::RDI, X64::RBP, -16);
+            $asm->zero(X64::RSI);
+            $asm->syscall();
+            $asm->movImm(X64::RAX, Value::TRUE_);
+            $asm->movRR(X64::RSP, X64::RBP);
+            $asm->pop(X64::RBP);
+            $asm->ret();
+        } else {
+            $asm->push(X64::RBP);
+            $asm->movRR(X64::RBP, X64::RSP);
+            $asm->subImm(X64::RSP, 32);
+            $asm->movImm(X64::RCX, 1);
+            $asm->callIndirectRip('Sleep');
+            $asm->movImm(X64::RAX, Value::TRUE_);
+            $asm->movRR(X64::RSP, X64::RBP);
+            $asm->pop(X64::RBP);
+            $asm->ret();
+        }
+    }
+
     private static function emitThreads(X64 $asm): void
     {
         self::emitThreadEnsureMain($asm);
