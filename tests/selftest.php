@@ -8382,6 +8382,41 @@ echo $f->isRejected() ? get_class($f->getException()) : "bad";
 SRC
 , 'TypeError', 0],
 
+    'async_future_rejects_circular_adoption' => [<<<'SRC'
+<?php
+$a = new Future();
+$b = new Future();
+$a->resolve($b);
+$b->resolve($a);
+echo ($a->isRejected() && $b->isRejected()) ? "rejected" : "pending";
+SRC
+, 'rejected', 0],
+
+    'async_future_finally_waits_and_preserves_value' => [<<<'SRC'
+<?php
+$cleanup = new Future();
+$result = Future::resolved("value")->finally(function () use ($cleanup) { return $cleanup; });
+echo $result->isPending() ? "waiting|" : "early|";
+$cleanup->resolve(true);
+echo $result->isFulfilled() ? $result->getResult() : "bad";
+SRC
+, 'waiting|value', 0],
+
+    'async_future_finally_preserves_rejection' => [<<<'SRC'
+<?php
+$original = new RuntimeException("original");
+$result = Future::rejected($original)->finally(function () { return Future::resolved(true); });
+echo $result->isRejected() && $result->getException() === $original ? "original" : "bad";
+SRC
+, 'original', 0],
+
+    'async_future_finally_cleanup_failure_overrides' => [<<<'SRC'
+<?php
+$result = Future::resolved("value")->finally(function () { throw new RuntimeException("cleanup"); });
+echo $result->isRejected() ? $result->getException()->getMessage() : "bad";
+SRC
+, 'cleanup', 0],
+
     'async_task_cancel_during_step_before_suspend' => [<<<'SRC'
 <?php
 $loop = new EventLoop();
