@@ -8591,6 +8591,40 @@ echo $task->getStateName(), '|', $task->getResult(), '|',
 SRC
 , 'COMPLETED|source-value|cancelled|0', 0],
 
+    'async_task_resume_isolates_wait_cleanup_exceptions' => [<<<'SRC'
+<?php
+class ThrowingResumeTimer extends Timer {
+    function cancel() {
+        parent::cancel();
+        throw new RuntimeException('timer cleanup failed');
+    }
+}
+class ThrowingResumeUnsubscribeFuture extends Future {
+    function unsubscribe($id) {
+        parent::unsubscribe($id);
+        throw new RuntimeException('future cleanup failed');
+    }
+}
+$scheduler = new Scheduler();
+$future = new ThrowingResumeUnsubscribeFuture();
+$task = $scheduler->createTask((function() use ($future) {
+    $value = yield $future;
+    return $value;
+})());
+$scheduler->schedule($task);
+$scheduler->tick();
+$waitId = $task->getWaitId();
+$timer = new ThrowingResumeTimer(100, function() {});
+$timer->markScheduled();
+$task->setWaitTimer($timer);
+$task->resumeFromWait($waitId, 'source-value', false);
+$scheduler->run();
+echo $task->getStateName(), '|', $task->getResult(), '|',
+     ($timer->isCancelled() ? 'timer-cancelled' : 'timer-active'), '|',
+     $future->getSubscriberCount(), '|', $scheduler->pendingCount();
+SRC
+, 'COMPLETED|source-value|timer-cancelled|0|0', 0],
+
     'async_task_cancel_isolates_wait_cleanup_exceptions' => [<<<'SRC'
 <?php
 class ThrowingCancelTimer extends Timer {
