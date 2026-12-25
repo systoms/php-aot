@@ -8860,6 +8860,27 @@ echo $task->getStateName(), '|',
 SRC
 , 'CANCELLED|rejected|0|0', 0],
 
+    'async_task_cancel_cleanup_cannot_reenter_wait' => [<<<'SRC'
+<?php
+$loop = new EventLoop();
+$future = new Future();
+$token = new CancellationToken();
+$task = null;
+$future->setOnNoSubscribers(function() use (&$task) {
+    $task->resumeFromWait($task->getWaitId(), 'late', false);
+});
+$task = $loop->spawn(function() use ($future) {
+    yield $future;
+}, $token);
+$loop->tick();
+$token->cancel();
+$loop->run();
+echo $task->getStateName(), '|',
+     ($task->getFuture()->isRejected() ? 'rejected' : 'pending'), '|',
+     $future->getSubscriberCount(), '|', $loop->pendingCount();
+SRC
+, 'CANCELLED|rejected|0|0', 0],
+
     'async_task_duplicate_wait_resume_is_ignored' => [<<<'SRC'
 <?php
 $loop = new EventLoop();
