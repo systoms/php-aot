@@ -9043,6 +9043,46 @@ echo $ch->receive(), '|', $ch->receive();
 SRC
 , 'buffered|preserved', 0],
 
+    'async_channel_zero_capacity_waiting_senders_resume_in_fifo_order' => [<<<'SRC'
+<?php
+$ch = new Channel(0);
+$first = $ch->sendAsync('one');
+$second = $ch->sendAsync('two');
+$a = $ch->receiveAsync();
+$b = $ch->receiveAsync();
+echo $a->getResult(), ',', $b->getResult(), '|',
+     $first->getResult() ? 'ok' : 'bad', ',', $second->getResult() ? 'ok' : 'bad';
+SRC
+, 'one,two|ok,ok', 0],
+
+    'async_channel_close_preserves_buffered_fifo_values' => [<<<'SRC'
+<?php
+$ch = new Channel(3);
+$ch->send('one');
+$ch->send('two');
+$ch->send('three');
+$ch->close();
+$a = $ch->receiveAsync();
+$b = $ch->receiveAsync();
+$c = $ch->receive();
+$d = $ch->receiveAsync();
+echo $a->getResult(), ',', $b->getResult(), ',', $c, '|',
+     $d->getResult() === null ? 'closed' : 'unexpected';
+SRC
+, 'one,two,three|closed', 0],
+
+    'async_channel_close_rejects_zero_capacity_sender' => [<<<'SRC'
+<?php
+$ch = new Channel(0);
+$send = $ch->sendAsync('never-delivered');
+$error = '';
+$send->catch(function($e) use (&$error) { $error = $e->getMessage(); });
+$ch->close();
+$receive = $ch->receiveAsync();
+echo $error, '|', $receive->getResult() === null ? 'closed' : 'unexpected';
+SRC
+, 'Channel closed|closed', 0],
+
     'async_channel_close_releases_waiters' => [<<<'SRC'
 <?php
 $ch = new Channel(1);
