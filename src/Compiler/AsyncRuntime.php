@@ -696,6 +696,9 @@ class EventLoop extends Scheduler {
                 }
                 $io = $this->pollIo($waitMs);
                 if ($io) break;
+                // Pipe readiness on Windows is checked with PeekNamedPipe and
+                // may return immediately; bound that path to avoid a hot spin.
+                __aot_thread_sleep_1ms();
                 // A blocking poll must not monopolize the cooperative runtime
                 // token: workers may be the producers that make an FD ready.
                 __aot_thread_yield();
