@@ -749,7 +749,7 @@ class EventLoop extends Scheduler {
         if ($this->pollIoReady()) return true;
         if ($timeoutMs <= 0 || count($this->fdCallbacks) === 0) return false;
         $deadline = __aot_monotonic_ms() + $timeoutMs;
-        while (__aot_monotonic_ms() < $deadline) {
+        while (!$this->stopped && __aot_monotonic_ms() < $deadline) {
             if ($this->pollIoReady()) return true;
             $fds = [];
             foreach ($this->fdCallbacks as $fd => $cb) $fds[] = $fd;
