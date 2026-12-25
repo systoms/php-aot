@@ -20,7 +20,6 @@ class CancellationToken {
     private $cancelled = false;
     private $callbacks = [];
     private $nextCallbackId = 1;
-    private $waitId = 0;
     function cancel() {
         if ($this->cancelled) return;
         $this->cancelled = true;
@@ -65,6 +64,7 @@ class Future {
     private $exception = null;
     private $callbacks = [];
     private $nextCallbackId = 1;
+    private $waitId = 0;
     private $onNoSubscribers = null;
     private $resolutionLocked = false;
     private $resolutionTarget = null;
