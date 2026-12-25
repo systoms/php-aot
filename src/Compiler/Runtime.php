@@ -4096,13 +4096,15 @@ final class Runtime
             $asm->push(X64::RBP);
             $asm->movRR(X64::RBP, X64::RSP);
             $asm->subImm(X64::RSP, 32);
+            $asm->zero(X64::RAX);
+            $asm->movToBp(-16, X64::RAX);
+            $asm->movToBp(-8, X64::RAX);
             $asm->movImm(X64::RAX, 228); // SYS_clock_gettime
             $asm->movImm(X64::RDI, 1);   // CLOCK_MONOTONIC
             $asm->lea(X64::RSI, X64::RBP, -16);
             $asm->syscall();
-            $asm->movRFromBp(X64::RAX, -16);
-            $asm->movImm(X64::R10, 1000);
-            $asm->imulRR(X64::RAX, X64::R10);
+            $asm->testRR(X64::RAX, X64::RAX);
+            $asm->jl('rt_monotonic_ms_fail_elf');
             $asm->movRFromBp(X64::R10, -8);
             $asm->movRR(X64::RAX, X64::R10);
             $asm->zero(X64::RDX);
@@ -4115,6 +4117,11 @@ final class Runtime
             $asm->addRR(X64::RAX, X64::R10);
             $asm->shlImm(X64::RAX, 1);
             $asm->orImm(X64::RAX, 1);
+            $asm->movRR(X64::RSP, X64::RBP);
+            $asm->pop(X64::RBP);
+            $asm->ret();
+            $asm->label('rt_monotonic_ms_fail_elf');
+            $asm->movImm(X64::RAX, Value::INT_ZERO);
             $asm->movRR(X64::RSP, X64::RBP);
             $asm->pop(X64::RBP);
             $asm->ret();
