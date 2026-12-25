@@ -5545,7 +5545,7 @@ final class Compiler
         if (getenv('AOT_STRICT_UNSUPPORTED') === '1') {
             $file = $node->getAttribute('aot_src_file', $this->sourceFile ?? '<input>');
             $line = $node->getStartLine() ?: 0;
-            throw new \\RuntimeException(
+            throw new \RuntimeException(
                 'Unsupported PHP syntax ' . $t . ' at ' . $file . ':' . $line
             );
         }
