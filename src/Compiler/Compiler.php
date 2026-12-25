@@ -14518,7 +14518,7 @@ final class Compiler
         } catch (\PhpParser\Error $e) {
             throw new \RuntimeException("include parse error in '{$path}': " . $e->getMessage());
         }
-        if ($embeddedStdlib !== null) {
+        if ($embeddedStdlib !== null || $embeddedRuntimeSource !== null) {
             // Included files may wrap declarations in Stmt\Namespace_ nodes;
             // walk the complete AST rather than inspecting only top-level
             // statements, otherwise Stdlib::SOURCE remains the placeholder.
