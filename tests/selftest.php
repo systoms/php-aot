@@ -9004,6 +9004,24 @@ echo $first, '|', $ch->receive(), '|', $t2->getStateName();
 SRC
 , 'one|two|CANCELLED', 0],
 
+    'async_channel_zero_capacity_sync_receive_matches_waiting_sender' => [<<<'SRC'
+<?php
+$ch = new Channel(0);
+$send = $ch->sendAsync('rendezvous');
+$value = $ch->receive();
+echo $value, '|', $send->getResult() ? 'sent' : 'pending';
+SRC
+, 'rendezvous|sent', 0],
+
+    'async_channel_zero_capacity_async_receive_matches_waiting_sender' => [<<<'SRC'
+<?php
+$ch = new Channel(0);
+$send = $ch->sendAsync('rendezvous');
+$receive = $ch->receiveAsync();
+echo $receive->getResult(), '|', $send->getResult() ? 'sent' : 'pending';
+SRC
+, 'rendezvous|sent', 0],
+
     'async_channel_settled_receiver_does_not_consume_send' => [<<<'SRC'
 <?php
 $ch = new Channel(0);
