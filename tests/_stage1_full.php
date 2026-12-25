@@ -340,17 +340,17 @@ foreach (['AsyncRuntime', 'ThreadRuntime'] as $runtimeFile) {
         }
     }
     $runtimeSourceCode = ($runtimeFile === 'AsyncRuntime')
-        ? \\Aot\\Compiler\\AsyncRuntime::source()
-        : \\Aot\\Compiler\\ThreadRuntime::source();
-    $runtimeSourceParser = new \\PhpParser\\Parser\\Php8(new \\PhpParser\\Lexer());
+        ? \Aot\Compiler\AsyncRuntime::source()
+        : \Aot\Compiler\ThreadRuntime::source();
+    $runtimeSourceParser = new \PhpParser\Parser\Php8(new \PhpParser\Lexer());
     $runtimeSourceAst = $runtimeSourceParser->parse($runtimeSourceCode) ?? [];
     $runtimeRootTypes = [];
     foreach (($runtimeAst ?? []) as $runtimeRoot) {
-        if ($runtimeRoot instanceof \\PhpParser\\Node) $runtimeRootTypes[] = get_class($runtimeRoot);
+        if ($runtimeRoot instanceof \PhpParser\Node) $runtimeRootTypes[] = get_class($runtimeRoot);
     }
     $runtimeSourceClasses = [];
     foreach ($runtimeSourceAst as $runtimeSourceNode) {
-        if ($runtimeSourceNode instanceof \\PhpParser\\Node\\Stmt\\ClassLike) {
+        if ($runtimeSourceNode instanceof \PhpParser\Node\\Stmt\\ClassLike) {
             $runtimeSourceClasses[] = $runtimeSourceNode->name->toString();
         }
     }
@@ -422,4 +422,3 @@ if ($target === 'elf') {
 }
 file_put_contents($root . $out, $exe);
 echo 'STAGE2:' . strlen($exe) . ';';
-
