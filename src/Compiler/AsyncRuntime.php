@@ -64,6 +64,7 @@ class Future {
     private $exception = null;
     private $callbacks = [];
     private $nextCallbackId = 1;
+    private $waitId = 0;
     private $onNoSubscribers = null;
     private $resolutionLocked = false;
     private $resolutionTarget = null;
