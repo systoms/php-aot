@@ -300,7 +300,17 @@ foreach (['AsyncRuntime', 'ThreadRuntime'] as $runtimeFile) {
             $maxTokenId = $runtimeToken->id;
         }
     }
-    $runtimeAst = $parser->parse($runtimeCode);
+    // Use a fresh parser for this diagnostic: the main input parser has
+    // already consumed a large source file, and parser reuse must not mask
+    // whether runtime heredoc nodes are actually present in the parsed AST.
+    $runtimeParser = new \\PhpParser\\Parser\\Php8(new \\PhpParser\\Lexer());
+    $runtimeParseError = '';
+    try {
+        $runtimeAst = $runtimeParser->parse($runtimeCode);
+    } catch (\\Throwable $e) {
+        $runtimeParseError = $e->getMessage();
+        $runtimeAst = [];
+    }
     $todo = $runtimeAst ?? [];
     $maxScalarLength = 0;
     $nodeCounts = [];
@@ -334,7 +344,8 @@ foreach (['AsyncRuntime', 'ThreadRuntime'] as $runtimeFile) {
         ':max_scalar=' . $maxScalarLength .
         ':max_string_part=' . $maxStringPartLength .
         ':string_nodes=' . json_encode($stringNodeCounts) .
-        ':ast_nodes=' . count($nodeCounts) . "\n";
+        ':ast_nodes=' . count($nodeCounts) .
+        ':parse_error=' . str_replace("\\n", ' ', $runtimeParseError) . "\n";
 }
 try {
     $asyncSource = \Aot\Compiler\AsyncRuntime::source();
