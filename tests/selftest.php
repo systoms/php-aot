@@ -270,6 +270,7 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
         $lastCompilerPhaseAt = 0.0;
         $activeMethod = null;
         $activeMethodAt = 0.0;
+        $activeStatementStack = [];
         $lastRoutinePhase = null;
         $lastRoutinePhaseAt = 0.0;
         // Each marker starts the phase measured until the next marker.
