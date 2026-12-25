@@ -74,32 +74,40 @@ class Mutex {
 
 class ConditionVariable {
     private $sequence = 0;
-    function notify() {
+    private $nextWaiter = 1;
+    private $waiters = [];
+    function notify() { return $this->notifyOne(); }
+    function notifyOne() {
         $this->sequence = $this->sequence + 1;
+        foreach ($this->waiters as $id => $notified) {
+            if (!$notified) {
+                $this->waiters[$id] = true;
+                break;
+            }
+        }
         return true;
     }
-    function notifyOne() { return $this->notify(); }
     function notifyAll() {
         $this->sequence = $this->sequence + 1;
+        foreach ($this->waiters as $id => $notified) $this->waiters[$id] = true;
         return true;
     }
     function getSequence() { return $this->sequence; }
     function wait($mutex, $timeoutMs = null) {
-        $before = $this->sequence;
+        if ($timeoutMs !== null && $timeoutMs <= 0) return false;
+        $id = $this->nextWaiter;
+        $this->nextWaiter = $this->nextWaiter + 1;
+        $this->waiters[$id] = false;
         $wasLocked = $mutex->isLocked();
         if ($wasLocked) $mutex->unlock();
-        if ($timeoutMs !== null && $timeoutMs <= 0) {
-            $notified = $this->sequence !== $before;
-            if ($wasLocked) $mutex->lock();
-            return $notified;
-        }
         $waited = 0;
-        while ($this->sequence === $before) {
+        while (isset($this->waiters[$id]) && !$this->waiters[$id]) {
             if ($timeoutMs !== null && $waited >= $timeoutMs) break;
             __aot_thread_yield();
             $waited = $waited + 1;
         }
-        $notified = $this->sequence !== $before;
+        $notified = isset($this->waiters[$id]) && $this->waiters[$id];
+        unset($this->waiters[$id]);
         if ($wasLocked) $mutex->lock();
         return $notified;
     }
