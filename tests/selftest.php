@@ -8550,23 +8550,24 @@ SRC
 
     'async_task_cancel_during_generator_close_is_reentrant_safe' => [<<<'SRC'
 <?php
-$token = new CancellationToken();
 $events = [];
-$task = new Task((function() use ($token, &$events) {
+$task = null;
+$task = new Task((function() use (&$task, &$events) {
     try {
         yield Future::resolved('ready');
     } finally {
         $events[] = 'finally';
-        $token->cancel();
+        $events[] = $task->cancel() ? 'cancel-again' : 'already-done';
         $events[] = 'finally-end';
     }
-})(), $token);
+})());
 $task->start();
+$task->getScheduler()->tick();
 $task->cancel();
 echo $task->getStateName(), '|', implode(',', $events), '|',
      $task->getFuture()->isRejected() ? 'rejected' : 'not-rejected';
 SRC
-, 'CANCELLED|finally,finally-end|rejected', 0],
+, 'CANCELLED|finally,already-done,finally-end|rejected', 0],
 
     'async_task_cancel_during_step_before_suspend' => [<<<'SRC'
 <?php
