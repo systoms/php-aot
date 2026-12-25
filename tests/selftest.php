@@ -8533,6 +8533,43 @@ echo count($errors), "|", $errors[0]->getMessage(), "|", count($loop->getCallbac
 SRC
 , 'good|1|read boom|0', 0],
 
+    'async_scheduler_schedule_after_rejects_foreign_task' => [<<<'SRC'
+<?php
+$first = new Scheduler();
+$second = new Scheduler();
+$task = $first->createTask(function() { return 'first'; });
+$timer = $second->scheduleAfter($task, 5);
+$first->schedule($task);
+$first->run();
+echo ($timer === false ? 'rejected' : 'accepted'), '|',
+     $task->getStateName(), '|', $task->getResult(), '|',
+     $second->pendingCount();
+SRC
+, 'rejected|COMPLETED|first|0', 0],
+
+    'async_scheduler_schedule_after_rejects_queued_task' => [<<<'SRC'
+<?php
+$scheduler = new Scheduler();
+$task = $scheduler->spawn(function() { return 'queued'; });
+$timer = $scheduler->scheduleAfter($task, 5);
+$scheduler->run();
+echo ($timer === false ? 'rejected' : 'accepted'), '|',
+     $task->getStateName(), '|', $task->getResult();
+SRC
+, 'rejected|COMPLETED|queued', 0],
+
+    'async_scheduler_schedule_after_defers_created_task' => [<<<'SRC'
+<?php
+$scheduler = new Scheduler();
+$task = $scheduler->createTask(function() { return 'delayed'; });
+$timer = $scheduler->scheduleAfter($task, 5);
+$scheduler->run();
+echo ($timer === false ? 'rejected' : 'accepted'), '|',
+     $task->getStateName(), '|', $task->getResult(), '|',
+     $scheduler->pendingCount();
+SRC
+, 'accepted|COMPLETED|delayed|0', 0],
+
     'async_scheduler_pending_count_ignores_cancelled_queued_tasks' => [<<<'SRC'
 <?php
 $scheduler = new Scheduler();
