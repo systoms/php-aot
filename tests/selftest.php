@@ -9004,6 +9004,27 @@ echo $first, '|', $ch->receive(), '|', $t2->getStateName();
 SRC
 , 'one|two|CANCELLED', 0],
 
+    'async_channel_settled_receiver_does_not_consume_send' => [<<<'SRC'
+<?php
+$ch = new Channel(0);
+$stale = $ch->receiveAsync();
+$stale->resolve('external');
+$live = $ch->receiveAsync();
+$ch->send('message');
+echo $stale->getResult(), '|', $live->getResult();
+SRC
+, 'external|message', 0],
+
+    'async_channel_settled_sender_does_not_lose_value' => [<<<'SRC'
+<?php
+$ch = new Channel(1);
+$ch->send('buffered');
+$stale = $ch->sendAsync('preserved');
+$stale->resolve('external');
+echo $ch->receive(), '|', $ch->receive();
+SRC
+, 'buffered|preserved', 0],
+
     'async_channel_close_releases_waiters' => [<<<'SRC'
 <?php
 $ch = new Channel(1);
