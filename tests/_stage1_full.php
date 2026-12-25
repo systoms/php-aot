@@ -339,12 +339,30 @@ foreach (['AsyncRuntime', 'ThreadRuntime'] as $runtimeFile) {
             }
         }
     }
+    $runtimeSourceCode = ($runtimeFile === 'AsyncRuntime')
+        ? \\Aot\\Compiler\\AsyncRuntime::source()
+        : \\Aot\\Compiler\\ThreadRuntime::source();
+    $runtimeSourceParser = new \\PhpParser\\Parser\\Php8(new \\PhpParser\\Lexer());
+    $runtimeSourceAst = $runtimeSourceParser->parse($runtimeSourceCode) ?? [];
+    $runtimeRootTypes = [];
+    foreach (($runtimeAst ?? []) as $runtimeRoot) {
+        if ($runtimeRoot instanceof \\PhpParser\\Node) $runtimeRootTypes[] = get_class($runtimeRoot);
+    }
+    $runtimeSourceClasses = [];
+    foreach ($runtimeSourceAst as $runtimeSourceNode) {
+        if ($runtimeSourceNode instanceof \\PhpParser\\Node\\Stmt\\ClassLike) {
+            $runtimeSourceClasses[] = $runtimeSourceNode->name->toString();
+        }
+    }
     echo 'STAGE2_HEREDOC_DIAG:' . $runtimeFile .
         ':max_token=' . $maxTokenLength . ':token_id=' . $maxTokenId .
         ':max_scalar=' . $maxScalarLength .
         ':max_string_part=' . $maxStringPartLength .
         ':string_nodes=' . json_encode($stringNodeCounts) .
         ':ast_nodes=' . count($nodeCounts) .
+        ':root_nodes=' . json_encode($runtimeRootTypes) .
+        ':source_ast_nodes=' . count($runtimeSourceAst) .
+        ':source_classes=' . json_encode($runtimeSourceClasses) .
         ':parse_error=' . str_replace("\\n", ' ', $runtimeParseError) . "\n";
 }
 try {
