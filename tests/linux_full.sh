@@ -99,7 +99,38 @@ if [[ "$MODE" == "selftest" ]]; then
     echo "ERROR: PHP executable not found: $PHP" >&2
     exit 127
   fi
-  "$PHP" tests/selftest.php --target=linux
+  # The PE workflow already runs four shards in parallel. Match that strategy
+  # here so the ELF suite does not serialize hundreds of independent compiles.
+  shard_count=${AOT_SELFTEST_SHARDS:-4}
+  if [[ ! "$shard_count" =~ ^[1-9][0-9]*$ ]] || (( shard_count > 16 )); then
+    echo "ERROR: AOT_SELFTEST_SHARDS must be an integer between 1 and 16" >&2
+    exit 2
+  fi
+  logs=$(mktemp -d)
+  pids=()
+  failed=0
+  echo "Running Linux self-tests with $shard_count parallel shards"
+  for ((i = 0; i < shard_count; i++)); do
+    "$PHP" tests/selftest.php --target=linux "--shard=$i/$shard_count" \\
+      >"$logs/shard-$i.stdout" 2>"$logs/shard-$i.stderr" &
+    pids+=( "$!" )
+  done
+  for ((i = 0; i < shard_count; i++)); do
+    if wait "${pids[$i]}"; then
+      rc=0
+    else
+      rc=$?
+      failed=1
+    fi
+    echo "=== Linux self-test shard $((i + 1))/$shard_count (exit $rc) ==="
+    cat "$logs/shard-$i.stdout"
+    cat "$logs/shard-$i.stderr" >&2
+  done
+  rm -rf "$logs"
+  if (( failed != 0 )); then
+    echo "ERROR: one or more Linux self-test shards failed" >&2
+    exit 1
+  fi
 fi
 
 echo "ALL LINUX CHECKS PASSED"

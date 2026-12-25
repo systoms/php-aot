@@ -189,7 +189,12 @@ foreach ([
 
 function compileSource(string $source, ?string $baseDir = null, string $target = 'pe'): string
 {
-    $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($source);
+    // Reuse the parser across fixtures; parser construction is invariant for this suite.
+    static $parser = null;
+    if ($parser === null) {
+        $parser = (new ParserFactory())->createForNewestSupportedVersion();
+    }
+    $ast = $parser->parse($source);
     $asm = new X64();
     $data = new DataSection();
     $compiler = new Compiler($asm, $data, $target);
