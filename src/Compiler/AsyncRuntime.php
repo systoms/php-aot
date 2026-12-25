@@ -71,6 +71,7 @@ class Future {
     function getResult() { return $this->result; }
     function getWaitId() { return $this->waitId; }
     function setWaitId($id) { $this->waitId = $id; }
+    function setWaitTimer($timer) { $this->waitTimer = $timer; }
     function setState($state) { $this->state = $state; }
     function getException() { return $this->exception; }
     function resolve($value) { return $this->settle(1, $value, null); }
@@ -602,9 +603,11 @@ class Scheduler {
         $task->setWaitId($waitId);
         $task->setState(3);
         $taskObj = $task;
-        return $this->addTimer($delayMs, function () use ($taskObj, $waitId) {
+        $timer = $this->addTimer($delayMs, function () use ($taskObj, $waitId) {
             $taskObj->resumeFromWait($waitId, null, false);
         });
+        $task->setWaitTimer($timer);
+        return $timer;
     }
     protected function fireDueTimers($advanceClock = true) {
         $firedAny = false;
