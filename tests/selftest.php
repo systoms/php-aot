@@ -14,6 +14,34 @@ use Aot\Compiler\DataSection;
 use Aot\Compiler\Runtime;
 use PhpParser\ParserFactory;
 
+// Parse execution options before running one-time suite invariants. Sharded
+// workers must not repeat these compiler/backend probes sixteen times.
+$selftestTarget = 'pe';
+$selftestShard = 0;
+$selftestShardCount = 1;
+$t = '';
+for ($i = 1; $i < $argc; $i++) {
+    if ($argv[$i] === '--target' && isset($argv[$i + 1])) {
+        $t = strtolower($argv[++$i]);
+    } elseif (strncmp($argv[$i], '--target=', 9) === 0) {
+        $t = strtolower(substr($argv[$i], 9));
+    } elseif (strncmp($argv[$i], '--shard=', 8) === 0) {
+        $parts = explode('/', substr($argv[$i], 8), 2);
+        if (count($parts) !== 2 || !ctype_digit($parts[0]) || !ctype_digit($parts[1])) {
+            fwrite(STDERR, "ERROR: invalid --shard value; expected INDEX/COUNT\\n");
+            exit(2);
+        }
+        $selftestShard = (int) $parts[0];
+        $selftestShardCount = (int) $parts[1];
+        if ($selftestShardCount < 1 || $selftestShard >= $selftestShardCount) {
+            fwrite(STDERR, "ERROR: --shard index must be between 0 and COUNT-1\\n");
+            exit(2);
+        }
+    }
+    if ($t === 'linux' || $t === 'elf') $selftestTarget = 'elf';
+}
+
+if ($selftestShard === 0) {
 // DataSection::blob() must preserve every packed entry in insertion order.
 $bulkData = new DataSection();
 $bulkDataExpected = '';
@@ -185,6 +213,8 @@ foreach ([
     $referenceReturnAst = (new ParserFactory())->createForNewestSupportedVersion()->parse($referenceReturnSource);
     $referenceReturnCompiler = new Compiler(new X64(), new DataSection());
     $referenceReturnCompiler->compileProgram($referenceReturnAst);
+}
+
 }
 
 function compileSource(string $source, ?string $baseDir = null, string $target = 'pe'): string
@@ -10860,37 +10890,6 @@ function selectSelftestShard(array $tests, int $shard, int $shardCount): array
         }
     }
     return $selected;
-}
-
-// Optional --target=linux runs the suite against the ELF64 backend (inside
-// WSL/Linux). Default 'pe' targets Windows PE32+.
-$selftestTarget = 'pe';
-$selftestShard = 0;
-$selftestShardCount = 1;
-$t = '';
-for ($i = 1; $i < $argc; $i++) {
-    // Accept both the split form (--target linux) and the common equals
-    // form (--target=linux) used by tests/linux_full.sh.
-    if ($argv[$i] === '--target' && isset($argv[$i + 1])) {
-        $t = strtolower($argv[++$i]);
-    } elseif (strncmp($argv[$i], '--target=', 9) === 0) {
-        $t = strtolower(substr($argv[$i], 9));
-    } elseif (strncmp($argv[$i], '--shard=', 8) === 0) {
-        $parts = explode('/', substr($argv[$i], 8), 2);
-        if (count($parts) !== 2 || !ctype_digit($parts[0]) || !ctype_digit($parts[1])) {
-            fwrite(STDERR, "ERROR: invalid --shard value; expected INDEX/COUNT\\n");
-            exit(2);
-        }
-        $selftestShard = (int) $parts[0];
-        $selftestShardCount = (int) $parts[1];
-        if ($selftestShardCount < 1 || $selftestShard >= $selftestShardCount) {
-            fwrite(STDERR, "ERROR: --shard index must be between 0 and COUNT-1\\n");
-            exit(2);
-        }
-    } else {
-        continue;
-    }
-    if ($t === 'linux' || $t === 'elf') $selftestTarget = 'elf';
 }
 
 // PATH_SEPARATOR and PHP_EOL are host-platform values. The ELF selftest
