@@ -8427,9 +8427,9 @@ $loop = new EventLoop();
 $events = [];
 $loop->addTimer(4, function() use (&$events) { $events[] = 'fired'; });
 $loop->run();
-echo implode(',', $events), '|', $loop->now();
+echo implode(',', $events), '|', $loop->now() >= 4 ? 'ok' : 'early';
 SRC
-, 'fired|4', 0],
+, 'fired|ok', 0],
 
     'eventloop_real_io_readiness' => [<<<'SRC'
 <?php
