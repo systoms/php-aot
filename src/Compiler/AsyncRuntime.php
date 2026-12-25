@@ -185,7 +185,9 @@ class Future {
         if (count($this->callbacks) === 0 && $this->state === 0 && $this->onNoSubscribers !== null) {
             $callback = $this->onNoSubscribers;
             $this->onNoSubscribers = null;
-            $callback();
+            // Subscriber removal is cleanup; a user hook must not interrupt
+            // cancellation or other wait-source teardown.
+            try { $callback(); } catch (Throwable $e) {}
         }
         return true;
     }
