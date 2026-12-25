@@ -8978,6 +8978,57 @@ echo implode(',', $events), '|', $task->getStateName(), '|', $loop->pendingCount
 SRC
 , 'start|CANCELLED|0', 0],
 
+    'async_task_await_future_isolates_old_timer_cancel_exception' => [<<<'SRC'
+<?php
+class ThrowingAwaitFutureTimer extends Timer {
+    function cancel() {
+        parent::cancel();
+        throw new RuntimeException('timer cleanup failed');
+    }
+}
+$scheduler = new Scheduler();
+$future = new Future();
+$task = $scheduler->createTask((function() use ($future) {
+    return yield $future;
+})());
+$timer = new ThrowingAwaitFutureTimer(10, function() {});
+$timer->markScheduled();
+$task->setWaitTimer($timer);
+$scheduler->schedule($task);
+$scheduler->tick();
+$future->resolve('future-value');
+$scheduler->run();
+echo $task->getStateName(), '|', $task->getResult(), '|',
+     ($timer->isCancelled() ? 'timer-cancelled' : 'timer-active'), '|',
+     $future->getSubscriberCount(), '|', $scheduler->pendingCount();
+SRC
+, 'COMPLETED|future-value|timer-cancelled|0|0', 0],
+
+    'async_task_await_future_isolates_stale_unsubscribe_exception' => [<<<'SRC'
+<?php
+class ThrowingSyncUnsubscribeFuture extends Future {
+    function subscribe($onFulfilled, $onRejected) {
+        $id = parent::subscribe($onFulfilled, $onRejected);
+        $this->resolve('sync-value');
+        return $id;
+    }
+    function unsubscribe($id) {
+        parent::unsubscribe($id);
+        throw new RuntimeException('stale unsubscribe failed');
+    }
+}
+$scheduler = new Scheduler();
+$future = new ThrowingSyncUnsubscribeFuture();
+$task = $scheduler->createTask((function() use ($future) {
+    return yield $future;
+})());
+$scheduler->schedule($task);
+$scheduler->run();
+echo $task->getStateName(), '|', $task->getResult(), '|',
+     $future->getSubscriberCount(), '|', $scheduler->pendingCount();
+SRC
+, 'COMPLETED|sync-value|0|0', 0],
+
     'async_task_awaits_already_fulfilled_future_without_stale_wait' => [<<<'SRC'
 <?php
 $loop = new EventLoop();
