@@ -5542,6 +5542,13 @@ final class Compiler
         $parts = explode('\\', get_class($node));
         $t = end($parts);
         $this->unsupportedMap[$t] = ($this->unsupportedMap[$t] ?? 0) + 1;
+        if (getenv('AOT_STRICT_UNSUPPORTED') === '1') {
+            $file = $node->getAttribute('aot_src_file', $this->sourceFile ?? '<input>');
+            $line = $node->getStartLine() ?: 0;
+            throw new \\RuntimeException(
+                'Unsupported PHP syntax ' . $t . ' at ' . $file . ':' . $line
+            );
+        }
         if ($node instanceof Expr\FuncCall && $node->name instanceof Node\Name) {
             $fn = strtolower($node->name->toString());
             $this->unsupportedFuncs[$fn] = ($this->unsupportedFuncs[$fn] ?? 0) + 1;
