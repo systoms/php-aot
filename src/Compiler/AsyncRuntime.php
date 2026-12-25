@@ -199,6 +199,12 @@ class Future {
     function getSubscriberCount() { return count($this->callbacks); }
     function hasSubscribers() { return count($this->callbacks) > 0; }
     function setOnNoSubscribers($callback) {
+        // A settled Future has no remaining subscribers to lose; do not retain
+        // a cleanup closure installed after settlement.
+        if ($this->state !== 0) {
+            $this->onNoSubscribers = null;
+            return;
+        }
         $this->onNoSubscribers = $callback;
     }
     function catch($onRejected) { return $this->then(null, $onRejected); }
