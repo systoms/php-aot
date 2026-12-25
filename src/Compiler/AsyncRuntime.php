@@ -71,7 +71,6 @@ class Future {
     function getResult() { return $this->result; }
     function getWaitId() { return $this->waitId; }
     function setWaitId($id) { $this->waitId = $id; }
-    function setWaitTimer($timer) { $this->waitTimer = $timer; }
     function setState($state) { $this->state = $state; }
     function getException() { return $this->exception; }
     function resolve($value) { return $this->settle(1, $value, null); }
@@ -351,6 +350,7 @@ class Task {
     function getResult() { return $this->result; }
     function getWaitId() { return $this->waitId; }
     function setWaitId($id) { $this->waitId = $id; }
+    function setWaitTimer($timer) { $this->waitTimer = $timer; }
     function setState($state) { $this->state = $state; }
     function getException() { return $this->exception; }
     function onComplete($callback) {
