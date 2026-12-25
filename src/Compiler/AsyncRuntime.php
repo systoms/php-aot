@@ -407,7 +407,13 @@ class Task {
     function isCancelled() { return $this->state === 6; }
     function isQueued() { return $this->queued; }
     function markQueued($flag) { $this->queued = $flag; }
-    function setScheduler($scheduler) { $this->scheduler = $scheduler; }
+    function setScheduler($scheduler) {
+        if ($scheduler === null) return false;
+        if ($this->scheduler === $scheduler) return true;
+        if ($this->state !== 0 || $this->queued) return false;
+        $this->scheduler = $scheduler;
+        return true;
+    }
     function getScheduler() { return $this->scheduler; }
     function getResult() { return $this->result; }
     function getWaitId() { return $this->waitId; }
@@ -669,6 +675,12 @@ class Scheduler {
     }
     function enqueue($task) {
         if ($task->isDone()) return false;
+        $owner = $task->getScheduler();
+        if ($owner === null) {
+            if (!$task->setScheduler($this)) return false;
+        } elseif ($owner !== $this) {
+            return false;
+        }
         if ($task->isQueued()) return false;
         if ($task->getState() === 0) $task->setState(1);
         $task->markQueued(true);
@@ -676,7 +688,6 @@ class Scheduler {
         return true;
     }
     function schedule($task) {
-        if ($task->getScheduler() === null) $task->setScheduler($this);
         return $this->enqueue($task);
     }
     function submit($callable, $token = null) { return $this->spawn($callable, $token); }
