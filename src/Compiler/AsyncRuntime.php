@@ -711,7 +711,7 @@ class Task {
         if ($this->waitTimer !== null) {
             $timer = $this->waitTimer;
             $this->waitTimer = null;
-            $timer->cancel();
+            try { $timer->cancel(); } catch (Throwable $e) {}
             if ($this->isDone() || $this->state !== self::RUNNING ||
                 $this->cancelRequested || $this->token->isCancelled()) {
                 if (!$this->isDone() && ($this->cancelRequested || $this->token->isCancelled())) {
@@ -740,7 +740,7 @@ class Task {
             $this->state === 3 && $this->awaitingFuture === $future) {
             $this->awaitingCallbackId = $callbackId;
         } elseif ($callbackId > 0) {
-            $future->unsubscribe($callbackId);
+            try { $future->unsubscribe($callbackId); } catch (Throwable $e) {}
         }
     }
 }
