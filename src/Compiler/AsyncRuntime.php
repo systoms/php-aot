@@ -233,9 +233,11 @@ class Channel {
     function send($value) {
         if ($this->closed) return false;
         if (count($this->receiveWaiters) > 0) {
-            $f = array_shift($this->receiveWaiters);
-            $f->resolve($value);
-            return true;
+            foreach ($this->receiveWaiters as $id => $f) {
+                unset($this->receiveWaiters[$id]);
+                $f->resolve($value);
+                return true;
+            }
         }
         if ($this->capacity > 0 && count($this->buffer) >= $this->capacity) return false;
         $this->buffer[] = $value;
@@ -247,9 +249,12 @@ class Channel {
         if (count($this->buffer) > 0) {
             $value = array_shift($this->buffer);
             if (count($this->sendWaiters) > 0) {
-                $entry = array_shift($this->sendWaiters);
-                $this->buffer[] = $entry[1];
-                $entry[0]->resolve(true);
+                foreach ($this->sendWaiters as $id => $entry) {
+                    unset($this->sendWaiters[$id]);
+                    $this->buffer[] = $entry[1];
+                    $entry[0]->resolve(true);
+                    break;
+                }
             }
             return $value;
         }
