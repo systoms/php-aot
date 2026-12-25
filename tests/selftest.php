@@ -8447,6 +8447,19 @@ echo implode(',', $events), '|', $f->getSubscriberCount();
 SRC
 , 'first-start,nested,first-end,second|0', 0],
 
+    'async_future_ignores_no_subscriber_hook_installed_after_settlement' => [<<<'SRC'
+<?php
+$called = 0;
+$fulfilled = Future::resolved('value');
+$rejected = Future::rejected(new RuntimeException('failure'));
+$fulfilled->setOnNoSubscribers(function() use (&$called) { $called++; });
+$rejected->setOnNoSubscribers(function() use (&$called) { $called++; });
+$fulfilled->unsubscribe(1);
+$rejected->unsubscribe(1);
+echo $fulfilled->getResult(), '|', $rejected->getException()->getMessage(), '|', $called;
+SRC
+, 'value|failure|0', 0],
+
     'async_future_settlement_disables_no_subscriber_hook' => [<<<'SRC'
 <?php
 $f = new Future();
