@@ -79,35 +79,55 @@ class ConditionVariable {
     function notify() { return $this->notifyOne(); }
     function notifyOne() {
         $this->sequence = $this->sequence + 1;
-        foreach ($this->waiters as $id => $notified) {
-            if (!$notified) {
-                $this->waiters[$id] = true;
-                break;
-            }
+        foreach ($this->waiters as $waiter) {
+            if (__aot_fd_write($waiter['write'], '1') !== false) break;
         }
         return true;
     }
     function notifyAll() {
         $this->sequence = $this->sequence + 1;
-        foreach ($this->waiters as $id => $notified) $this->waiters[$id] = true;
+        foreach ($this->waiters as $waiter) {
+            __aot_fd_write($waiter['write'], '1');
+        }
         return true;
     }
     function getSequence() { return $this->sequence; }
     function wait($mutex, $timeoutMs = null) {
         if ($timeoutMs !== null && $timeoutMs <= 0) return false;
+        $pair = __aot_pipe_new();
+        if ($pair === false) return false;
+        $readFd = __aot_pipe_read_fd($pair);
+        $writeFd = __aot_pipe_write_fd($pair);
+        if ($readFd === false || $writeFd === false) {
+            if ($readFd !== false) __aot_fd_close($readFd);
+            if ($writeFd !== false) __aot_fd_close($writeFd);
+            return false;
+        }
+
         $id = $this->nextWaiter;
         $this->nextWaiter = $this->nextWaiter + 1;
-        $this->waiters[$id] = false;
+        $this->waiters[$id] = ['read' => $readFd, 'write' => $writeFd];
         $wasLocked = $mutex->isLocked();
         if ($wasLocked) $mutex->unlock();
-        $waited = 0;
-        while (isset($this->waiters[$id]) && !$this->waiters[$id]) {
-            if ($timeoutMs !== null && $waited >= $timeoutMs) break;
+
+        // poll(1ms) uses the OS monotonic wait clock. Yield the runtime token
+        // after each slice so a notifying worker can run while this waiter is
+        // blocked; timeout accuracy is therefore bounded by one poll slice
+        // plus cooperative handoff latency rather than yield-count duration.
+        $notified = false;
+        $elapsed = 0;
+        while ($timeoutMs === null || $elapsed < $timeoutMs) {
+            if (__aot_poll_read($readFd, 1)) {
+                $notified = __aot_fd_read($readFd, 1) === '1';
+                if ($notified) break;
+            }
+            if ($timeoutMs !== null) $elapsed = $elapsed + 1;
             __aot_thread_yield();
-            $waited = $waited + 1;
         }
-        $notified = isset($this->waiters[$id]) && $this->waiters[$id];
+
         unset($this->waiters[$id]);
+        __aot_fd_close($readFd);
+        __aot_fd_close($writeFd);
         if ($wasLocked) $mutex->lock();
         return $notified;
     }
