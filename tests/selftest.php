@@ -8533,6 +8533,41 @@ echo count($errors), "|", $errors[0]->getMessage(), "|", count($loop->getCallbac
 SRC
 , 'good|1|read boom|0', 0],
 
+    'async_task_cancellation_during_callable_wins_over_return_value' => [<<<'SRC'
+<?php
+$token = new CancellationToken();
+$task = new Task(function() use ($token) {
+    $token->cancel();
+    return 'must-not-complete';
+}, $token);
+$task->start();
+$task->getScheduler()->run();
+echo $task->getStateName(), '|',
+     $task->getFuture()->isRejected() ? 'rejected' : 'not-rejected', '|',
+     $task->getResult() === null ? 'no-result' : 'has-result';
+SRC
+, 'CANCELLED|rejected|no-result', 0],
+
+    'async_task_cancel_during_generator_close_is_reentrant_safe' => [<<<'SRC'
+<?php
+$token = new CancellationToken();
+$events = [];
+$task = new Task((function() use ($token, &$events) {
+    try {
+        yield Future::resolved('ready');
+    } finally {
+        $events[] = 'finally';
+        $token->cancel();
+        $events[] = 'finally-end';
+    }
+})(), $token);
+$task->start();
+$task->cancel();
+echo $task->getStateName(), '|', implode(',', $events), '|',
+     $task->getFuture()->isRejected() ? 'rejected' : 'not-rejected';
+SRC
+, 'CANCELLED|finally,finally-end|rejected', 0],
+
     'async_task_cancel_during_step_before_suspend' => [<<<'SRC'
 <?php
 $loop = new EventLoop();
