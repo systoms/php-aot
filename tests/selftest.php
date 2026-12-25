@@ -8591,6 +8591,36 @@ echo $task->getStateName(), '|', $task->getResult(), '|',
 SRC
 , 'COMPLETED|source-value|cancelled|0', 0],
 
+    'async_task_reentrant_wait_timer_replacement_is_preserved' => [<<<'SRC'
+<?php
+class ReentrantReplacingTimer extends Timer {
+    public $task;
+    public $replacement;
+    function __construct($task, $replacement) {
+        parent::__construct(10, function() {});
+        $this->task = $task;
+        $this->replacement = $replacement;
+    }
+    function cancel() {
+        parent::cancel();
+        $this->task->setWaitTimer($this->replacement);
+    }
+}
+$task = new Task(function() {});
+$previous = new ReentrantReplacingTimer($task, new Timer(30, function() {}));
+$replacement = $previous->replacement;
+$incoming = new Timer(20, function() {});
+$previous->markScheduled();
+$replacement->markScheduled();
+$incoming->markScheduled();
+$task->setWaitTimer($previous);
+$task->setWaitTimer($incoming);
+echo ($previous->isCancelled() ? 'previous-cancelled' : 'previous-active'), '|',
+     ($replacement->isCancelled() ? 'replacement-cancelled' : 'replacement-active'), '|',
+     ($incoming->isCancelled() ? 'incoming-cancelled' : 'incoming-active');
+SRC
+, 'previous-cancelled|replacement-active|incoming-cancelled', 0],
+
     'async_task_replacing_wait_timer_cancels_previous_timer' => [<<<'SRC'
 <?php
 $first = new Timer(10, function() {});
