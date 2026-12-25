@@ -117,24 +117,22 @@ class ConditionVariable {
         $wasLocked = $mutex->isLocked();
         if ($wasLocked) $mutex->unlock();
 
-        // poll(1ms) uses the OS monotonic wait clock. Yield the runtime token
+        // The absolute monotonic deadline bounds timeout drift. Yield the runtime token
         // after each slice so a notifying worker can run while this waiter is
         // blocked; timeout accuracy is therefore bounded by one poll slice
         // plus cooperative handoff latency rather than yield-count duration.
         $notified = false;
-        $elapsed = 0;
+        $deadline = $timeoutMs === null ? null : __aot_monotonic_ms() + $timeoutMs;
         while (!$this->waiters[$id]['notified']
-            && ($timeoutMs === null || $elapsed < $timeoutMs)) {
+            && ($deadline === null || __aot_monotonic_ms() < $deadline)) {
             if (__aot_poll_read($readFd, 0)) {
                 $signal = __aot_fd_read($readFd, 1);
                 if ($signal === false || $signal === '') {
                     __aot_thread_sleep_1ms();
-                    if ($timeoutMs !== null) $elapsed = $elapsed + 1;
                     __aot_thread_yield();
                 }
             } else {
                 __aot_thread_sleep_1ms();
-                if ($timeoutMs !== null) $elapsed = $elapsed + 1;
                 __aot_thread_yield();
             }
         }
