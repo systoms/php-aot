@@ -561,7 +561,12 @@ class Task {
             }
             $this->drive($this->pendingValue, $this->pendingThrow, false);
         } catch (Throwable $e) {
-            $this->fail($e);
+            if ($this->token->isCancelled() || $this->cancelRequested) {
+                $this->cancelRequested = false;
+                $this->cancelNow();
+            } else {
+                $this->fail($e);
+            }
         }
     }
     private function drive($value, $isThrow, $first) {
@@ -572,6 +577,11 @@ class Task {
             $yielded = $gen->throw($value);
         } else {
             $yielded = $gen->send($value);
+        }
+        if ($this->token->isCancelled() || $this->cancelRequested) {
+            $this->cancelRequested = false;
+            $this->cancelNow();
+            return;
         }
         if (!$gen->valid()) {
             $returnValue = null;
