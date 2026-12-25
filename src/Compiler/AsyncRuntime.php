@@ -634,6 +634,7 @@ class Scheduler {
     protected function reportCallbackError($exception) {
         $this->callbackErrors[] = $exception;
     }
+    protected function shouldStopTimerDispatch() { return false; }
     function getCallbackErrors() { return $this->callbackErrors; }
     function drainCallbackErrors() {
         $errors = $this->callbackErrors;
@@ -724,6 +725,7 @@ class Scheduler {
         }
         // Fire every timer due at the new clock value in stable sequence order.
         while (true) {
+            if ($this->shouldStopTimerDispatch()) break;
             $next = null;
             foreach ($this->timers as $timer) {
                 if ($timer->isCancelled() || $timer->isFired()) continue;
@@ -798,6 +800,7 @@ class EventLoop extends Scheduler {
     }
     function stop() { $this->stopped = true; }
     function reset() { $this->stopped = false; }
+    protected function shouldStopTimerDispatch() { return $this->stopped; }
     function registerReadable($id, $callback) { $this->readables[$id] = $callback; }
     function unregisterReadable($id) { unset($this->readables[$id]); }
     function readableCount() { return count($this->readables); }
