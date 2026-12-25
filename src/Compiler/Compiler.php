@@ -10022,6 +10022,7 @@ final class Compiler
             '__aot_thread_spawn' => 'rt_thread_spawn',
             '__aot_thread_yield' => 'rt_thread_yield',
             '__aot_thread_sleep_1ms' => 'rt_thread_sleep_1ms',
+            '__aot_monotonic_ms' => 'rt_monotonic_ms',
             '__aot_thread_release' => 'rt_thread_release',
             '__aot_thread_reap_detached' => 'rt_thread_reap_all',
             '__aot_thread_id' => 'rt_thread_id',
