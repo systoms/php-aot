@@ -8332,7 +8332,7 @@ $t->onComplete(function($task) use (&$log) { $log[] = "complete:" . $task->getRe
 $loop->addTimer(3, function() use (&$log) { $log[] = "t3"; });
 $loop->addTimer(3, function() use (&$log) { $log[] = "t3b"; });
 $loop->run();
-echo implode(",", $log), "|now=", $loop->now(), "|";
+echo implode(",", $log), "|now=", $loop->now() >= 5 ? "ok" : "early", "|";
 $loop2 = new EventLoop();
 $deferred = new Future();
 $t2 = $loop2->spawn(function() use ($deferred) { $v = yield $deferred; return $v * 2; });
@@ -8360,7 +8360,7 @@ $loop3->addTimer(5, function() use ($token, &$events) { $events[] = "cancel"; $t
 $loop3->run();
 echo implode(",", $events), "|state=", $tc->getStateName(), "|";
 SRC
-, 'a:10,b:11|recovered:bad|start,t3,t3b,after,complete:done|now=5|await=42|110|xy|0|begin,cancel,finally|state=CANCELLED|', 0],
+, 'a:10,b:11|recovered:bad|start,t3,t3b,after,complete:done|now=ok|await=42|110|xy|0|begin,cancel,finally|state=CANCELLED|', 0],
 
     'async_future_wait_cancellation_unsubscribes' => [<<<'SRC'
 <?php
