@@ -26,7 +26,7 @@ class CancellationToken {
         $cbs = $this->callbacks;
         $this->callbacks = [];
         foreach ($cbs as $cb) {
-            $cb();
+            try { $cb(); } catch (Throwable $e) {}
         }
     }
     function isCancelled() { return $this->cancelled; }
@@ -125,6 +125,8 @@ class Future {
     function settle($state, $value, $exception) {
         if ($this->state !== 0) return false;
         $this->state = $state;
+        $this->resolutionLocked = false;
+        $this->resolutionTarget = null;
         $this->onNoSubscribers = null;
         if ($state === 1) $this->result = $value;
         else $this->exception = $exception;
