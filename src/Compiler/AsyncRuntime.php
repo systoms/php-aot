@@ -189,6 +189,8 @@ class Future {
         }
         return true;
     }
+    function getSubscriberCount() { return count($this->callbacks); }
+    function hasSubscribers() { return count($this->callbacks) > 0; }
     function setOnNoSubscribers($callback) {
         $this->onNoSubscribers = $callback;
     }
