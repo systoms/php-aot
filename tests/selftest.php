@@ -980,8 +980,8 @@ SRC
     'include_in_func' => ["<?php function f(){ include __DIR__ . '/inc_frag.php'; } f();", "frag", 0],
     'include_missing' => ["<?php \$x = include __DIR__ . '/no_such_file.php'; echo empty(\$x);", "1", 0],
     'include_short_destructure' => ["<?php include __DIR__ . '/inc_destructure.php'; echo inc_destructure_vals();", "alpha|beta", 0],
-    'include_async_runtime_long_nowdoc_preserved' => ["<?php include __DIR__ . '/AsyncRuntime.php'; \$s = AsyncRuntime::source(); echo (strlen(\$s) > 30000 && strpos(\$s, 'BEGIN_ASYNC_LONG_NOWDOC') === 0 && substr(\$s, -strlen('END_ASYNC_LONG_NOWDOC_PAYLOAD') - 1, strlen('END_ASYNC_LONG_NOWDOC_PAYLOAD')) === 'END_ASYNC_LONG_NOWDOC_PAYLOAD' && substr(\$s, -1) === "\\n") ? 'OK' : 'FAIL';", 'OK', 0],
-    'include_thread_runtime_long_nowdoc_preserved' => ["<?php include __DIR__ . '/ThreadRuntime.php'; \$s = ThreadRuntime::source(); echo (strlen(\$s) > 30000 && strpos(\$s, 'BEGIN_THREAD_LONG_NOWDOC') === 0 && substr(\$s, -strlen('END_THREAD_LONG_NOWDOC_PAYLOAD') - 1, strlen('END_THREAD_LONG_NOWDOC_PAYLOAD')) === 'END_THREAD_LONG_NOWDOC_PAYLOAD' && substr(\$s, -1) === "\\n") ? 'OK' : 'FAIL';", 'OK', 0],
+    'include_async_runtime_long_nowdoc_preserved' => ["<?php include __DIR__ . '/AsyncRuntime.php'; \$s = AsyncRuntime::source(); echo (strlen(\$s) > 30000 && strpos(\$s, 'BEGIN_ASYNC_LONG_NOWDOC') === 0 && substr(\$s, -strlen('END_ASYNC_LONG_NOWDOC_PAYLOAD') - 1, strlen('END_ASYNC_LONG_NOWDOC_PAYLOAD')) === 'END_ASYNC_LONG_NOWDOC_PAYLOAD' && substr(\$s, -1) === chr(10)) ? 'OK' : 'FAIL';", 'OK', 0],
+    'include_thread_runtime_long_nowdoc_preserved' => ["<?php include __DIR__ . '/ThreadRuntime.php'; \$s = ThreadRuntime::source(); echo (strlen(\$s) > 30000 && strpos(\$s, 'BEGIN_THREAD_LONG_NOWDOC') === 0 && substr(\$s, -strlen('END_THREAD_LONG_NOWDOC_PAYLOAD') - 1, strlen('END_THREAD_LONG_NOWDOC_PAYLOAD')) === 'END_THREAD_LONG_NOWDOC_PAYLOAD' && substr(\$s, -1) === chr(10)) ? 'OK' : 'FAIL';", 'OK', 0],
 
     // ---- batch: finally on control flow ----
     'finally_bare_return' => [<<<'SRC'
@@ -8402,6 +8402,25 @@ echo implode("|", $o) . "|" . implode(",", $events) . "|" . $n;
 SRC
 , 'fd|fc:1|polled|fc2:0|empty|badfdRejected|multi|badmultiRejected|order:TR|nofile|ready,closed|15', 0],
 
+    'eventloop_run_keeps_registered_fd_alive' => [<<<'SRC'
+<?php
+$pair = __aot_pipe_new();
+$r = __aot_pipe_read_fd($pair);
+$w = __aot_pipe_write_fd($pair);
+$loop = new EventLoop();
+$got = '';
+$loop->registerFd($r, function($fd) use (&$got, $loop) {
+    $got .= __aot_fd_read($fd, 32);
+    $loop->unregisterFd($fd);
+});
+$loop->addTimer(5, function() use ($w) { __aot_fd_write($w, 'later'); });
+$loop->run();
+__aot_fd_close($r);
+__aot_fd_close($w);
+echo $got;
+SRC
+    , 'later', 0],
+
     'eventloop_pipe_blocking_io' => [<<<'SRC'
 <?php
 $pair = __aot_pipe_new();
@@ -8988,6 +9007,33 @@ $log[] = $tl->get();
 echo implode(",", $log);
 SRC
 , 'L,K,B,U,R,x,sync,15,15,17,T,20,7,S,res,0,1,tf,F,K,F,v', 0],
+
+    'condition_variable_notify_one_wakes_one_waiter' => [<<<'SRC'
+<?php
+$cv = new ConditionVariable();
+$mutex = new Mutex();
+$ready = 0;
+$woke = [];
+$workers = [];
+for ($i = 0; $i < 2; $i++) {
+    $workers[$i] = new Thread(function() use ($cv, $mutex, &$ready, &$woke, $i) {
+        $mutex->lock();
+        $ready = $ready + 1;
+        $notified = $cv->wait($mutex, 1000);
+        if ($notified) $woke[] = $i;
+        $mutex->unlock();
+    });
+    $workers[$i]->start();
+}
+Thread::sleep(3);
+$cv->notifyOne();
+Thread::sleep(3);
+$afterOne = count($woke);
+$cv->notifyAll();
+foreach ($workers as $worker) $worker->join();
+echo $ready, '|', $afterOne, '|', count($woke);
+SRC
+    , '2|1|2', 0],
 
     'thread_parallel_join_and_exception' => [<<<'SRC'
 <?php
