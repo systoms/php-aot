@@ -702,9 +702,33 @@ class Scheduler {
         $task->setScheduler($this);
         return $task;
     }
-    function isEmpty() { return count($this->queue) === 0; }
-    function queueSize() { return count($this->queue); }
-    function pendingCount() { return count($this->queue) + count($this->timers); }
+    protected function compactQueue() {
+        $alive = [];
+        foreach ($this->queue as $task) {
+            if ($task->isDone() || !$task->isQueued()) {
+                $task->markQueued(false);
+                continue;
+            }
+            $alive[] = $task;
+        }
+        $this->queue = $alive;
+    }
+    function isEmpty() {
+        $this->compactQueue();
+        return count($this->queue) === 0;
+    }
+    function queueSize() {
+        $this->compactQueue();
+        return count($this->queue);
+    }
+    function pendingCount() {
+        $this->compactQueue();
+        $count = count($this->queue);
+        foreach ($this->timers as $timer) {
+            if (!$timer->isCancelled() && !$timer->isFired()) $count = $count + 1;
+        }
+        return $count;
+    }
     function hasTimers() {
         foreach ($this->timers as $timer) {
             if (!$timer->isCancelled() && !$timer->isFired()) return true;
@@ -793,14 +817,15 @@ class Scheduler {
         return $firedAny;
     }
     function tick() {
+        $this->compactQueue();
         if (count($this->queue) === 0) {
             if (!$this->fireDueTimers()) return false;
+            $this->compactQueue();
         }
-        if (count($this->queue) === 0) return count($this->timers) > 0;
+        if (count($this->queue) === 0) return $this->hasTimers();
         $task = array_shift($this->queue);
         $task->markQueued(false);
-        if ($task->isDone()) return true;
-        $task->step();
+        if (!$task->isDone()) $task->step();
         return true;
     }
     function run() {
