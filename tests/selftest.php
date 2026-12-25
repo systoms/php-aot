@@ -980,8 +980,8 @@ SRC
     'include_in_func' => ["<?php function f(){ include __DIR__ . '/inc_frag.php'; } f();", "frag", 0],
     'include_missing' => ["<?php \$x = include __DIR__ . '/no_such_file.php'; echo empty(\$x);", "1", 0],
     'include_short_destructure' => ["<?php include __DIR__ . '/inc_destructure.php'; echo inc_destructure_vals();", "alpha|beta", 0],
-    'include_async_runtime_long_nowdoc_preserved' => ["<?php include __DIR__ . '/AsyncRuntime.php'; \$s = AsyncRuntime::source(); echo (strlen(\$s) > 30000 && strpos(\$s, 'BEGIN_ASYNC_LONG_NOWDOC') === 0 && substr(\$s, -strlen('END_ASYNC_LONG_NOWDOC_PAYLOAD')) === 'END_ASYNC_LONG_NOWDOC_PAYLOAD') ? 'OK' : 'FAIL';", 'OK', 0],
-    'include_thread_runtime_long_nowdoc_preserved' => ["<?php include __DIR__ . '/ThreadRuntime.php'; \$s = ThreadRuntime::source(); echo (strlen(\$s) > 30000 && strpos(\$s, 'BEGIN_THREAD_LONG_NOWDOC') === 0 && substr(\$s, -strlen('END_THREAD_LONG_NOWDOC_PAYLOAD')) === 'END_THREAD_LONG_NOWDOC_PAYLOAD') ? 'OK' : 'FAIL';", 'OK', 0],
+    'include_async_runtime_long_nowdoc_preserved' => ["<?php include __DIR__ . '/AsyncRuntime.php'; \$s = AsyncRuntime::source(); echo (strlen(\$s) > 30000 && strpos(\$s, 'BEGIN_ASYNC_LONG_NOWDOC') === 0 && substr(\$s, -strlen('END_ASYNC_LONG_NOWDOC_PAYLOAD') - 1, strlen('END_ASYNC_LONG_NOWDOC_PAYLOAD')) === 'END_ASYNC_LONG_NOWDOC_PAYLOAD' && substr(\$s, -1) === "\\n") ? 'OK' : 'FAIL';", 'OK', 0],
+    'include_thread_runtime_long_nowdoc_preserved' => ["<?php include __DIR__ . '/ThreadRuntime.php'; \$s = ThreadRuntime::source(); echo (strlen(\$s) > 30000 && strpos(\$s, 'BEGIN_THREAD_LONG_NOWDOC') === 0 && substr(\$s, -strlen('END_THREAD_LONG_NOWDOC_PAYLOAD') - 1, strlen('END_THREAD_LONG_NOWDOC_PAYLOAD')) === 'END_THREAD_LONG_NOWDOC_PAYLOAD' && substr(\$s, -1) === "\\n") ? 'OK' : 'FAIL';", 'OK', 0],
 
     // ---- batch: finally on control flow ----
     'finally_bare_return' => [<<<'SRC'
