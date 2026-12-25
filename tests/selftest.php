@@ -23,6 +23,7 @@ $selftestTimingEnabled = getenv('AOT_SELFTEST_TIMINGS') === '1';
 $selftestStartedAt = microtime(true);
 $selftestTimings = [];
 $selftestPhaseTimings = [];
+$selftestMethodTimings = [];
 $t = '';
 for ($i = 1; $i < $argc; $i++) {
     if ($argv[$i] === '--target' && isset($argv[$i + 1])) {
@@ -265,13 +266,35 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
         ];
         $lastCompilerPhase = null;
         $lastCompilerPhaseAt = 0.0;
+        $activeMethod = null;
+        $activeMethodAt = 0.0;
         $compiler->traceCb = function (string $marker) use (
             &$lastCompilerPhase,
             &$lastCompilerPhaseAt,
+            &$activeMethod,
+            &$activeMethodAt,
             $compilerPhaseNames
         ): void {
-            if (!isset($compilerPhaseNames[$marker])) return;
+            global $selftestMethodTimings;
             $now = microtime(true);
+            if (str_starts_with($marker, 'M+')) {
+                $activeMethod = substr($marker, 2);
+                $activeMethodAt = $now;
+                return;
+            }
+            if ($marker === 'M-') {
+                if ($activeMethod !== null) {
+                    $elapsed = $now - $activeMethodAt;
+                    if (!isset($selftestMethodTimings[$activeMethod])) {
+                        $selftestMethodTimings[$activeMethod] = ['seconds' => 0.0, 'count' => 0];
+                    }
+                    $selftestMethodTimings[$activeMethod]['seconds'] += $elapsed;
+                    $selftestMethodTimings[$activeMethod]['count']++;
+                    $activeMethod = null;
+                }
+                return;
+            }
+            if (!isset($compilerPhaseNames[$marker])) return;
             if ($lastCompilerPhase !== null) {
                 recordSelftestPhase($lastCompilerPhase, $lastCompilerPhaseAt);
             }
@@ -11101,6 +11124,17 @@ if ($selftestTimingEnabled) {
             $metrics['seconds'], $metrics['count'],
             $metrics['count'] > 0 ? $metrics['seconds'] / $metrics['count'] : 0.0,
             $phase);
+    }
+    uasort($selftestMethodTimings, static fn(array $a, array $b): int =>
+        $b['seconds'] <=> $a['seconds']
+    );
+    $shownMethods = 0;
+    foreach ($selftestMethodTimings as $method => $metrics) {
+        if ($shownMethods++ >= 20) break;
+        echo sprintf("SELFTEST_METHOD %.3fs count=%d avg=%.4fs %s\\n",
+            $metrics['seconds'], $metrics['count'],
+            $metrics['count'] > 0 ? $metrics['seconds'] / $metrics['count'] : 0.0,
+            $method);
     }
     arsort($selftestTimings, SORT_NUMERIC);
     $shown = 0;

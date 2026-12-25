@@ -536,7 +536,10 @@ final class Compiler
             foreach ($info['methods'] as $methodName => $meta) {
                 if (($meta['owner'] ?? $className) !== $className) continue;
                 if (!empty($meta['abstract'])) continue;
+                $tc = $this->traceCb;
+                if ($tc !== null) $tc('M+' . $className . '::' . $methodName);
                 $this->emitMethod($className, $methodName, $meta);
+                if ($tc !== null) $tc('M-');
             }
         }
         // Foreach variables otherwise keep the final class/method descriptor
