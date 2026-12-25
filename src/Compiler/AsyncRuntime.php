@@ -49,6 +49,7 @@ class Future {
     private $result = null;
     private $exception = null;
     private $callbacks = [];
+    private $nextCallbackId = 1;
     static function resolved($value) {
         $f = new Future();
         $f->resolve($value);
@@ -110,11 +111,28 @@ class Future {
     function then($onFulfilled = null, $onRejected = null) {
         $next = new Future();
         if ($this->state === 0) {
-            $this->callbacks[] = [$onFulfilled, $onRejected, $next];
+            $id = $this->nextCallbackId;
+            $this->nextCallbackId = $this->nextCallbackId + 1;
+            $this->callbacks[$id] = [$onFulfilled, $onRejected, $next];
             return $next;
         }
         $this->invokeCallback($onFulfilled, $onRejected, $next);
         return $next;
+    }
+    function subscribe($onFulfilled, $onRejected) {
+        if ($this->state !== 0) {
+            $this->invokeCallback($onFulfilled, $onRejected, new Future());
+            return 0;
+        }
+        $id = $this->nextCallbackId;
+        $this->nextCallbackId = $this->nextCallbackId + 1;
+        $this->callbacks[$id] = [$onFulfilled, $onRejected, new Future()];
+        return $id;
+    }
+    function unsubscribe($id) {
+        if ($id <= 0 || !isset($this->callbacks[$id])) return false;
+        unset($this->callbacks[$id]);
+        return true;
     }
     function catch($onRejected) { return $this->then(null, $onRejected); }
     function finally($onFinally) {
@@ -266,6 +284,9 @@ class Task {
     private $pendingValue = null;
     private $pendingThrow = false;
     private $waitId = 0;
+    private $waitTimer = null;
+    private $awaitingFuture = null;
+    private $awaitingCallbackId = 0;
     private $cancelRequested = false;
     function __construct($callable, $token = null) {
         $this->callable = $callable;
@@ -329,6 +350,15 @@ class Task {
     private function cancelNow() {
         if ($this->isDone()) return;
         $this->waitId = $this->waitId + 1;
+        if ($this->waitTimer !== null) {
+            $this->waitTimer->cancel();
+            $this->waitTimer = null;
+        }
+        if ($this->awaitingFuture !== null) {
+            $this->awaitingFuture->unsubscribe($this->awaitingCallbackId);
+            $this->awaitingFuture = null;
+            $this->awaitingCallbackId = 0;
+        }
         if ($this->generator !== null) {
             try { $this->generator->close(); } catch (Throwable $e) {}
         }
@@ -361,6 +391,15 @@ class Task {
     function resumeFromWait($waitId, $value, $isThrow) {
         if ($this->isDone()) return;
         if ($waitId !== $this->waitId) return;
+        if ($this->waitTimer !== null) {
+            $this->waitTimer->cancel();
+            $this->waitTimer = null;
+        }
+        if ($this->awaitingFuture !== null) {
+            $this->awaitingFuture->unsubscribe($this->awaitingCallbackId);
+            $this->awaitingFuture = null;
+            $this->awaitingCallbackId = 0;
+        }
         $this->pendingValue = $value;
         $this->pendingThrow = $isThrow;
         $this->state = 1;
@@ -454,7 +493,7 @@ class Task {
             $this->state = 3;
             $task = $this;
             if ($this->scheduler !== null) {
-                $this->scheduler->addTimer($yielded, function () use ($task, $waitId) {
+                $this->waitTimer = $this->scheduler->addTimer($yielded, function () use ($task, $waitId) {
                     $task->resumeFromWait($waitId, null, false);
                 });
             } else {
@@ -474,7 +513,8 @@ class Task {
         $this->waitId = $waitId;
         $this->state = 3;
         $task = $this;
-        $future->then(
+        $this->awaitingFuture = $future;
+        $this->awaitingCallbackId = $future->subscribe(
             function ($value) use ($task, $waitId) {
                 $task->resumeFromWait($waitId, $value, false);
             },
@@ -541,7 +581,7 @@ class Scheduler {
             $taskObj->resumeFromWait($waitId, null, false);
         });
     }
-    protected function fireDueTimers() {
+    protected function fireDueTimers($advanceClock = true) {
         $firedAny = false;
         $earliest = null;
         foreach ($this->timers as $timer) {
@@ -556,7 +596,10 @@ class Scheduler {
             }
         }
         if ($earliest === null) return false;
-        if ($earliest->getDeadline() > $this->clockNow) $this->clockNow = $earliest->getDeadline();
+        if ($earliest->getDeadline() > $this->clockNow) {
+            if (!$advanceClock) return false;
+            $this->clockNow = $earliest->getDeadline();
+        }
         // Fire every timer due at the new clock value in stable sequence order.
         while (true) {
             $next = null;
@@ -613,6 +656,7 @@ class EventLoop extends Scheduler {
     private $stopped = false;
     private $readables = [];
     private $fdCallbacks = [];
+    private $fdPollCursor = 0;
     function stop() { $this->stopped = true; }
     function reset() { $this->stopped = false; }
     function registerReadable($id, $callback) { $this->readables[$id] = $callback; }
@@ -648,14 +692,17 @@ class EventLoop extends Scheduler {
     function pollIo($timeoutMs = 0) {
         if ($this->pollIoReady()) return true;
         if ($timeoutMs <= 0 || count($this->fdCallbacks) === 0) return false;
+        $fds = [];
+        foreach ($this->fdCallbacks as $fd => $cb) $fds[] = $fd;
+        $count = count($fds);
+        if ($count === 0) return false;
+        $start = $this->fdPollCursor % $count;
+        $n = $count < 64 ? $count : 64;
         $packed = "";
-        $n = 0;
-        foreach ($this->fdCallbacks as $fd => $cb) {
-            if ($n >= 64) break;
-            $packed .= pack("P", $fd);
-            $n = $n + 1;
+        for ($i = 0; $i < $n; $i++) {
+            $packed .= pack("P", $fds[($start + $i) % $count]);
         }
-        if ($n === 0) return false;
+        $this->fdPollCursor = ($start + $n) % $count;
         if (!__aot_poll_wait($packed, $timeoutMs)) return false;
         return $this->pollIoReady();
     }
@@ -663,8 +710,14 @@ class EventLoop extends Scheduler {
     function createTimer($delayMs, $callback) { return $this->addTimer($delayMs, $callback); }
     function defer($callback) { return $this->spawn($callback); }
     function poll($timeoutMs = 0) {
-        $timers = $this->fireDueTimers();
-        $io = $this->pollIo($timers ? 0 : $timeoutMs);
+        $timers = $this->fireDueTimers(false);
+        if ($timers) return true;
+        $io = $this->pollIo($timeoutMs);
+        if (!$io && $timeoutMs > 0) {
+            __aot_thread_sleep_1ms();
+            $this->clockNow = $this->clockNow + $timeoutMs;
+            $timers = $this->fireDueTimers(false);
+        }
         return $timers || $io;
     }
     function timer($delayMs, $callback) { return $this->addTimer($delayMs, $callback); }
@@ -675,13 +728,13 @@ class EventLoop extends Scheduler {
             // indication that the loop is idle. Keep polling until readiness,
             // a timer callback, or stop() makes progress possible.
             while (count($this->queue) === 0 && !$this->stopped) {
-                $timers = $this->fireDueTimers();
+                $timers = $this->fireDueTimers(false);
                 $io = $this->pollIoReady();
                 if ($timers || $io) break;
-                if (count($this->fdCallbacks) === 0) return false;
+                if (count($this->fdCallbacks) === 0 && !$this->hasTimers()) return false;
 
-                // Bound each wait so timer deadlines are observed even when
-                // no descriptor becomes readable.
+                // Bound each wait so timer deadlines and stop requests are
+                // observed even when no descriptor becomes readable.
                 $waitMs = 50;
                 $earliest = null;
                 foreach ($this->timers as $timer) {
@@ -694,18 +747,23 @@ class EventLoop extends Scheduler {
                     if ($remaining < 1) $remaining = 1;
                     if ($remaining < $waitMs) $waitMs = $remaining;
                 }
-                $io = $this->pollIo($waitMs);
-                if ($io) break;
-                // Pipe readiness on Windows is checked with PeekNamedPipe and
-                // may return immediately; bound that path to avoid a hot spin.
-                __aot_thread_sleep_1ms();
-                // A blocking poll must not monopolize the cooperative runtime
-                // token: workers may be the producers that make an FD ready.
-                __aot_thread_yield();
-                if (count($this->timers) > 0) {
+                if (count($this->fdCallbacks) > 0) {
+                    $io = $this->pollIo($waitMs);
+                    if ($io) break;
+                    // Windows pipe readiness checks can return immediately.
+                    __aot_thread_sleep_1ms();
+                    __aot_thread_yield();
                     $this->clockNow = $this->clockNow + $waitMs;
-                    if ($this->fireDueTimers()) break;
+                } else {
+                    // Timer-only loops must wait in real time rather than
+                    // advancing a virtual clock and firing immediately.
+                    for ($waited = 0; $waited < $waitMs; $waited++) {
+                        __aot_thread_sleep_1ms();
+                        __aot_thread_yield();
+                    }
+                    $this->clockNow = $this->clockNow + $waitMs;
                 }
+                if ($this->fireDueTimers(false)) break;
             }
             if ($this->stopped && count($this->queue) === 0) return false;
         } else {
