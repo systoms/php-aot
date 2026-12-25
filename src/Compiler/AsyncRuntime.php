@@ -325,6 +325,12 @@ class Channel {
             }
             return $value;
         }
+        // A zero-capacity channel rendezvous directly with a blocked sender.
+        foreach ($this->sendWaiters as $id => $entry) {
+            unset($this->sendWaiters[$id]);
+            if (!$entry[0]->isPending()) continue;
+            if ($entry[0]->resolve(true)) return $entry[1];
+        }
         return null;
     }
     function tryReceive() { return $this->receive(); }
@@ -347,6 +353,12 @@ class Channel {
     function receiveAsync() {
         if (count($this->buffer) > 0) return Future::resolved($this->receive());
         if ($this->closed) return Future::resolved(null);
+        // Match an already waiting sender before registering a receiver waiter.
+        foreach ($this->sendWaiters as $id => $entry) {
+            unset($this->sendWaiters[$id]);
+            if (!$entry[0]->isPending()) continue;
+            if ($entry[0]->resolve(true)) return Future::resolved($entry[1]);
+        }
         $f = new Future();
         $id = $this->nextWaiterId;
         $this->nextWaiterId = $this->nextWaiterId + 1;
