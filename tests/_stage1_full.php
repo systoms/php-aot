@@ -360,6 +360,7 @@ foreach (['AsyncRuntime', 'ThreadRuntime'] as $runtimeFile) {
         ':max_string_part=' . $maxStringPartLength .
         ':string_nodes=' . json_encode($stringNodeCounts) .
         ':ast_nodes=' . count($nodeCounts) .
+        ':node_counts=' . json_encode($nodeCounts) .
         ':root_nodes=' . json_encode($runtimeRootTypes) .
         ':source_ast_nodes=' . count($runtimeSourceAst) .
         ':source_classes=' . json_encode($runtimeSourceClasses) .
