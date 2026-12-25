@@ -175,15 +175,17 @@ class Timer {
     function isFired() { return $this->state === 2; }
     function isDue($now) { return $this->state === 1 && $now >= $this->deadline; }
     function cancel() {
-        if ($this->state === 0 || $this->state === 1) $this->state = 3;
+        if ($this->state === 0 || $this->state === 1) {
+            $this->state = 3;
+            $this->callback = null;
+        }
     }
     function fire() {
         if ($this->state !== 1 && $this->state !== 0) return false;
         $this->state = 2;
-        if ($this->callback !== null) {
-            $cb = $this->callback;
-            $cb();
-        }
+        $cb = $this->callback;
+        $this->callback = null;
+        if ($cb !== null) $cb();
         return true;
     }
 }
@@ -595,9 +597,19 @@ class Scheduler {
                 }
             }
         }
-        if ($earliest === null) return false;
+        if ($earliest === null) {
+            $this->timers = [];
+            return false;
+        }
         if ($earliest->getDeadline() > $this->clockNow) {
-            if (!$advanceClock) return false;
+            if (!$advanceClock) {
+                $alive = [];
+                foreach ($this->timers as $timer) {
+                    if (!$timer->isCancelled() && !$timer->isFired()) $alive[] = $timer;
+                }
+                $this->timers = $alive;
+                return false;
+            }
             $this->clockNow = $earliest->getDeadline();
         }
         // Fire every timer due at the new clock value in stable sequence order.
@@ -714,7 +726,15 @@ class EventLoop extends Scheduler {
         if ($timers) return true;
         $io = $this->pollIo($timeoutMs);
         if (!$io && $timeoutMs > 0) {
-            __aot_thread_sleep_1ms();
+            if (count($this->fdCallbacks) === 0) {
+                for ($waited = 0; $waited < $timeoutMs; $waited++) {
+                    __aot_thread_sleep_1ms();
+                    __aot_thread_yield();
+                }
+            } else {
+                // A timeout return means the requested poll interval elapsed.
+                __aot_thread_yield();
+            }
             $this->clockNow = $this->clockNow + $timeoutMs;
             $timers = $this->fireDueTimers(false);
         }
