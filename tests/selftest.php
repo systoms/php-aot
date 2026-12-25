@@ -8840,6 +8840,26 @@ echo $task->getStateName(), '|', $called, '|',
 SRC
 , 'CANCELLED|0|rejected|1', 0],
 
+    'async_task_resume_wait_cleanup_hook_cannot_override_reentrant_cancel' => [<<<'SRC'
+<?php
+$loop = new EventLoop();
+$future = new Future();
+$task = null;
+$future->setOnNoSubscribers(function() use (&$task) {
+    $task->cancel();
+});
+$task = $loop->spawn(function() use ($future) {
+    yield $future;
+    return 'must-not-resume';
+});
+$loop->tick();
+$task->resumeFromWait($task->getWaitId(), 'manual', false);
+echo $task->getStateName(), '|',
+     ($task->getFuture()->isRejected() ? 'rejected' : 'pending'), '|',
+     $future->getSubscriberCount(), '|', $loop->pendingCount();
+SRC
+, 'CANCELLED|rejected|0|0', 0],
+
     'async_future_wait_cancellation_unsubscribes' => [<<<'SRC'
 <?php
 $loop = new EventLoop();
