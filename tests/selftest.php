@@ -9029,6 +9029,15 @@ echo $task->getStateName(), '|', $task->getResult(), '|',
 SRC
 , 'COMPLETED|sync-value|0|0', 0],
 
+    'async_future_wait_id_is_declared_and_round_trips' => [<<<'SRC'
+<?php
+$future = new Future();
+$future->setWaitId(42);
+echo $future->getWaitId(), '|',
+     ($future->isPending() ? 'pending' : 'settled');
+SRC
+, '42|pending', 0],
+
     'async_future_adoption_subscribe_exception_rejects_instead_of_locking' => [<<<'SRC'
 <?php
 class ThrowingFutureAdoptionSource extends Future {
