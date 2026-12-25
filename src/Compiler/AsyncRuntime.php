@@ -671,15 +671,41 @@ class EventLoop extends Scheduler {
     function delay($delayMs, $callback) { return $this->addTimer($delayMs, $callback); }
     function tick() {
         if (count($this->queue) === 0) {
-            $timers = $this->fireDueTimers();
-            $io = $this->pollIo();
-            if (!$timers && !$io) return false;
+            // A registered descriptor is a live event-loop source, not an
+            // indication that the loop is idle. Keep polling until readiness,
+            // a timer callback, or stop() makes progress possible.
+            while (count($this->queue) === 0 && !$this->stopped) {
+                $timers = $this->fireDueTimers();
+                $io = $this->pollIoReady();
+                if ($timers || $io) break;
+                if (count($this->fdCallbacks) === 0) return false;
+
+                // Bound each wait so timer deadlines are observed even when
+                // no descriptor becomes readable.
+                $waitMs = 50;
+                $earliest = null;
+                foreach ($this->timers as $timer) {
+                    if ($timer->isCancelled() || $timer->isFired()) continue;
+                    $deadline = $timer->getDeadline();
+                    if ($earliest === null || $deadline < $earliest) $earliest = $deadline;
+                }
+                if ($earliest !== null) {
+                    $remaining = $earliest - $this->clockNow;
+                    if ($remaining < 1) $remaining = 1;
+                    if ($remaining < $waitMs) $waitMs = $remaining;
+                }
+                $io = $this->pollIo($waitMs);
+                if ($io) break;
+                if (count($this->timers) > 0) {
+                    $this->clockNow = $this->clockNow + $waitMs;
+                    if ($this->fireDueTimers()) break;
+                }
+            }
+            if ($this->stopped && count($this->queue) === 0) return false;
         } else {
-            $this->pollIo();
+            $this->pollIoReady();
         }
-        if (count($this->queue) === 0) {
-            return count($this->timers) > 0 || count($this->fdCallbacks) > 0;
-        }
+        if (count($this->queue) === 0) return count($this->timers) > 0 || count($this->fdCallbacks) > 0;
         $task = array_shift($this->queue);
         $task->markQueued(false);
         if ($task->isDone()) return true;
