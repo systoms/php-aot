@@ -842,6 +842,7 @@ class EventLoop extends Scheduler {
             $this->fireDueTimers(false);
             $this->pollIoReady();
         }
+        if ($this->stopped) return false;
         if (count($this->queue) === 0) return count($this->timers) > 0 || count($this->fdCallbacks) > 0;
         $task = array_shift($this->queue);
         $task->markQueued(false);
