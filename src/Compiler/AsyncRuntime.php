@@ -35,7 +35,12 @@ class CancellationToken {
         if ($this->cancelled) throw new CancelledException('Operation cancelled');
     }
     function onCancel($cb) {
-        if ($this->cancelled) { $cb(); return 0; }
+        if ($this->cancelled) {
+            // Match cancel(): callbacks registered after cancellation are
+            // still best-effort notifications and must not leak exceptions.
+            try { $cb(); } catch (Throwable $e) {}
+            return 0;
+        }
         $id = $this->nextCallbackId;
         $this->nextCallbackId = $this->nextCallbackId + 1;
         $this->callbacks[$id] = $cb;
