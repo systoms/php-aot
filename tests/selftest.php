@@ -22,6 +22,7 @@ $selftestShardCount = 1;
 $selftestTimingEnabled = getenv('AOT_SELFTEST_TIMINGS') === '1';
 $selftestStartedAt = microtime(true);
 $selftestTimings = [];
+$selftestPhaseTimings = [];
 $t = '';
 for ($i = 1; $i < $argc; $i++) {
     if ($argv[$i] === '--target' && isset($argv[$i + 1])) {
@@ -220,32 +221,54 @@ foreach ([
 
 }
 
+function recordSelftestPhase(string $phase, float $startedAt): void
+{
+    global $selftestTimingEnabled, $selftestPhaseTimings;
+    if (!$selftestTimingEnabled) return;
+    if (!isset($selftestPhaseTimings[$phase])) {
+        $selftestPhaseTimings[$phase] = ['seconds' => 0.0, 'count' => 0];
+    }
+    $selftestPhaseTimings[$phase]['seconds'] += microtime(true) - $startedAt;
+    $selftestPhaseTimings[$phase]['count']++;
+}
+
 function compileSource(string $source, ?string $baseDir = null, string $target = 'pe'): string
 {
+    global $selftestTimingEnabled;
     // Keep parser instances isolated between fixtures. Reusing the parser can
     // retain lexer/parser state across unrelated source files.
+    $phaseStartedAt = $selftestTimingEnabled ? microtime(true) : 0.0;
     $parser = (new ParserFactory())->createForNewestSupportedVersion();
     $ast = $parser->parse($source);
+    recordSelftestPhase('parse', $phaseStartedAt);
     $asm = new X64();
     $data = new DataSection();
     $compiler = new Compiler($asm, $data, $target);
     if ($baseDir !== null) $compiler->setBaseDir($baseDir);
+    $phaseStartedAt = $selftestTimingEnabled ? microtime(true) : 0.0;
     $compiler->compileProgram($ast);
+    recordSelftestPhase('compile_program', $phaseStartedAt);
 
     $imports = Runtime::imports($target);
     $code = $asm->code();
     $offsets = $data->offsets();
 
     if ($target === 'elf') {
+        $phaseStartedAt = $selftestTimingEnabled ? microtime(true) : 0.0;
         $layout = ELF::layout($imports, strlen($code), strlen($data->blob()));
         $ov = [];
         $base = $layout['dataFileOff'];
         foreach ($offsets as $label => $off) $ov[$label] = $base + $off;
         $asm->link(0x1000, $ov);
         $code = $asm->code();
-        return ELF::build($code, $imports, $data->blob(), $asm->labels()['_start']);
+        recordSelftestPhase('layout_and_link', $phaseStartedAt);
+        $phaseStartedAt = $selftestTimingEnabled ? microtime(true) : 0.0;
+        $binary = ELF::build($code, $imports, $data->blob(), $asm->labels()['_start']);
+        recordSelftestPhase('image_build', $phaseStartedAt);
+        return $binary;
     }
 
+    $phaseStartedAt = $selftestTimingEnabled ? microtime(true) : 0.0;
     $layout = PE::layout($imports, strlen($code));
     $ov = $layout['iatRvas'];
     foreach ($imports as $fn => $dll) {
@@ -256,12 +279,18 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
 
     $asm->link(0x1000, $ov);
     $code = $asm->code();
-    return PE::build($code, $imports, $data->blob(), $layout['iatRvas'], $asm->labels()['_start']);
+    recordSelftestPhase('layout_and_link', $phaseStartedAt);
+    $phaseStartedAt = $selftestTimingEnabled ? microtime(true) : 0.0;
+    $binary = PE::build($code, $imports, $data->blob(), $layout['iatRvas'], $asm->labels()['_start']);
+    recordSelftestPhase('image_build', $phaseStartedAt);
+    return $binary;
 }
 
 /** @return array{out:string,code:int} */
 function runExe(string $exePath, string $target = 'pe'): array
 {
+    global $selftestTimingEnabled;
+    $phaseStartedAt = $selftestTimingEnabled ? microtime(true) : 0.0;
     if ($target === 'elf') {
         @chmod($exePath, 0755);
     }
@@ -272,6 +301,7 @@ function runExe(string $exePath, string $target = 'pe'): array
     @unlink($outFile);
     // Normalize CRLF to LF for portable comparison.
     $out = str_replace("\r\n", "\n", $out);
+    recordSelftestPhase('native_execution', $phaseStartedAt);
     return ['out' => $out, 'code' => $code];
 }
 
@@ -11034,6 +11064,12 @@ if ($selftestTimingEnabled) {
     $elapsed = microtime(true) - $selftestStartedAt;
     echo sprintf("SELFTEST_TIMING shard=%d/%d elapsed=%.3fs\n",
         $selftestShard + 1, $selftestShardCount, $elapsed);
+    foreach ($selftestPhaseTimings as $phase => $metrics) {
+        echo sprintf("SELFTEST_PHASE %.3fs count=%d avg=%.4fs %s\n",
+            $metrics['seconds'], $metrics['count'],
+            $metrics['count'] > 0 ? $metrics['seconds'] / $metrics['count'] : 0.0,
+            $phase);
+    }
     arsort($selftestTimings, SORT_NUMERIC);
     $shown = 0;
     foreach ($selftestTimings as $name => $seconds) {
