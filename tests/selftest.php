@@ -8860,6 +8860,28 @@ echo $task->getStateName(), '|',
 SRC
 , 'CANCELLED|rejected|0|0', 0],
 
+    'async_task_await_future_timer_cleanup_cancellation_is_terminal' => [<<<'SRC'
+<?php
+class CancelOnTimerCleanup {
+    public $token;
+    function cancel() { $this->token->cancel(); }
+}
+$loop = new EventLoop();
+$future = new Future();
+$token = new CancellationToken();
+$task = $loop->spawn(function() use ($future) {
+    yield $future;
+}, $token);
+$timer = new CancelOnTimerCleanup();
+$timer->token = $token;
+$task->setWaitTimer($timer);
+$loop->run();
+echo $task->getStateName(), '|',
+     ($task->getFuture()->isRejected() ? 'rejected' : 'pending'), '|',
+     $future->getSubscriberCount(), '|', $loop->pendingCount();
+SRC
+, 'CANCELLED|rejected|0|0', 0],
+
     'async_task_cancel_cleanup_cannot_reenter_wait' => [<<<'SRC'
 <?php
 $loop = new EventLoop();
