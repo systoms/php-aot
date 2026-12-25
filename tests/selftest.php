@@ -8569,6 +8569,41 @@ echo $task->getStateName(), '|', implode(',', $events), '|',
 SRC
 , 'CANCELLED|finally,already-done,finally-end|rejected', 0],
 
+    'async_task_cancellation_during_generator_return_wins' => [<<<'SRC'
+<?php
+$token = new CancellationToken();
+$task = new Task((function() use ($token) {
+    $token->cancel();
+    return 'must-not-complete';
+    yield null;
+})(), $token);
+$task->start();
+$task->getScheduler()->run();
+echo $task->getStateName(), '|',
+     $task->getFuture()->isRejected() ? 'rejected' : 'not-rejected', '|',
+     $task->getResult() === null ? 'no-result' : 'has-result';
+SRC
+, 'CANCELLED|rejected|no-result', 0],
+
+    'async_task_cancellation_during_generator_throw_wins' => [<<<'SRC'
+<?php
+$token = new CancellationToken();
+$task = new Task((function() use ($token) {
+    try {
+        yield Future::rejected(new RuntimeException('trigger'));
+    } catch (Throwable $e) {
+        $token->cancel();
+        throw new RuntimeException('secondary');
+    }
+})(), $token);
+$task->start();
+$task->getScheduler()->run();
+echo $task->getStateName(), '|',
+     $task->getFuture()->isRejected() ? 'rejected' : 'not-rejected', '|',
+     get_class($task->getException());
+SRC
+, 'CANCELLED|rejected|CancelledException', 0],
+
     'async_task_cancel_during_step_before_suspend' => [<<<'SRC'
 <?php
 $loop = new EventLoop();
