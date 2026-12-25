@@ -8860,6 +8860,23 @@ echo $task->getStateName(), '|',
 SRC
 , 'CANCELLED|rejected|0|0', 0],
 
+    'async_task_duplicate_wait_resume_is_ignored' => [<<<'SRC'
+<?php
+$loop = new EventLoop();
+$future = new Future();
+$task = $loop->spawn(function() use ($future) {
+    $value = yield $future;
+    return $value;
+});
+$loop->tick();
+$waitId = $task->getWaitId();
+$task->resumeFromWait($waitId, 'first', false);
+$task->resumeFromWait($waitId, 'second', false);
+$loop->run();
+echo $task->getStateName(), '|', $task->getResult(), '|', $loop->pendingCount();
+SRC
+, 'COMPLETED|first|0', 0],
+
     'async_future_wait_cancellation_unsubscribes' => [<<<'SRC'
 <?php
 $loop = new EventLoop();
