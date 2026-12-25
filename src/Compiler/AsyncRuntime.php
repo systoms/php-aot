@@ -745,6 +745,16 @@ class Scheduler {
         return $timer;
     }
     function scheduleAfter($task, $delayMs) {
+        if ($task->isDone() || $task->isQueued()) return false;
+        $owner = $task->getScheduler();
+        if ($owner === null) {
+            if (!$task->setScheduler($this)) return false;
+        } elseif ($owner !== $this) {
+            return false;
+        }
+        // Only an unstarted or ready task may be moved into a timer wait.
+        // A suspended task may already be waiting on a Future or Channel.
+        if ($task->getState() !== 0 && $task->getState() !== 1) return false;
         $waitId = $task->getWaitId() + 1;
         $task->setWaitId($waitId);
         $task->setState(3);
