@@ -303,11 +303,11 @@ foreach (['AsyncRuntime', 'ThreadRuntime'] as $runtimeFile) {
     // Use a fresh parser for this diagnostic: the main input parser has
     // already consumed a large source file, and parser reuse must not mask
     // whether runtime heredoc nodes are actually present in the parsed AST.
-    $runtimeParser = new \\PhpParser\\Parser\\Php8(new \\PhpParser\\Lexer());
+    $runtimeParser = new \PhpParser\\Parser\\Php8(new \PhpParser\\Lexer());
     $runtimeParseError = '';
     try {
         $runtimeAst = $runtimeParser->parse($runtimeCode);
-    } catch (\\Throwable $e) {
+    } catch (\Throwable $e) {
         $runtimeParseError = $e->getMessage();
         $runtimeAst = [];
     }
