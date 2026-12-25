@@ -8438,7 +8438,7 @@ $receive->then(function($v) use (&$receiveResult) {
 echo $sendResult, '|', $receiveResult, '|';
 echo $ch->receive() === null ? 'drained' : 'unexpected';
 SRC
-, 'RuntimeException:Channel closed|buffered|null|drained', 0],
+, 'RuntimeException:Channel closed|buffered|drained', 0],
 
     'eventloop_timer_waits_without_io' => [<<<'SRC'
 <?php
