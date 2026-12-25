@@ -427,7 +427,9 @@ class Task {
     function setWaitId($id) { $this->waitId = $id; }
     function setWaitTimer($timer) {
         if ($this->waitTimer !== null && $this->waitTimer !== $timer) {
-            $this->waitTimer->cancel();
+            $previous = $this->waitTimer;
+            $this->waitTimer = null;
+            $previous->cancel();
         }
         $this->waitTimer = $timer;
     }
@@ -473,13 +475,16 @@ class Task {
             $this->tokenCallbackId = 0;
         }
         if ($this->waitTimer !== null) {
-            $this->waitTimer->cancel();
+            $timer = $this->waitTimer;
             $this->waitTimer = null;
+            $timer->cancel();
         }
         if ($this->awaitingFuture !== null) {
-            $this->awaitingFuture->unsubscribe($this->awaitingCallbackId);
+            $future = $this->awaitingFuture;
+            $callbackId = $this->awaitingCallbackId;
             $this->awaitingFuture = null;
             $this->awaitingCallbackId = 0;
+            $future->unsubscribe($callbackId);
         }
         if ($this->generator !== null) {
             $generator = $this->generator;
