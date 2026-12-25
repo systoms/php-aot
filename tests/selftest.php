@@ -33,13 +33,13 @@ for ($i = 1; $i < $argc; $i++) {
     } elseif (strncmp($argv[$i], '--shard=', 8) === 0) {
         $parts = explode('/', substr($argv[$i], 8), 2);
         if (count($parts) !== 2 || !ctype_digit($parts[0]) || !ctype_digit($parts[1])) {
-            fwrite(STDERR, "ERROR: invalid --shard value; expected INDEX/COUNT\n");
+            fwrite(STDERR, "ERROR: invalid --shard value; expected INDEX/COUNT\\n");
             exit(2);
         }
         $selftestShard = (int) $parts[0];
         $selftestShardCount = (int) $parts[1];
         if ($selftestShardCount < 1 || $selftestShard >= $selftestShardCount) {
-            fwrite(STDERR, "ERROR: --shard index must be between 0 and COUNT-1\n");
+            fwrite(STDERR, "ERROR: --shard index must be between 0 and COUNT-1\\n");
             exit(2);
         }
     }
@@ -5386,7 +5386,7 @@ $vars = get_object_vars($obj);
 $o .= implode(',', array_keys($vars)) . ':' . $vars['base'] . $vars['own'] . $vars['num'] . '|';
 $d = json_decode('{"a":1,"b":[2,3],"c":{"d":"e"},"n":-7,"t":true,"f":false,"z":null}', true);
 $o .= $d['a'] . ',' . $d['b'][1] . ',' . $d['c']['d'] . ',' . $d['n'] . ',' . ($d['t'] === true ? 'T' : '-') . ($d['f'] === false ? 'F' : '-') . ($d['z'] === null ? 'N' : '-') . '|';
-$e = json_decode('"a\\"b\\\\c\\/d\\b\\f\n\\r\\t\\u0041\\u4e2d\\ud83d\\ude00"', true);
+$e = json_decode('"a\\"b\\\\c\\/d\\b\\f\\n\\r\\t\\u0041\\u4e2d\\ud83d\\ude00"', true);
 $o .= strlen($e) . ':' . json_encode($e) . '|';
 $o .= (json_decode('bad', true) === null ? 'N' : 'x') . (json_decode('{"a":}', true) === null ? 'N' : 'x') . (json_decode('[1,2', true) === null ? 'N' : 'x') . '|';
 $o .= json_decode(' [ 1 , 2 , [ 3 ] ] ', true)[2][0] . '|' . json_decode('true', true) . '|' . json_decode('-9', true) . '|' . count(json_decode('{}', true)) . '|';
