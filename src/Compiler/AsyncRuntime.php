@@ -495,25 +495,14 @@ class Task {
     }
     private function cancelNow() {
         if ($this->isDone()) return;
-        $this->waitId = $this->waitId + 1;
         $this->state = 6;
         $this->exception = new CancelledException('Task cancelled');
         if ($this->tokenCallbackId > 0) {
             $this->token->unregister($this->tokenCallbackId);
             $this->tokenCallbackId = 0;
         }
-        if ($this->waitTimer !== null) {
-            $timer = $this->waitTimer;
-            $this->waitTimer = null;
-            $timer->cancel();
-        }
-        if ($this->awaitingFuture !== null) {
-            $future = $this->awaitingFuture;
-            $callbackId = $this->awaitingCallbackId;
-            $this->awaitingFuture = null;
-            $this->awaitingCallbackId = 0;
-            $future->unsubscribe($callbackId);
-        }
+        // Use the same exception-isolated wait cleanup as normal completion.
+        $this->releaseWaitState();
         if ($this->generator !== null) {
             $generator = $this->generator;
             $this->generator = null;
