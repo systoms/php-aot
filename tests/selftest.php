@@ -8429,13 +8429,13 @@ $sendResult = '';
 $send->catch(function($e) use (&$sendResult) {
     $sendResult = get_class($e) . ':' . $e->getMessage();
 });
+$ch->close();
 $receive = $ch->receiveAsync();
 $receiveResult = '';
 $receive->then(function($v) use (&$receiveResult) {
     $receiveResult = $v === null ? 'null' : $v;
 });
-$ch->close();
-echo $sendResult, '|', $ch->receive(), '|', $receiveResult, '|';
+echo $sendResult, '|', $receiveResult, '|';
 echo $ch->receive() === null ? 'drained' : 'unexpected';
 SRC
 , 'RuntimeException:Channel closed|buffered|null|drained', 0],
