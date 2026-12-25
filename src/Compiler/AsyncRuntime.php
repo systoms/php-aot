@@ -516,6 +516,9 @@ class Task {
     function resumeFromWait($waitId, $value, $isThrow) {
         if ($this->isDone()) return;
         if ($waitId !== $this->waitId) return;
+        // A wait source may resume a task only once; ignore duplicate or
+        // stale notifications after the task has left SUSPENDED.
+        if ($this->state !== self::SUSPENDED) return;
         if ($this->waitTimer !== null) {
             $this->waitTimer->cancel();
             $this->waitTimer = null;
