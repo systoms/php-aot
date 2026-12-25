@@ -19,6 +19,7 @@ class CancelledException extends RuntimeException {}
 class CancellationToken {
     private $cancelled = false;
     private $callbacks = [];
+    private $nextCallbackId = 1;
     function cancel() {
         if ($this->cancelled) return;
         $this->cancelled = true;
@@ -34,10 +35,18 @@ class CancellationToken {
         if ($this->cancelled) throw new CancelledException('Operation cancelled');
     }
     function onCancel($cb) {
-        if ($this->cancelled) { $cb(); return; }
-        $this->callbacks[] = $cb;
+        if ($this->cancelled) { $cb(); return 0; }
+        $id = $this->nextCallbackId;
+        $this->nextCallbackId = $this->nextCallbackId + 1;
+        $this->callbacks[$id] = $cb;
+        return $id;
     }
-    function register($cb) { $this->onCancel($cb); }
+    function unregister($id) {
+        if ($id <= 0 || !isset($this->callbacks[$id])) return false;
+        unset($this->callbacks[$id]);
+        return true;
+    }
+    function register($cb) { return $this->onCancel($cb); }
     static function none() { return new CancellationToken(); }
 }
 
@@ -343,13 +352,14 @@ class Task {
     private $awaitingFuture = null;
     private $awaitingCallbackId = 0;
     private $cancelRequested = false;
+    private $tokenCallbackId = 0;
     function __construct($callable, $token = null) {
         $this->callable = $callable;
         $this->future = new Future();
         if ($token === null) $this->token = new CancellationToken();
         else $this->token = $token;
         $task = $this;
-        $this->token->onCancel(function () use ($task) {
+        $this->tokenCallbackId = $this->token->onCancel(function () use ($task) {
             $task->requestCancel();
         });
     }
@@ -403,6 +413,16 @@ class Task {
         $this->requestCancel();
         return true;
     }
+    private function releaseExecutionState() {
+        if ($this->tokenCallbackId > 0) {
+            $this->token->unregister($this->tokenCallbackId);
+            $this->tokenCallbackId = 0;
+        }
+        $this->callable = null;
+        $this->generator = null;
+        $this->pendingValue = null;
+        $this->pendingThrow = false;
+    }
     private function cancelNow() {
         if ($this->isDone()) return;
         $this->waitId = $this->waitId + 1;
@@ -420,6 +440,7 @@ class Task {
         }
         $this->state = 6;
         $this->exception = new CancelledException('Task cancelled');
+        $this->releaseExecutionState();
         $this->future->reject($this->exception);
         $this->runCompletionCallbacks();
     }
@@ -427,6 +448,7 @@ class Task {
         if ($this->isDone()) return;
         $this->state = 4;
         $this->result = $result;
+        $this->releaseExecutionState();
         $this->future->resolve($result);
         $this->runCompletionCallbacks();
     }
@@ -434,6 +456,7 @@ class Task {
         if ($this->isDone()) return;
         $this->state = 5;
         $this->exception = $exception;
+        $this->releaseExecutionState();
         $this->future->reject($exception);
         $this->runCompletionCallbacks();
     }
