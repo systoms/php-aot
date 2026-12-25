@@ -8767,6 +8767,36 @@ echo implode(',', $events), '|', $task->getStateName(), '|', $loop->pendingCount
 SRC
 , 'start|CANCELLED|0', 0],
 
+    'async_task_awaits_already_fulfilled_future_without_stale_wait' => [<<<'SRC'
+<?php
+$loop = new EventLoop();
+$future = Future::resolved('ready');
+$task = $loop->spawn(function() use ($future) {
+    $value = yield $future;
+    return $value . '-done';
+});
+$loop->run();
+echo $task->getStateName(), '|', $task->getResult(), '|',
+     $future->getSubscriberCount(), '|', $loop->pendingCount();
+SRC
+, 'COMPLETED|ready-done|0|0', 0],
+
+    'async_task_awaits_already_rejected_future_without_stale_wait' => [<<<'SRC'
+<?php
+$loop = new EventLoop();
+$error = new RuntimeException('already-failed');
+$future = Future::rejected($error);
+$task = $loop->spawn(function() use ($future) {
+    yield $future;
+    return 'unexpected';
+});
+$loop->run();
+echo $task->getStateName(), '|',
+     ($task->getException() === $error ? 'same-error' : 'different-error'), '|',
+     $future->getSubscriberCount(), '|', $loop->pendingCount();
+SRC
+, 'FAILED|same-error|0|0', 0],
+
     'async_future_wait_cancellation_unsubscribes' => [<<<'SRC'
 <?php
 $loop = new EventLoop();
