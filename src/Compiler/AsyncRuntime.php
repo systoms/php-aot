@@ -695,12 +695,14 @@ class EventLoop extends Scheduler {
     private $readables = [];
     private $fdCallbacks = [];
     private $fdPollCursor = 0;
+    private $clockOrigin = 0;
     function __construct() {
-        $this->clockNow = __aot_monotonic_ms();
+        $this->clockOrigin = __aot_monotonic_ms();
+        $this->clockNow = $this->clockOrigin;
     }
     function now() {
         $this->clockNow = __aot_monotonic_ms();
-        return $this->clockNow;
+        return $this->clockNow - $this->clockOrigin;
     }
     function addTimer($delayMs, $callback) {
         $this->clockNow = __aot_monotonic_ms();
@@ -759,6 +761,7 @@ class EventLoop extends Scheduler {
     function createTimer($delayMs, $callback) { return $this->addTimer($delayMs, $callback); }
     function defer($callback) { return $this->spawn($callback); }
     function poll($timeoutMs = 0) {
+        $this->clockNow = __aot_monotonic_ms();
         $timers = $this->fireDueTimers(false);
         if ($timers) return true;
         if ($timeoutMs <= 0) return $this->pollIo(0);
