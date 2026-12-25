@@ -8417,6 +8417,48 @@ echo $result->isRejected() ? $result->getException()->getMessage() : "bad";
 SRC
 , 'cleanup', 0],
 
+    'async_future_unsubscribe_last_subscriber_once' => [<<<'SRC'
+<?php
+$f = new Future();
+$calls = 0;
+$f->setOnNoSubscribers(function() use (&$calls) { $calls++; });
+$id = $f->subscribe(function($v) {}, function($e) {});
+$before = $f->getSubscriberCount();
+$first = $f->unsubscribe($id);
+$second = $f->unsubscribe($id);
+echo $before, '|', $first ? 'removed' : 'missing', '|',
+     $second ? 'removed' : 'missing', '|', $calls, '|',
+     $f->getSubscriberCount(), '|', $f->hasSubscribers() ? 'yes' : 'no';
+SRC
+, '1|removed|missing|1|0|no', 0],
+
+    'async_future_subscribe_during_settlement_is_not_lost' => [<<<'SRC'
+<?php
+$f = new Future();
+$events = [];
+$f->subscribe(function($v) use ($f, &$events) {
+    $events[] = 'first-start';
+    $f->subscribe(function($nested) use (&$events) { $events[] = 'nested'; }, function($e) {});
+    $events[] = 'first-end';
+}, function($e) {});
+$f->subscribe(function($v) use (&$events) { $events[] = 'second'; }, function($e) {});
+$f->resolve('ok');
+echo implode(',', $events), '|', $f->getSubscriberCount();
+SRC
+, 'first-start,nested,first-end,second|0', 0],
+
+    'async_future_settlement_disables_no_subscriber_hook' => [<<<'SRC'
+<?php
+$f = new Future();
+$calls = 0;
+$f->setOnNoSubscribers(function() use (&$calls) { $calls++; });
+$id = $f->subscribe(function($v) {}, function($e) {});
+$f->resolve('done');
+$f->unsubscribe($id);
+echo $calls, '|', $f->getSubscriberCount(), '|', $f->isFulfilled() ? 'fulfilled' : 'pending';
+SRC
+, '0|0|fulfilled', 0],
+
     'async_channel_pending_senders_resume_in_fifo_order' => [<<<'SRC'
 <?php
 $ch = new Channel(1);
