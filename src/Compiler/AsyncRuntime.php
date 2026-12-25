@@ -20,6 +20,7 @@ class CancellationToken {
     private $cancelled = false;
     private $callbacks = [];
     private $nextCallbackId = 1;
+    private $waitId = 0;
     function cancel() {
         if ($this->cancelled) return;
         $this->cancelled = true;
