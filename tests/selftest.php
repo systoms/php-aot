@@ -8383,6 +8383,24 @@ echo implode(',', $events), '|', $task->getStateName(), '|', $loop->pendingCount
 SRC
 , 'waiting,cancel|CANCELLED|0', 0],
 
+    'async_channel_cancelled_receive_removes_waiter' => [<<<'SRC'
+<?php
+$ch = new Channel(1);
+$ch->send('first');
+$loop = new EventLoop();
+$token = new CancellationToken();
+$task = $loop->spawn(function() use ($ch) {
+    yield $ch;
+}, $token);
+$loop->addTimer(1, function() use ($token) { $token->cancel(); });
+$loop->run();
+$first = $ch->receive();
+$sent = $ch->send('second');
+$second = $ch->receive();
+echo $task->getStateName(), '|', $first, '|', $sent ? 'sent' : 'blocked', '|', $second;
+SRC
+, 'CANCELLED|first|sent|second', 0],
+
     'async_channel_close_releases_waiters' => [<<<'SRC'
 <?php
 $ch = new Channel(1);
