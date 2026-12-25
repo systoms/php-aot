@@ -51,6 +51,7 @@ class Future {
     private $callbacks = [];
     private $nextCallbackId = 1;
     private $onNoSubscribers = null;
+    private $resolutionLocked = false;
     static function resolved($value) {
         $f = new Future();
         $f->resolve($value);
@@ -73,9 +74,33 @@ class Future {
     function setWaitId($id) { $this->waitId = $id; }
     function setState($state) { $this->state = $state; }
     function getException() { return $this->exception; }
-    function resolve($value) { return $this->settle(1, $value, null); }
+    function resolve($value) {
+        if ($this->state !== 0 || $this->resolutionLocked) return false;
+        if ($value === $this) {
+            return $this->settle(2, null, new TypeError('A Future cannot resolve itself'));
+        }
+        if ($value instanceof Future) {
+            $this->resolutionLocked = true;
+            $target = $this;
+            $value->subscribe(
+                function ($resolved) use ($target) {
+                    $target->resolutionLocked = false;
+                    $target->settle(1, $resolved, null);
+                },
+                function ($error) use ($target) {
+                    $target->resolutionLocked = false;
+                    $target->settle(2, null, $error);
+                }
+            );
+            return true;
+        }
+        return $this->settle(1, $value, null);
+    }
     function fulfill($value) { return $this->resolve($value); }
-    function reject($exception) { return $this->settle(2, null, $exception); }
+    function reject($exception) {
+        if ($this->state !== 0 || $this->resolutionLocked) return false;
+        return $this->settle(2, null, $exception);
+    }
     function settle($state, $value, $exception) {
         if ($this->state !== 0) return false;
         $this->state = $state;
