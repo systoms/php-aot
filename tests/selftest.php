@@ -24,6 +24,7 @@ $selftestStartedAt = microtime(true);
 $selftestTimings = [];
 $selftestPhaseTimings = [];
 $selftestMethodTimings = [];
+$selftestMethodPhaseTimings = [];
 $t = '';
 for ($i = 1; $i < $argc; $i++) {
     if ($argv[$i] === '--target' && isset($argv[$i + 1])) {
@@ -268,18 +269,33 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
         $lastCompilerPhaseAt = 0.0;
         $activeMethod = null;
         $activeMethodAt = 0.0;
+        $lastRoutinePhase = null;
+        $lastRoutinePhaseAt = 0.0;
+        $routinePhaseNames = [
+            'R0' => 'routine_scope_and_setup',
+            'R1' => 'routine_static_local_scan',
+            'R2' => 'routine_variable_predeclaration',
+            'R3' => 'routine_try_finally_analysis',
+            'R4' => 'routine_frame_and_parameter_emission',
+            'R5' => 'routine_statement_codegen',
+            'R6' => 'routine_epilogue_and_gc_metadata',
+        ];
         $compiler->traceCb = function (string $marker) use (
             &$lastCompilerPhase,
             &$lastCompilerPhaseAt,
             &$activeMethod,
             &$activeMethodAt,
-            $compilerPhaseNames
+            &$lastRoutinePhase,
+            &$lastRoutinePhaseAt,
+            $compilerPhaseNames,
+            $routinePhaseNames
         ): void {
-            global $selftestMethodTimings;
+            global $selftestMethodTimings, $selftestMethodPhaseTimings;
             $now = microtime(true);
             if (str_starts_with($marker, 'M+')) {
                 $activeMethod = substr($marker, 2);
                 $activeMethodAt = $now;
+                $lastRoutinePhase = null;
                 return;
             }
             if ($marker === 'M-') {
@@ -290,7 +306,23 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
                     }
                     $selftestMethodTimings[$activeMethod]['seconds'] += $elapsed;
                     $selftestMethodTimings[$activeMethod]['count']++;
-                    $activeMethod = null;
+                }
+                $activeMethod = null;
+                $lastRoutinePhase = null;
+                return;
+            }
+            if (isset($routinePhaseNames[$marker])) {
+                if ($activeMethod !== null) {
+                    if ($lastRoutinePhase !== null) {
+                        $key = $activeMethod . '|' . $lastRoutinePhase;
+                        if (!isset($selftestMethodPhaseTimings[$key])) {
+                            $selftestMethodPhaseTimings[$key] = ['seconds' => 0.0, 'count' => 0];
+                        }
+                        $selftestMethodPhaseTimings[$key]['seconds'] += $now - $lastRoutinePhaseAt;
+                        $selftestMethodPhaseTimings[$key]['count']++;
+                    }
+                    $lastRoutinePhase = $routinePhaseNames[$marker];
+                    $lastRoutinePhaseAt = $now;
                 }
                 return;
             }
@@ -11124,6 +11156,17 @@ if ($selftestTimingEnabled) {
             $metrics['seconds'], $metrics['count'],
             $metrics['count'] > 0 ? $metrics['seconds'] / $metrics['count'] : 0.0,
             $phase);
+    }
+    uasort($selftestMethodPhaseTimings, static fn(array $a, array $b): int =>
+        $b['seconds'] <=> $a['seconds']
+    );
+    $shownMethodPhases = 0;
+    foreach ($selftestMethodPhaseTimings as $key => $metrics) {
+        if ($shownMethodPhases++ >= 30) break;
+        echo sprintf("SELFTEST_METHOD_PHASE %.3fs count=%d avg=%.4fs %s\\n",
+            $metrics['seconds'], $metrics['count'],
+            $metrics['count'] > 0 ? $metrics['seconds'] / $metrics['count'] : 0.0,
+            $key);
     }
     uasort($selftestMethodTimings, static fn(array $a, array $b): int =>
         $b['seconds'] <=> $a['seconds']

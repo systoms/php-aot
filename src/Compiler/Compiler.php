@@ -3130,6 +3130,8 @@ final class Compiler
         bool $returnsRef = false,
         bool $generatorByRef = false
     ): void {
+        $tc = $this->traceCb;
+        if ($tc !== null) $tc('R0');
         $asm = $this->asm;
         $scope = new Scope($prefix);
         $oldScope = $this->scope;
@@ -3155,6 +3157,7 @@ final class Compiler
             if ($thisClass !== null) $scope->setType($thisSlot, $thisClass);
         }
         $this->collectStaticLocals($stmts ?? [], $scope, $prefix);
+        if ($tc !== null) $tc('R1');
 
         $retLabel = $scope->label('epilogue');
         $fallLabel = $scope->label('fallthrough');
@@ -3169,6 +3172,7 @@ final class Compiler
             if ($param->default !== null) $scanNodes[] = $param->default;
         }
         $this->predeclareVariables($scanNodes, $scope);
+        if ($tc !== null) $tc('R2');
         $this->reserveTryExceptionSlots($scanNodes, $scope);
 
         // Reserve managed scratch slots before frame sizing. Each nested
@@ -3180,6 +3184,7 @@ final class Compiler
         for ($i = 0; $i < $pendingReturnSlots; $i++) {
             $scope->reserveOwnedScratch(120 + $i);
         }
+        if ($tc !== null) $tc('R3');
         $oldPendingReturnDepth = $this->pendingReturnDepth;
         $this->pendingReturnDepth = 0;
         $oldStmtTempDepth = $this->stmtTempDepth;
@@ -3235,8 +3240,10 @@ final class Compiler
         $this->preboxByRefVars($stmts ?? [], $scope);
         if ($this->currentGeneratorByRef) $this->preboxYieldRefVars($stmts ?? [], $scope);
         if ($returnsRef) $this->preboxReturnedRefVars($stmts ?? [], $scope);
+        if ($tc !== null) $tc('R4');
 
         $this->compileStatements($stmts);
+        if ($tc !== null) $tc('R5');
 
         $asm->jmp($fallLabel);
         $asm->label($fallLabel);
@@ -3272,6 +3279,7 @@ final class Compiler
         $this->tempMarkDepth = $oldTempMarkDepth;
         $this->gotoLabels = $oldGoto;
         $this->emitGcFrameMeta($scope, $gcMetaLabel);
+        if ($tc !== null) $tc('R6');
         $this->currentReturnsByRef = $oldReturnsRef;
         $this->scope = $oldScope;
         $this->inGeneratorBody = $oldGenBody;
