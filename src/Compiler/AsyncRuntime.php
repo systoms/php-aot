@@ -452,6 +452,12 @@ class Task {
             $previous = $this->waitTimer;
             $this->waitTimer = null;
             $previous->cancel();
+            // Cancellation is user-overridable and may install a newer timer.
+            // Do not overwrite that reentrant replacement with this stale one.
+            if ($this->waitTimer !== null && $this->waitTimer !== $timer) {
+                if ($timer !== null) $timer->cancel();
+                return;
+            }
         }
         $this->waitTimer = $timer;
     }
