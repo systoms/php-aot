@@ -669,7 +669,19 @@ class Task {
         if ($this->scheduler !== null) $this->scheduler->enqueue($this);
     }
     private function awaitFuture($future) {
-        if ($this->waitTimer !== null) $this->setWaitTimer(null);
+        if ($this->waitTimer !== null) {
+            $timer = $this->waitTimer;
+            $this->waitTimer = null;
+            $timer->cancel();
+            if ($this->isDone() || $this->state !== self::RUNNING ||
+                $this->cancelRequested || $this->token->isCancelled()) {
+                if (!$this->isDone() && ($this->cancelRequested || $this->token->isCancelled())) {
+                    $this->cancelRequested = false;
+                    $this->cancelNow();
+                }
+                return;
+            }
+        }
         $waitId = $this->waitId + 1;
         $this->waitId = $waitId;
         $this->state = 3;
