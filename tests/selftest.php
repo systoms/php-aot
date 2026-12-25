@@ -8533,6 +8533,50 @@ echo count($errors), "|", $errors[0]->getMessage(), "|", count($loop->getCallbac
 SRC
 , 'good|1|read boom|0', 0],
 
+    'async_scheduler_rejects_task_owned_by_another_scheduler' => [<<<'SRC'
+<?php
+$first = new Scheduler();
+$second = new Scheduler();
+$task = $first->spawn(function() { return 'first'; });
+$accepted = $second->schedule($task);
+$first->run();
+$second->run();
+echo ($accepted ? 'accepted' : 'rejected'), '|',
+     $task->getStateName(), '|', $task->getResult(), '|',
+     $first->queueSize(), '|', $second->queueSize();
+SRC
+, 'rejected|COMPLETED|first|0|0', 0],
+
+    'async_task_scheduler_cannot_change_after_suspension' => [<<<'SRC'
+<?php
+$first = new Scheduler();
+$second = new Scheduler();
+$task = $first->spawn(function() { yield 10; return 'done'; });
+$first->tick();
+$changed = $task->setScheduler($second);
+$accepted = $second->enqueue($task);
+$first->run();
+echo ($changed ? 'changed' : 'fixed'), '|',
+     ($accepted ? 'accepted' : 'rejected'), '|',
+     $task->getStateName(), '|', $task->getResult();
+SRC
+, 'fixed|rejected|COMPLETED|done', 0],
+
+    'async_task_created_can_bind_to_scheduler_once' => [<<<'SRC'
+<?php
+$first = new Scheduler();
+$second = new Scheduler();
+$task = new Task(function() { return 'bound'; });
+$bound = $task->setScheduler($first);
+$changed = $task->setScheduler($second);
+$first->schedule($task);
+$first->run();
+echo ($bound ? 'bound' : 'failed'), '|',
+     ($changed ? 'changed' : 'fixed'), '|',
+     $task->getStateName(), '|', $task->getResult();
+SRC
+, 'bound|fixed|COMPLETED|bound', 0],
+
     'async_task_cancellation_during_callable_wins_over_return_value' => [<<<'SRC'
 <?php
 $token = new CancellationToken();
