@@ -525,8 +525,11 @@ class Task {
         // stale notifications after the task has left SUSPENDED.
         if ($this->state !== self::SUSPENDED) return;
         if ($this->waitTimer !== null) {
-            $this->waitTimer->cancel();
+            $timer = $this->waitTimer;
             $this->waitTimer = null;
+            $timer->cancel();
+            if ($this->isDone() || $waitId !== $this->waitId ||
+                $this->state !== self::SUSPENDED) return;
         }
         if ($this->awaitingFuture !== null) {
             // Detach before invoking the Future's no-subscriber hook: that
