@@ -50,6 +50,7 @@ class Future {
     private $exception = null;
     private $callbacks = [];
     private $nextCallbackId = 1;
+    private $onNoSubscribers = null;
     static function resolved($value) {
         $f = new Future();
         $f->resolve($value);
@@ -78,6 +79,7 @@ class Future {
     function settle($state, $value, $exception) {
         if ($this->state !== 0) return false;
         $this->state = $state;
+        $this->onNoSubscribers = null;
         if ($state === 1) $this->result = $value;
         else $this->exception = $exception;
         $cbs = $this->callbacks;
@@ -132,7 +134,19 @@ class Future {
     function unsubscribe($id) {
         if ($id <= 0 || !isset($this->callbacks[$id])) return false;
         unset($this->callbacks[$id]);
+        if (count($this->callbacks) === 0 && $this->state === 0 && $this->onNoSubscribers !== null) {
+            $callback = $this->onNoSubscribers;
+            $this->onNoSubscribers = null;
+            $callback();
+        }
         return true;
+    }
+    function setOnNoSubscribers($callback) {
+        $this->onNoSubscribers = $callback;
+        if (count($this->callbacks) === 0 && $this->state === 0 && $callback !== null) {
+            $this->onNoSubscribers = null;
+            $callback();
+        }
     }
     function catch($onRejected) { return $this->then(null, $onRejected); }
     function finally($onFinally) {
@@ -196,6 +210,7 @@ class Channel {
     private $closed = false;
     private $sendWaiters = [];
     private $receiveWaiters = [];
+    private $nextWaiterId = 1;
     function __construct($capacity = 0) {
         $this->capacity = $capacity;
     }
@@ -252,14 +267,26 @@ class Channel {
         if ($this->closed) return Future::rejected(new RuntimeException('Channel closed'));
         if ($this->send($value)) return Future::resolved(true);
         $f = new Future();
-        $this->sendWaiters[] = [$f, $value];
+        $id = $this->nextWaiterId;
+        $this->nextWaiterId = $this->nextWaiterId + 1;
+        $this->sendWaiters[$id] = [$f, $value];
+        $channel = $this;
+        $f->setOnNoSubscribers(function () use ($channel, $id) {
+            unset($channel->sendWaiters[$id]);
+        });
         return $f;
     }
     function receiveAsync() {
         if (count($this->buffer) > 0) return Future::resolved($this->receive());
         if ($this->closed) return Future::resolved(null);
         $f = new Future();
-        $this->receiveWaiters[] = $f;
+        $id = $this->nextWaiterId;
+        $this->nextWaiterId = $this->nextWaiterId + 1;
+        $this->receiveWaiters[$id] = $f;
+        $channel = $this;
+        $f->setOnNoSubscribers(function () use ($channel, $id) {
+            unset($channel->receiveWaiters[$id]);
+        });
         return $f;
     }
 }
