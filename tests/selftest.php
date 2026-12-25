@@ -8881,6 +8881,32 @@ echo $task->getStateName(), '|',
 SRC
 , 'CANCELLED|rejected|0|0', 0],
 
+    'async_task_resume_timer_cleanup_reentrancy_is_guarded' => [<<<'SRC'
+<?php
+class ReentrantWaitTimer {
+    public $task;
+    public $waitId;
+    function cancel() {
+        $this->task->resumeFromWait($this->waitId, 'inner', false);
+    }
+}
+$loop = new EventLoop();
+$future = new Future();
+$task = $loop->spawn(function() use ($future) {
+    return yield $future;
+});
+$loop->tick();
+$timer = new ReentrantWaitTimer();
+$timer->task = $task;
+$timer->waitId = $task->getWaitId();
+$task->setWaitTimer($timer);
+$task->resumeFromWait($timer->waitId, 'outer', false);
+$loop->run();
+echo $task->getStateName(), '|', $task->getResult(), '|',
+     $future->getSubscriberCount(), '|', $loop->pendingCount();
+SRC
+, 'COMPLETED|inner|0|0', 0],
+
     'async_task_duplicate_wait_resume_is_ignored' => [<<<'SRC'
 <?php
 $loop = new EventLoop();
