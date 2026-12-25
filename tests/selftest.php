@@ -8942,6 +8942,26 @@ echo $task->getStateName(), '|', $task->getResult(), '|',
 SRC
 , 'COMPLETED|inner|0|0', 0],
 
+    'async_task_wait_cleanup_cannot_override_consumed_resume' => [<<<'SRC'
+<?php
+$loop = new EventLoop();
+$future = new Future();
+$task = $loop->spawn(function() use ($future) {
+    $value = yield $future;
+    return $value;
+});
+$loop->tick();
+$waitId = $task->getWaitId();
+$future->setOnNoSubscribers(function() use ($task, $waitId) {
+    $task->resumeFromWait($waitId, 'cleanup-value', false);
+});
+$task->resumeFromWait($waitId, 'source-value', false);
+$loop->run();
+echo $task->getStateName(), '|', $task->getResult(), '|',
+     $future->getSubscriberCount(), '|', $loop->pendingCount();
+SRC
+, 'COMPLETED|source-value|0|0', 0],
+
     'async_task_duplicate_wait_resume_is_ignored' => [<<<'SRC'
 <?php
 $loop = new EventLoop();
