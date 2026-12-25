@@ -5046,8 +5046,12 @@ final class Compiler
             $this->currentTempBaseSlot = $baseSlot;
             $this->emitTempMarkTo($baseSlot);
             if ($this->traceCb !== null) ($this->traceCb)('ST+' . $stmt::class);
-            $this->compileStatement($stmt);
-            if ($this->traceCb !== null) ($this->traceCb)('ST-');
+            try {
+                $this->compileStatement($stmt);
+            } finally {
+                // Keep diagnostic nesting balanced when statement emission throws.
+                if ($this->traceCb !== null) ($this->traceCb)('ST-');
+            }
             $this->emitTempRestoreTo($baseSlot);
             $this->currentTempBaseSlot = $oldBase;
             $this->stmtTempDepth--;

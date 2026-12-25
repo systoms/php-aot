@@ -211,6 +211,34 @@ foreach (['classes', 'rawClasses', 'functions', 'functionParamTypes', 'pendingCl
 }
 unset($cleanupAst, $cleanupCompiler, $cleanupReflection, $cleanupValue);
 
+// Nested statement profiling must charge each interval exactly once.
+$statementTimingStack = [];
+$statementTimingTotals = [];
+recordSelftestStatementTiming('ST+PhpParser\\Node\\Stmt\\If_', 'Probe::nested', 1.0, $statementTimingStack, $statementTimingTotals);
+recordSelftestStatementTiming('ST+PhpParser\\Node\\Stmt\\Expression', 'Probe::nested', 2.0, $statementTimingStack, $statementTimingTotals);
+recordSelftestStatementTiming('ST-', 'Probe::nested', 5.0, $statementTimingStack, $statementTimingTotals);
+recordSelftestStatementTiming('ST-', 'Probe::nested', 10.0, $statementTimingStack, $statementTimingTotals);
+if ($statementTimingStack !== []
+    || abs($statementTimingTotals['Probe::nested|Expression']['seconds'] - 3.0) > 0.000001
+    || $statementTimingTotals['Probe::nested|Expression']['count'] !== 1
+    || abs($statementTimingTotals['Probe::nested|If_']['seconds'] - 6.0) > 0.000001
+    || $statementTimingTotals['Probe::nested|If_']['count'] !== 1) {
+    throw new RuntimeException('Nested statement profiler did not report exclusive timings');
+}
+
+// A failed statement emission still closes its profiling frame.
+recordSelftestStatementTiming('ST+PhpParser\\Node\\Stmt\\TryCatch', 'Probe::exception', 20.0, $statementTimingStack, $statementTimingTotals);
+try {
+    throw new RuntimeException('profiling exception probe');
+} catch (RuntimeException $statementTimingException) {
+    recordSelftestStatementTiming('ST-', 'Probe::exception', 23.0, $statementTimingStack, $statementTimingTotals);
+}
+if ($statementTimingStack !== []
+    || abs($statementTimingTotals['Probe::exception|TryCatch']['seconds'] - 3.0) > 0.000001) {
+    throw new RuntimeException('Statement profiler retained a frame after exceptional exit');
+}
+unset($statementTimingStack, $statementTimingTotals, $statementTimingException);
+
 // By-reference returns compile through the reference-result ABI.
 foreach ([
     '<?php function &referenceFunction() { $value = 1; return $value; }',
@@ -233,6 +261,53 @@ function recordSelftestPhase(string $phase, float $startedAt): void
     }
     $selftestPhaseTimings[$phase]['seconds'] += microtime(true) - $startedAt;
     $selftestPhaseTimings[$phase]['count']++;
+}
+
+/**
+ * Record statement timings using exclusive wall time. Nested statement time is
+ * charged to the innermost statement only, then removed from its parent's cost.
+ *
+ * @param array<int,array{0:?string,1:string,2:float,3:float}> $stack
+ * @param array<string,array{seconds:float,count:int}> $timings
+ */
+function recordSelftestStatementTiming(
+    string $marker,
+    ?string $activeMethod,
+    float $now,
+    array &$stack,
+    array &$timings
+): void {
+    if (str_starts_with($marker, 'ST+')) {
+        $stack[] = [$activeMethod, substr($marker, 3), $now, 0.0];
+        return;
+    }
+    if ($marker !== 'ST-') return;
+
+    $frame = array_pop($stack);
+    if ($frame === null) return;
+    [$method, $statementClass, $startedAt, $childSeconds] = $frame;
+    $elapsed = max(0.0, $now - $startedAt);
+    $exclusive = max(0.0, $elapsed - $childSeconds);
+
+    if ($method !== null) {
+        $separator = strrpos($statementClass, chr(92));
+        $statementType = $separator === false
+            ? $statementClass
+            : substr($statementClass, $separator + 1);
+        $key = $method . '|' . $statementType;
+        if (!isset($timings[$key])) {
+            $timings[$key] = ['seconds' => 0.0, 'count' => 0];
+        }
+        $timings[$key]['seconds'] += $exclusive;
+        $timings[$key]['count']++;
+    }
+
+    // Propagate the child's inclusive duration, not its exclusive duration:
+    // all time spent in descendants is outside the parent's own work.
+    $parentIndex = count($stack) - 1;
+    if ($parentIndex >= 0) {
+        $stack[$parentIndex][3] += $elapsed;
+    }
 }
 
 function compileSource(string $source, ?string $baseDir = null, string $target = 'pe'): string
@@ -308,25 +383,14 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
         ): void {
             global $selftestMethodTimings, $selftestMethodPhaseTimings, $selftestMethodStatementTimings;
             $now = microtime(true);
-            if (str_starts_with($marker, 'ST+')) {
-                $activeStatementStack[] = [$activeMethod, substr($marker, 3), $now];
-                return;
-            }
-            if ($marker === 'ST-') {
-                $statementFrame = array_pop($activeStatementStack);
-                if ($statementFrame !== null && $statementFrame[0] !== null) {
-                    [$method, $statementClass, $startedAt] = $statementFrame;
-                    $separator = strrpos($statementClass, chr(92));
-                    $statementType = $separator === false
-                        ? $statementClass
-                        : substr($statementClass, $separator + 1);
-                    $key = $method . '|' . $statementType;
-                    if (!isset($selftestMethodStatementTimings[$key])) {
-                        $selftestMethodStatementTimings[$key] = ['seconds' => 0.0, 'count' => 0];
-                    }
-                    $selftestMethodStatementTimings[$key]['seconds'] += $now - $startedAt;
-                    $selftestMethodStatementTimings[$key]['count']++;
-                }
+            if (str_starts_with($marker, 'ST+') || $marker === 'ST-') {
+                recordSelftestStatementTiming(
+                    $marker,
+                    $activeMethod,
+                    $now,
+                    $activeStatementStack,
+                    $selftestMethodStatementTimings
+                );
                 return;
             }
             if (str_starts_with($marker, 'M+')) {
