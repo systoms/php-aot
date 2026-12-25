@@ -498,7 +498,8 @@ class Task {
         $this->handleYield($yielded);
     }
     private function handleYield($yielded) {
-        if ($this->token->isCancelled()) {
+        if ($this->token->isCancelled() || $this->cancelRequested) {
+            $this->cancelRequested = false;
             $this->cancelNow();
             return;
         }
