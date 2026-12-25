@@ -646,12 +646,13 @@ class Task {
         if ($this->scheduler !== null) $this->scheduler->enqueue($this);
     }
     private function awaitFuture($future) {
+        if ($this->waitTimer !== null) $this->setWaitTimer(null);
         $waitId = $this->waitId + 1;
         $this->waitId = $waitId;
         $this->state = 3;
         $task = $this;
         $this->awaitingFuture = $future;
-        $this->awaitingCallbackId = $future->subscribe(
+        $callbackId = $future->subscribe(
             function ($value) use ($task, $waitId) {
                 $task->resumeFromWait($waitId, $value, false);
             },
@@ -659,6 +660,14 @@ class Task {
                 $task->resumeFromWait($waitId, $error, true);
             }
         );
+        // subscribe() may invoke the callback immediately for an already
+        // settled Future. Do not restore a stale subscription after resuming.
+        if (!$this->isDone() && $this->waitId === $waitId &&
+            $this->state === 3 && $this->awaitingFuture === $future) {
+            $this->awaitingCallbackId = $callbackId;
+        } elseif ($callbackId > 0) {
+            $future->unsubscribe($callbackId);
+        }
     }
 }
 
