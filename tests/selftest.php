@@ -271,22 +271,23 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
         $activeMethodAt = 0.0;
         $lastRoutinePhase = null;
         $lastRoutinePhaseAt = 0.0;
+        // Each marker starts the phase measured until the next marker.
+        // R0 includes static-local collection; R1 starts variable predeclaration.
         $routinePhaseNames = [
-            'R0' => 'routine_scope_and_setup',
-            'R1' => 'routine_static_local_scan',
-            'R2' => 'routine_variable_predeclaration',
-            'R3' => 'routine_try_finally_analysis',
-            'R4a' => 'routine_frame_initialization',
-            'R4b' => 'routine_receiver_binding',
-            'R4c' => 'routine_parameter_binding',
-            'R4d' => 'routine_parameter_defaults',
-            'R4e' => 'routine_byref_parameter_boxing',
-            'R4f' => 'routine_byref_variable_preboxing',
-            'R4g' => 'routine_generator_yield_preboxing',
-            'R4h' => 'routine_returned_ref_preboxing',
-            'R4' => 'routine_frame_and_parameter_emission',
-            'R5' => 'routine_statement_codegen',
-            'R6' => 'routine_epilogue_and_gc_metadata',
+            'R0' => 'routine_scope_and_static_local_scan',
+            'R1' => 'routine_variable_predeclaration',
+            'R2' => 'routine_try_finally_analysis',
+            'R3' => 'routine_frame_initialization',
+            'R4a' => 'routine_receiver_binding',
+            'R4b' => 'routine_parameter_binding',
+            'R4c' => 'routine_parameter_defaults',
+            'R4d' => 'routine_byref_parameter_boxing',
+            'R4e' => 'routine_byref_variable_preboxing',
+            'R4f' => 'routine_generator_yield_preboxing',
+            'R4g' => 'routine_returned_ref_preboxing',
+            'R4' => 'routine_statement_codegen',
+            'R5' => 'routine_epilogue_and_gc_metadata',
+            'R6' => 'routine_terminal_marker',
         ];
         $compiler->traceCb = function (string $marker) use (
             &$lastCompilerPhase,
