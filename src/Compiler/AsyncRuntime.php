@@ -298,8 +298,10 @@ class Channel {
         if (count($this->receiveWaiters) > 0) {
             foreach ($this->receiveWaiters as $id => $f) {
                 unset($this->receiveWaiters[$id]);
-                $f->resolve($value);
-                return true;
+                // Futures are public objects and may be settled by their caller.
+                // A stale waiter must not consume a value intended for a later receiver.
+                if (!$f->isPending()) continue;
+                if ($f->resolve($value)) return true;
             }
         }
         if ($this->capacity > 0 && count($this->buffer) >= $this->capacity) return false;
@@ -314,8 +316,10 @@ class Channel {
             if (count($this->sendWaiters) > 0) {
                 foreach ($this->sendWaiters as $id => $entry) {
                     unset($this->sendWaiters[$id]);
+                    // Ignore externally settled send Futures without losing their values.
+                    if (!$entry[0]->isPending()) continue;
                     $this->buffer[] = $entry[1];
-                    $entry[0]->resolve(true);
+                    if (!$entry[0]->resolve(true)) array_pop($this->buffer);
                     break;
                 }
             }
