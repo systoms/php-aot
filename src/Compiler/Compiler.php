@@ -3219,13 +3219,16 @@ final class Compiler
         $frameExceptionLabel = $scope->label('frame_exception');
         $this->emitFrameHandlerPush($scope, $frameExceptionLabel);
         $this->emitGcFramePush($scope, $gcMetaLabel);
+        if ($tc !== null) $tc('R4a');
 
         if ($thisSlot !== null) {
             $asm->movToBp($scope->slot($thisSlot), X64::RCX);
             // The frame owns its receiver slot independently of the caller.
             $this->emitShareSlot($scope->slot($thisSlot));
         }
+        if ($tc !== null) $tc('R4b');
         $this->emitParamBinding($params, $scope, $argRegs);
+        if ($tc !== null) $tc('R4c');
         if ($isGenerator) {
             // Parameter slots now own their bound values; release the
             // generator wrapper's temporary argument snapshots.
@@ -3235,11 +3238,16 @@ final class Compiler
             $asm->addImm(X64::RSP, 32);
         }
         $this->applyParamDefaults($params, $scope);
+        if ($tc !== null) $tc('R4d');
         $this->emitTempRestoreZero();
         $this->boxByRefParams($params, $scope);
+        if ($tc !== null) $tc('R4e');
         $this->preboxByRefVars($stmts ?? [], $scope);
+        if ($tc !== null) $tc('R4f');
         if ($this->currentGeneratorByRef) $this->preboxYieldRefVars($stmts ?? [], $scope);
+        if ($tc !== null) $tc('R4g');
         if ($returnsRef) $this->preboxReturnedRefVars($stmts ?? [], $scope);
+        if ($tc !== null) $tc('R4h');
         if ($tc !== null) $tc('R4');
 
         $this->compileStatements($stmts);
