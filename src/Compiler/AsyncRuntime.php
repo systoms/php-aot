@@ -523,10 +523,28 @@ class Task {
         $this->future->reject($this->exception);
         $this->runCompletionCallbacks();
     }
+    private function releaseWaitState() {
+        // Invalidate every outstanding notification before invoking cleanup
+        // hooks that may re-enter the task.
+        $this->waitId = $this->waitId + 1;
+        if ($this->waitTimer !== null) {
+            $timer = $this->waitTimer;
+            $this->waitTimer = null;
+            try { $timer->cancel(); } catch (Throwable $e) {}
+        }
+        if ($this->awaitingFuture !== null) {
+            $future = $this->awaitingFuture;
+            $callbackId = $this->awaitingCallbackId;
+            $this->awaitingFuture = null;
+            $this->awaitingCallbackId = 0;
+            try { $future->unsubscribe($callbackId); } catch (Throwable $e) {}
+        }
+    }
     private function complete($result) {
         if ($this->isDone()) return;
         $this->state = 4;
         $this->result = $result;
+        $this->releaseWaitState();
         $this->releaseExecutionState();
         $this->future->resolve($result);
         $this->runCompletionCallbacks();
@@ -535,6 +553,7 @@ class Task {
         if ($this->isDone()) return;
         $this->state = 5;
         $this->exception = $exception;
+        $this->releaseWaitState();
         $this->releaseExecutionState();
         $this->future->reject($exception);
         $this->runCompletionCallbacks();
