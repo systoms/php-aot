@@ -3257,6 +3257,7 @@ final class Compiler
         $asm->label($fallLabel);
         $asm->movImm(X64::RAX, Value::NULL_);
         $asm->label($retLabel);
+        if ($tc !== null) $tc('R5a');
         // Remove the frame handler/descriptor, then release this frame's managed slots.
         $this->emitFrameHandlerPop();
         $this->emitGcFramePop($scope);
@@ -3264,6 +3265,7 @@ final class Compiler
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
+        if ($tc !== null) $tc('R5b');
 
         // rt_throw already popped this handler and restored the live frame.
         $asm->label($frameExceptionLabel);
@@ -3277,6 +3279,7 @@ final class Compiler
         $asm->call('rt_throw');
         $asm->addImm(X64::RSP, 32);
         $asm->int3();
+        if ($tc !== null) $tc('R5c');
 
         $this->currentReturnLabel = $oldReturn;
         $this->tryDepth = $oldTryDepth;
@@ -3286,6 +3289,7 @@ final class Compiler
         $this->currentTempBaseSlot = $oldTempBaseSlot;
         $this->tempMarkDepth = $oldTempMarkDepth;
         $this->gotoLabels = $oldGoto;
+        if ($tc !== null) $tc('R5d');
         $this->emitGcFrameMeta($scope, $gcMetaLabel);
         if ($tc !== null) $tc('R6');
         $this->currentReturnsByRef = $oldReturnsRef;

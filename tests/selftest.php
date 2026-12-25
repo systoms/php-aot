@@ -288,7 +288,11 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
             'R4f' => 'routine_generator_yield_preboxing',
             'R4g' => 'routine_returned_ref_preboxing',
             'R4' => 'routine_statement_codegen',
-            'R5' => 'routine_epilogue_and_gc_metadata',
+            'R5' => 'routine_return_path_emission',
+            'R5a' => 'routine_normal_frame_cleanup',
+            'R5b' => 'routine_exception_frame_cleanup',
+            'R5c' => 'routine_compiler_state_restore',
+            'R5d' => 'routine_gc_frame_metadata',
             'R6' => 'routine_terminal_marker',
         ];
         $compiler->traceCb = function (string $marker) use (
