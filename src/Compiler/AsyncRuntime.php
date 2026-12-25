@@ -418,7 +418,12 @@ class Task {
     function getResult() { return $this->result; }
     function getWaitId() { return $this->waitId; }
     function setWaitId($id) { $this->waitId = $id; }
-    function setWaitTimer($timer) { $this->waitTimer = $timer; }
+    function setWaitTimer($timer) {
+        if ($this->waitTimer !== null && $this->waitTimer !== $timer) {
+            $this->waitTimer->cancel();
+        }
+        $this->waitTimer = $timer;
+    }
     function setState($state) { $this->state = $state; }
     function getException() { return $this->exception; }
     function onComplete($callback) {
@@ -675,6 +680,9 @@ class Scheduler {
     }
     function enqueue($task) {
         if ($task->isDone()) return false;
+        // Suspended tasks must resume through their active wait source so the
+        // wait identifier and timer/Future subscriptions remain authoritative.
+        if ($task->getState() !== 0 && $task->getState() !== 1) return false;
         $owner = $task->getScheduler();
         if ($owner === null) {
             if (!$task->setScheduler($this)) return false;
