@@ -553,19 +553,19 @@ class Task {
             if ($this->isDone() || $waitId !== $this->waitId ||
                 $this->state !== self::SUSPENDED) return;
         }
+        $this->pendingValue = $value;
+        $this->pendingThrow = $isThrow;
+        // Consume this wait before unsubscribe: a no-subscriber hook may
+        // re-enter resumeFromWait with the same waitId.
+        $this->state = 1;
         if ($this->awaitingFuture !== null) {
-            // Detach before invoking the Future's no-subscriber hook: that
-            // hook may re-enter this Task and cancel or resume it.
             $future = $this->awaitingFuture;
             $callbackId = $this->awaitingCallbackId;
             $this->awaitingFuture = null;
             $this->awaitingCallbackId = 0;
             $future->unsubscribe($callbackId);
-            if ($this->isDone() || $waitId !== $this->waitId || $this->state !== 3) return;
+            if ($this->isDone() || $waitId !== $this->waitId || $this->state !== 1) return;
         }
-        $this->pendingValue = $value;
-        $this->pendingThrow = $isThrow;
-        $this->state = 1;
         if ($this->scheduler !== null) {
             $this->scheduler->enqueue($this);
         }
