@@ -111,8 +111,7 @@ if [[ "$MODE" == "selftest" ]]; then
   failed=0
   echo "Running Linux self-tests with $shard_count parallel shards"
   for ((i = 0; i < shard_count; i++)); do
-    "$PHP" tests/selftest.php --target=linux "--shard=$i/$shard_count" \\
-      >"$logs/shard-$i.stdout" 2>"$logs/shard-$i.stderr" &
+    "$PHP" tests/selftest.php --target=linux "--shard=$i/$shard_count" >"$logs/shard-$i.stdout" 2>"$logs/shard-$i.stderr" &
     pids+=( "$!" )
   done
   for ((i = 0; i < shard_count; i++)); do
