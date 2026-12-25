@@ -19,6 +19,9 @@ use PhpParser\ParserFactory;
 $selftestTarget = 'pe';
 $selftestShard = 0;
 $selftestShardCount = 1;
+$selftestTimingEnabled = getenv('AOT_SELFTEST_TIMINGS') === '1';
+$selftestStartedAt = microtime(true);
+$selftestTimings = [];
 $t = '';
 for ($i = 1; $i < $argc; $i++) {
     if ($argv[$i] === '--target' && isset($argv[$i + 1])) {
@@ -10931,6 +10934,7 @@ if ($selftestShard === 0 && $selftestTarget === 'pe') {
     }
 }
 foreach ($tests as $name => [$src, $expectOut, $expectCode]) {
+    $testStartedAt = $selftestTimingEnabled ? microtime(true) : 0.0;
     $php = $dir . '/st_' . $name . '.php';
     $exe = $dir . '/st_' . $name . ($selftestTarget === 'elf' ? '' : '.exe');
     // Remove stale outputs before compiling so a failed write/compile can
@@ -10963,6 +10967,9 @@ foreach ($tests as $name => [$src, $expectOut, $expectCode]) {
     }
     @unlink($php);
     @unlink($exe);
+    if ($selftestTimingEnabled) {
+        $selftestTimings['fixture:' . $name] = microtime(true) - $testStartedAt;
+    }
 }
 
 // Compile-time rejection checks (abstract/interface/enum constraints).
@@ -11003,6 +11010,7 @@ $errorTests = [
 $errorTests = selectSelftestShard($errorTests, $selftestShard, $selftestShardCount);
 
 foreach ($errorTests as $name => [$src, $needle]) {
+    $testStartedAt = $selftestTimingEnabled ? microtime(true) : 0.0;
     try {
         compileSource($src, $dir, $selftestTarget);
         echo "FAIL  {$name}\n      expected compile error containing: {$needle}\n";
@@ -11016,7 +11024,21 @@ foreach ($errorTests as $name => [$src, $needle]) {
             $fail++;
         }
     }
+    if ($selftestTimingEnabled) {
+        $selftestTimings['compile-error:' . $name] = microtime(true) - $testStartedAt;
+    }
 }
 
 echo "\n{$pass} passed, {$fail} failed\n";
+if ($selftestTimingEnabled) {
+    $elapsed = microtime(true) - $selftestStartedAt;
+    echo sprintf("SELFTEST_TIMING shard=%d/%d elapsed=%.3fs\n",
+        $selftestShard + 1, $selftestShardCount, $elapsed);
+    arsort($selftestTimings, SORT_NUMERIC);
+    $shown = 0;
+    foreach ($selftestTimings as $name => $seconds) {
+        if ($shown++ >= 10) break;
+        echo sprintf("SELFTEST_SLOW %.3fs %s\n", $seconds, $name);
+    }
+}
 exit($fail === 0 ? 0 : 1);

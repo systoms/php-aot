@@ -57,6 +57,8 @@ jobs:
       - name: Benchmark compiler fixtures (single sample)
         run: php tests/bench_compile.php 1 tests/fixtures/hello.php tests/fixtures/advanced.php tests/fixtures/closure.php tests/fixtures/oop.php tests/fixtures/features.php
       - name: Run self-tests (16 parallel shards)
+        env:
+          AOT_SELFTEST_TIMINGS: '1'
         shell: pwsh
         run: |
           $php = (Get-Command php).Source
