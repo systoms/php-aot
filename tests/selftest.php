@@ -219,11 +219,9 @@ foreach ([
 
 function compileSource(string $source, ?string $baseDir = null, string $target = 'pe'): string
 {
-    // Reuse the parser across fixtures; parser construction is invariant for this suite.
-    static $parser = null;
-    if ($parser === null) {
-        $parser = (new ParserFactory())->createForNewestSupportedVersion();
-    }
+    // Keep parser instances isolated between fixtures. Reusing the parser can
+    // retain lexer/parser state across unrelated source files.
+    $parser = (new ParserFactory())->createForNewestSupportedVersion();
     $ast = $parser->parse($source);
     $asm = new X64();
     $data = new DataSection();
