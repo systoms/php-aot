@@ -4121,7 +4121,7 @@ final class Runtime
             $asm->pop(X64::RBP);
             $asm->ret();
             $asm->label('rt_monotonic_ms_fail_elf');
-            $asm->movImm(X64::RAX, Value::INT_ZERO);
+            $asm->movImm(X64::RAX, Value::encodeInt(0));
             $asm->movRR(X64::RSP, X64::RBP);
             $asm->pop(X64::RBP);
             $asm->ret();
