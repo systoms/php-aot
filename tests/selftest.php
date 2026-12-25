@@ -311,7 +311,7 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
                 $statementFrame = array_pop($activeStatementStack);
                 if ($statementFrame !== null && $statementFrame[0] !== null) {
                     [$method, $statementClass, $startedAt] = $statementFrame;
-                    $separator = strrpos($statementClass, '\\\\');
+                    $separator = strrpos($statementClass, chr(92));
                     $statementType = $separator === false
                         ? $statementClass
                         : substr($statementClass, $separator + 1);
@@ -11226,7 +11226,7 @@ if ($selftestTimingEnabled) {
     $shownMethodStatements = 0;
     foreach ($selftestMethodStatementTimings as $key => $metrics) {
         if ($shownMethodStatements++ >= 30) break;
-        echo sprintf("SELFTEST_METHOD_STATEMENT %.3fs count=%d avg=%.4fs %s\\n",
+        echo sprintf("SELFTEST_METHOD_STATEMENT %.3fs count=%d avg=%.4fs %s\n",
             $metrics['seconds'], $metrics['count'],
             $metrics['count'] > 0 ? $metrics['seconds'] / $metrics['count'] : 0.0,
             $key);
