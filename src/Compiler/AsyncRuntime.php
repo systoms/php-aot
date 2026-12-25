@@ -143,10 +143,6 @@ class Future {
     }
     function setOnNoSubscribers($callback) {
         $this->onNoSubscribers = $callback;
-        if (count($this->callbacks) === 0 && $this->state === 0 && $callback !== null) {
-            $this->onNoSubscribers = null;
-            $callback();
-        }
     }
     function catch($onRejected) { return $this->then(null, $onRejected); }
     function finally($onFinally) {
