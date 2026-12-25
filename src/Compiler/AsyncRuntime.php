@@ -630,6 +630,16 @@ class Scheduler {
     protected $timers = [];
     protected $nextTimerSequence = 0;
     protected $clockNow = 0;
+    protected $callbackErrors = [];
+    protected function reportCallbackError($exception) {
+        $this->callbackErrors[] = $exception;
+    }
+    function getCallbackErrors() { return $this->callbackErrors; }
+    function drainCallbackErrors() {
+        $errors = $this->callbackErrors;
+        $this->callbackErrors = [];
+        return $errors;
+    }
     function enqueue($task) {
         if ($task->isDone()) return false;
         if ($task->isQueued()) return false;
@@ -728,7 +738,11 @@ class Scheduler {
                 }
             }
             if ($next === null) break;
-            $next->fire();
+            try {
+                $next->fire();
+            } catch (Throwable $e) {
+                $this->reportCallbackError($e);
+            }
             $firedAny = true;
         }
         // Compact fired/cancelled timers.
@@ -788,7 +802,12 @@ class EventLoop extends Scheduler {
     function unregisterReadable($id) { unset($this->readables[$id]); }
     function readableCount() { return count($this->readables); }
     function addReadable($id, $callback) { return $this->registerReadable($id, $callback); }
-    function notifyReadable($id) { if (isset($this->readables[$id])) { $cb = $this->readables[$id]; $cb(); return true; } return false; }
+    function notifyReadable($id) {
+        if (!isset($this->readables[$id])) return false;
+        $cb = $this->readables[$id];
+        try { $cb(); } catch (Throwable $e) { $this->reportCallbackError($e); }
+        return true;
+    }
     function registerFd($fd, $callback) { $this->fdCallbacks[$fd] = $callback; return true; }
     function addFd($fd, $callback) { return $this->registerFd($fd, $callback); }
     function unregisterFd($fd) { unset($this->fdCallbacks[$fd]); return true; }
@@ -808,7 +827,9 @@ class EventLoop extends Scheduler {
             if (!isset($this->fdCallbacks[$fd])) continue;
             if (__aot_poll_read($fd, 0)) {
                 $cb = $this->fdCallbacks[$fd];
-                if ($cb !== null) $cb($fd);
+                if ($cb !== null) {
+                    try { $cb($fd); } catch (Throwable $e) { $this->reportCallbackError($e); }
+                }
                 $fired = true;
             }
         }
