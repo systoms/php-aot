@@ -6636,8 +6636,22 @@ final class Compiler
     /** Update constant-string tracking after assigning $expr to $name. */
     private function recordVarStringAssign(string $name, Node $expr): void
     {
-        $this->scope->setConstString($name, $this->constStringOf($expr));
-        $this->scope->setConstInt($name, $this->constIntOf($expr));
+        // Most assignments cannot produce a compile-time string or integer.
+        // Avoid entering the recursive constant evaluators for unrelated AST nodes.
+        $constString = null;
+        if ($expr instanceof Scalar\\String_ || $expr instanceof Expr\\Variable
+            || $expr instanceof Expr\\Concat || $expr instanceof Expr\\BinaryOp\\Concat
+            || $expr instanceof Expr\\ArrayDimFetch) {
+            $constString = $this->constStringOf($expr);
+        }
+        $this->scope->setConstString($name, $constString);
+
+        $constInt = null;
+        if ($expr instanceof Scalar\\LNumber || $expr instanceof Scalar\\Int_
+            || $expr instanceof Expr\\UnaryMinus || $expr instanceof Expr\\Variable) {
+            $constInt = $this->constIntOf($expr);
+        }
+        $this->scope->setConstInt($name, $constInt);
         if ($expr instanceof Expr\Array_) {
             $values = [];
             $refVars = [];
