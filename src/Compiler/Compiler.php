@@ -6690,14 +6690,14 @@ final class Compiler
     private function recordVarAssignmentMetadata(string $targetName, Node $expr): void
     {
         $genClosure = false;
-        if ($expr instanceof Expr\\Closure) {
+        if ($expr instanceof Expr\Closure) {
             $genClosure = $this->containsYield($expr->stmts);
-        } elseif ($expr instanceof Expr\\Variable && is_string($expr->name)) {
+        } elseif ($expr instanceof Expr\Variable && is_string($expr->name)) {
             $genClosure = $this->scope->isGeneratorClosureVar($expr->name);
-        } elseif ($expr instanceof Expr\\FuncCall && $expr->name instanceof Node\\Name) {
+        } elseif ($expr instanceof Expr\FuncCall && $expr->name instanceof Node\Name) {
             $fnLower = strtolower($expr->name->toString());
             $nsAttr = $expr->name->getAttribute('namespacedName');
-            if ($nsAttr instanceof Node\\Name) {
+            if ($nsAttr instanceof Node\Name) {
                 $nsLower = strtolower($nsAttr->toString());
                 if (!empty($this->functionGeneratorClosures[$nsLower])) $genClosure = true;
             }
@@ -6705,15 +6705,15 @@ final class Compiler
         }
         $firstClassCallable = $this->isFirstClassCallableExpr($expr);
         $holdsClosure = $genClosure
-            || $expr instanceof Expr\\Closure || $expr instanceof Expr\\ArrowFunction
+            || $expr instanceof Expr\Closure || $expr instanceof Expr\ArrowFunction
             || $firstClassCallable
-            || ($expr instanceof Expr\\Variable && is_string($expr->name)
+            || ($expr instanceof Expr\Variable && is_string($expr->name)
                 && $this->scope->isClosureVar($expr->name));
         $this->scope->setClosureVar($targetName, $holdsClosure);
         $this->scope->setGeneratorClosureVar($targetName, $holdsClosure && $genClosure);
         // Preserve by-reference parameter metadata for closure assignments and copies.
         $callableByRef = null;
-        if ($expr instanceof Expr\\Closure || $expr instanceof Expr\\ArrowFunction) {
+        if ($expr instanceof Expr\Closure || $expr instanceof Expr\ArrowFunction) {
             $callableByRef = [];
             foreach ($expr->params as $paramIndex => $param) {
                 if (!empty($param->byRef)) $callableByRef[$paramIndex] = true;
@@ -6721,7 +6721,7 @@ final class Compiler
                     $callableByRef['variadic_from'] = $paramIndex;
                 }
             }
-        } elseif ($expr instanceof Expr\\Variable && is_string($expr->name)) {
+        } elseif ($expr instanceof Expr\Variable && is_string($expr->name)) {
             $callableByRef = $this->scope->getCallableByRef($expr->name);
         }
         $this->scope->setCallableByRef($targetName, $holdsClosure ? $callableByRef : null);
