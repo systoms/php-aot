@@ -6686,6 +6686,57 @@ final class Compiler
         }
     }
 
+    /** Record all variable metadata derived from an assigned expression. */
+    private function recordVarAssignmentMetadata(string $targetName, Node $expr): void
+    {
+        $genClosure = false;
+        if ($expr instanceof Expr\\Closure) {
+            $genClosure = $this->containsYield($expr->stmts);
+        } elseif ($expr instanceof Expr\\Variable && is_string($expr->name)) {
+            $genClosure = $this->scope->isGeneratorClosureVar($expr->name);
+        } elseif ($expr instanceof Expr\\FuncCall && $expr->name instanceof Node\\Name) {
+            $fnLower = strtolower($expr->name->toString());
+            $nsAttr = $expr->name->getAttribute('namespacedName');
+            if ($nsAttr instanceof Node\\Name) {
+                $nsLower = strtolower($nsAttr->toString());
+                if (!empty($this->functionGeneratorClosures[$nsLower])) $genClosure = true;
+            }
+            if (!empty($this->functionGeneratorClosures[$fnLower])) $genClosure = true;
+        }
+        $firstClassCallable = $this->isFirstClassCallableExpr($expr);
+        $holdsClosure = $genClosure
+            || $expr instanceof Expr\\Closure || $expr instanceof Expr\\ArrowFunction
+            || $firstClassCallable
+            || ($expr instanceof Expr\\Variable && is_string($expr->name)
+                && $this->scope->isClosureVar($expr->name));
+        $this->scope->setClosureVar($targetName, $holdsClosure);
+        $this->scope->setGeneratorClosureVar($targetName, $holdsClosure && $genClosure);
+        // Preserve by-reference parameter metadata for closure assignments and copies.
+        $callableByRef = null;
+        if ($expr instanceof Expr\\Closure || $expr instanceof Expr\\ArrowFunction) {
+            $callableByRef = [];
+            foreach ($expr->params as $paramIndex => $param) {
+                if (!empty($param->byRef)) $callableByRef[$paramIndex] = true;
+                if (!empty($param->variadic) && !empty($param->byRef)) {
+                    $callableByRef['variadic_from'] = $paramIndex;
+                }
+            }
+        } elseif ($expr instanceof Expr\\Variable && is_string($expr->name)) {
+            $callableByRef = $this->scope->getCallableByRef($expr->name);
+        }
+        $this->scope->setCallableByRef($targetName, $holdsClosure ? $callableByRef : null);
+        if ($firstClassCallable) {
+            $this->scope->setType($targetName, null);
+            $this->scope->setElemType($targetName, null);
+            $this->scope->setCallableReturn($targetName, $this->inferFirstClassReturn($expr));
+        } else {
+            $this->scope->setType($targetName, $this->inferClass($expr));
+            $this->scope->setElemType($targetName, $this->inferElemClass($expr));
+            $this->scope->setCallableReturn($targetName, null);
+        }
+        $this->recordVarStringAssign($targetName, $expr);
+    }
+
     private function compileExpr(Node $node): void
     {
         // Detailed expression profiling is enabled only by the diagnostic trace
@@ -6824,59 +6875,7 @@ final class Compiler
                 // temporary slot; the variable acquires its own owner and the
                 // temporary is dropped at statement completion.
                 $this->emitStoreRaxToVar($targetName);
-                $genClosure = false;
-                if ($node->expr instanceof Expr\Closure) {
-                    $genClosure = $this->containsYield($node->expr->stmts);
-                } elseif ($node->expr instanceof Expr\Variable && is_string($node->expr->name)) {
-                    $genClosure = $this->scope->isGeneratorClosureVar($node->expr->name);
-                } elseif ($node->expr instanceof Expr\FuncCall && $node->expr->name instanceof Node\Name) {
-                    $fnLower = strtolower($node->expr->name->toString());
-                    $nsAttr = $node->expr->name->getAttribute('namespacedName');
-                    if ($nsAttr instanceof Node\Name) {
-                        $nsLower = strtolower($nsAttr->toString());
-                        if (!empty($this->functionGeneratorClosures[$nsLower])) $genClosure = true;
-                    }
-                    if (!empty($this->functionGeneratorClosures[$fnLower])) $genClosure = true;
-                }
-                $firstClassCallable = $this->isFirstClassCallableExpr($node->expr);
-                $holdsClosure = $genClosure
-                    || $node->expr instanceof Expr\Closure || $node->expr instanceof Expr\ArrowFunction
-                    || $firstClassCallable
-                    || ($node->expr instanceof Expr\Variable && is_string($node->expr->name)
-                        && $this->scope->isClosureVar($node->expr->name));
-                $this->scope->setClosureVar($targetName, $holdsClosure);
-                $this->scope->setGeneratorClosureVar($targetName, $holdsClosure && $genClosure);
-                // Preserve the callable's by-reference parameter contract for
-                // direct closure assignments and copies. Dynamic closure calls
-                // otherwise cannot know which arguments must be boxed.
-                $callableByRef = null;
-                if ($node->expr instanceof Expr\Closure || $node->expr instanceof Expr\ArrowFunction) {
-                    $callableByRef = [];
-                    foreach ($node->expr->params as $paramIndex => $param) {
-                        if (!empty($param->byRef)) $callableByRef[$paramIndex] = true;
-                        if (!empty($param->variadic) && !empty($param->byRef)) {
-                            $callableByRef['variadic_from'] = $paramIndex;
-                        }
-                    }
-                } elseif ($node->expr instanceof Expr\Variable && is_string($node->expr->name)) {
-                    $callableByRef = $this->scope->getCallableByRef($node->expr->name);
-                }
-                $this->scope->setCallableByRef($targetName, $holdsClosure ? $callableByRef : null);
-                // Propagate inferred class for `new` / variable copies.
-                if ($firstClassCallable) {
-                    $this->scope->setType($targetName, null);
-                    $this->scope->setElemType($targetName, null);
-                    $this->scope->setCallableReturn(
-                        $targetName,
-                        $this->inferFirstClassReturn($node->expr)
-                    );
-                } else {
-                    $cls = $this->inferClass($node->expr);
-                    $this->scope->setType($targetName, $cls);
-                    $this->scope->setElemType($targetName, $this->inferElemClass($node->expr));
-                    $this->scope->setCallableReturn($targetName, null);
-                }
-                $this->recordVarStringAssign($targetName, $node->expr);
+                $this->recordVarAssignmentMetadata($targetName, $node->expr);
                 return;
             }
             if ($node->var instanceof Expr\ArrayDimFetch) {
@@ -8514,8 +8513,7 @@ final class Compiler
         $asm->movToBp($slot, X64::RAX);
         if ($targetVar !== null) {
             $this->emitStoreRaxToVar($targetVar);
-            $s->setType($targetVar, $this->inferClass($node->expr));
-            $this->recordVarStringAssign($targetVar, $node->expr);
+            $this->recordVarAssignmentMetadata($targetVar, $node->expr);
         } elseif ($target instanceof Expr\ArrayDimFetch) {
             $this->compileArrayDimAssign($target, null, $slot);
             $asm->movRFromBp(X64::RAX, $slot);

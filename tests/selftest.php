@@ -11082,8 +11082,13 @@ $lit = 0; runVal(function (&$k) { $k = 99; return 5; }, $lit); out("c11", $lit);
 $wrap = function (&$v, $cb) { $cb($v); };
 function callWrap($cb, &$x) { $inner = function (&$y) { $y = $y * 2; }; $cb($x, $inner); }
 $z = 4; callWrap($wrap, $z); out("c12", $z);
+$coalesced = null;
+$coalesced ??= function (&$v) { $v += 4; };
+$coalescedValue = 3; $coalesced($coalescedValue); out("c13", $coalescedValue);
+$coalescedCopy = $coalesced;
+$coalescedCopyValue = 5; $coalescedCopy($coalescedCopyValue); out("c14", $coalescedCopyValue);
 SRC
-, 'c1=13|c2=17|c3=14|c4=18|c5=105|c6=21|c7=23|c7y=11|c8=6|c9=3:abc|c10=2:1|c11=0|c12=8|', 0],
+, 'c1=13|c2=17|c3=14|c4=18|c5=105|c6=21|c7=23|c7y=11|c8=6|c9=3:abc|c10=2:1|c11=0|c12=8|c13=7|c14=9|', 0],
 
     'first_class_callable_byref_params' => [<<<'SRC'
 <?php
