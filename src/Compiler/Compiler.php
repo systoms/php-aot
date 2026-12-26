@@ -7978,18 +7978,19 @@ final class Compiler
         if ($node instanceof Expr\Variable && is_string($node->name)) {
             return $this->scope->getType($node->name);
         }
-        if ($node instanceof Expr\FuncCall && $node->name instanceof Expr\Variable
-            && is_string($node->name->name)) {
-            return $this->scope->getCallableReturn($node->name->name);
-        }
-        if ($node instanceof Expr\FuncCall && $node->name instanceof Node\Name) {
-            $fnName = strtolower($node->name->toString());
-            $nsName = $node->name->getAttribute('namespacedName');
-            if ($nsName instanceof Node\Name) {
-                $nsLower = strtolower($nsName->toString());
-                if (!empty($this->functionGenerators[$nsLower])) return 'Generator';
+        if ($node instanceof Expr\FuncCall) {
+            if ($node->name instanceof Expr\Variable && is_string($node->name->name)) {
+                return $this->scope->getCallableReturn($node->name->name);
             }
-            if (!empty($this->functionGenerators[$fnName])) return 'Generator';
+            if ($node->name instanceof Node\Name) {
+                $fnName = strtolower($node->name->toString());
+                $nsName = $node->name->getAttribute('namespacedName');
+                if ($nsName instanceof Node\Name) {
+                    $nsLower = strtolower($nsName->toString());
+                    if (!empty($this->functionGenerators[$nsLower])) return 'Generator';
+                }
+                if (!empty($this->functionGenerators[$fnName])) return 'Generator';
+            }
         }
         if (($node instanceof Expr\PropertyFetch || $node instanceof Expr\NullsafePropertyFetch)
             && $node->name instanceof Node\Identifier) {
