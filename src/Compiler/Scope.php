@@ -258,7 +258,7 @@ final class Scope
 
     public function setType(string $name, ?string $class): void
     {
-        $this->types[$name] = $class;
+        foreach ($this->refAliasNames($name) as $alias) $this->types[$alias] = $class;
     }
 
     public function getType(string $name): ?string
@@ -268,7 +268,7 @@ final class Scope
 
     public function setElemType(string $name, ?string $class): void
     {
-        $this->elemTypes[$name] = $class;
+        foreach ($this->refAliasNames($name) as $alias) $this->elemTypes[$alias] = $class;
     }
 
     public function getElemType(string $name): ?string
@@ -278,7 +278,7 @@ final class Scope
 
     public function setCallableReturn(string $name, ?string $class): void
     {
-        $this->callableReturns[$name] = $class;
+        foreach ($this->refAliasNames($name) as $alias) $this->callableReturns[$alias] = $class;
     }
 
     public function getCallableReturn(string $name): ?string
@@ -288,8 +288,10 @@ final class Scope
 
     public function setClosureVar(string $name, bool $isClosure): void
     {
-        if ($isClosure) $this->closureVars[$name] = true;
-        else unset($this->closureVars[$name]);
+        foreach ($this->refAliasNames($name) as $alias) {
+            if ($isClosure) $this->closureVars[$alias] = true;
+            else unset($this->closureVars[$alias]);
+        }
     }
 
     public function isClosureVar(string $name): bool
@@ -300,15 +302,19 @@ final class Scope
     /** Record the by-reference argument positions for a known closure variable. */
     public function setCallableByRef(string $name, ?array $byRef): void
     {
-        if ($byRef === null || empty($byRef)) unset($this->callableByRef[$name]);
-        else $this->callableByRef[$name] = $byRef;
+        foreach ($this->refAliasNames($name) as $alias) {
+            if ($byRef === null || empty($byRef)) unset($this->callableByRef[$alias]);
+            else $this->callableByRef[$alias] = $byRef;
+        }
     }
 
     /** Record whether a closure variable refers to a generator closure. */
     public function setGeneratorClosureVar(string $name, bool $isGenerator): void
     {
-        if ($isGenerator) $this->generatorClosures[$name] = true;
-        else unset($this->generatorClosures[$name]);
+        foreach ($this->refAliasNames($name) as $alias) {
+            if ($isGenerator) $this->generatorClosures[$alias] = true;
+            else unset($this->generatorClosures[$alias]);
+        }
     }
 
     public function isGeneratorClosureVar(string $name): bool
@@ -325,11 +331,10 @@ final class Scope
     /** Record (or clear, with null) the constant string held by a variable. */
     public function setConstString(string $name, ?string $value): void
     {
-        if ($value === null) {
-            unset($this->constStrings[$name]);
-            return;
+        foreach ($this->refAliasNames($name) as $alias) {
+            if ($value === null) unset($this->constStrings[$alias]);
+            else $this->constStrings[$alias] = $value;
         }
-        $this->constStrings[$name] = $value;
     }
 
     /** Constant string value of a variable, or null when unknown. */
@@ -344,11 +349,10 @@ final class Scope
     /** Record (or clear, with null) the constant string-array held by a variable. */
     public function setConstArray(string $name, ?array $values): void
     {
-        if ($values === null) {
-            unset($this->constArrays[$name], $this->constArrayRefVars[$name]);
-            return;
+        foreach ($this->refAliasNames($name) as $alias) {
+            if ($values === null) unset($this->constArrays[$alias], $this->constArrayRefVars[$alias]);
+            else $this->constArrays[$alias] = $values;
         }
-        $this->constArrays[$name] = $values;
     }
 
     /** Constant string-array value of a variable, or null when unknown. */
@@ -361,11 +365,10 @@ final class Scope
     /** Track array elements that alias simple variables by reference. */
     public function setConstArrayRefVars(string $name, array $refs): void
     {
-        if (empty($refs) || isset($this->globalAliases[$name])) {
-            unset($this->constArrayRefVars[$name]);
-            return;
+        foreach ($this->refAliasNames($name) as $alias) {
+            if (empty($refs) || isset($this->globalAliases[$alias])) unset($this->constArrayRefVars[$alias]);
+            else $this->constArrayRefVars[$alias] = $refs;
         }
-        $this->constArrayRefVars[$name] = $refs;
     }
 
     /** Return the variable aliased by a known array key, if any. */
@@ -377,7 +380,7 @@ final class Scope
 
     public function clearConstArrayRefVars(string $name): void
     {
-        unset($this->constArrayRefVars[$name]);
+        foreach ($this->refAliasNames($name) as $alias) unset($this->constArrayRefVars[$alias]);
     }
 
     /** Link two variable names that share storage through a PHP reference. */
@@ -410,14 +413,19 @@ final class Scope
         return array_keys($this->constRefAliasGroups[$name] ?? [$name => true]);
     }
 
+    /** Names whose runtime value changes together with this variable. */
+    private function refAliasNames(string $name): array
+    {
+        return $this->getConstRefAliases($name);
+    }
+
     /** Record (or clear, with null) the constant integer held by a variable. */
     public function setConstInt(string $name, ?int $value): void
     {
-        if ($value === null) {
-            unset($this->constInts[$name]);
-            return;
+        foreach ($this->refAliasNames($name) as $alias) {
+            if ($value === null) unset($this->constInts[$alias]);
+            else $this->constInts[$alias] = $value;
         }
-        $this->constInts[$name] = $value;
     }
 
     /** Constant integer value of a variable, or null when unknown. */
@@ -430,8 +438,10 @@ final class Scope
     /** Record whether a variable is definitely null. */
     public function setConstNull(string $name, bool $isNull): void
     {
-        if ($isNull && !isset($this->globalAliases[$name])) $this->constNulls[$name] = true;
-        else unset($this->constNulls[$name]);
+        foreach ($this->refAliasNames($name) as $alias) {
+            if ($isNull && !isset($this->globalAliases[$alias])) $this->constNulls[$alias] = true;
+            else unset($this->constNulls[$alias]);
+        }
     }
 
     /** Whether a variable is statically known to contain null. */
