@@ -279,7 +279,7 @@ function recordSelftestStatementTiming(
     array &$stack,
     array &$timings
 ): void {
-    if (str_starts_with($marker, 'ST+')) {
+    if (strncmp($marker, 'ST+', 3) === 0) {
         $stack[] = [$activeMethod, substr($marker, 3), $now, 0.0];
         return;
     }
@@ -388,11 +388,11 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
             global $selftestMethodTimings, $selftestMethodPhaseTimings, $selftestMethodStatementTimings;
             global $selftestExpressionCounts, $selftestExpressionTimings;
 
-            if (str_starts_with($marker, 'EX+:')) {
+            if (strncmp($marker, 'EX+:', 4) === 0) {
                 $activeExpressionStack[] = [substr($marker, 4), microtime(true), 0.0];
                 return;
             }
-            if (str_starts_with($marker, 'EX-:')) {
+            if (strncmp($marker, 'EX-:', 4) === 0) {
                 $frame = array_pop($activeExpressionStack);
                 if ($frame !== null) {
                     [$expressionClass, $startedAt, $childSeconds] = $frame;
@@ -414,7 +414,7 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
                 }
                 return;
             }
-            if (str_starts_with($marker, 'EX:')) {
+            if (strncmp($marker, 'EX:', 3) === 0) {
                 $expressionClass = substr($marker, 3);
                 $separator = strrpos($expressionClass, chr(92));
                 $expressionType = $separator === false
@@ -424,7 +424,7 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
                 return;
             }
             $now = microtime(true);
-            if (str_starts_with($marker, 'ST+') || $marker === 'ST-') {
+            if (strncmp($marker, 'ST+', 3) === 0 || $marker === 'ST-') {
                 recordSelftestStatementTiming(
                     $marker,
                     $activeMethod,
@@ -434,7 +434,7 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
                 );
                 return;
             }
-            if (str_starts_with($marker, 'M+')) {
+            if (strncmp($marker, 'M+', 2) === 0) {
                 $activeMethod = substr($marker, 2);
                 $activeMethodAt = $now;
                 $lastRoutinePhase = null;

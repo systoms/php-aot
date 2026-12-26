@@ -222,6 +222,7 @@ final class Runtime
         self::emitBoxArg($asm);
         self::emitBoxEnsure($asm);
         self::emitRefDeref($asm);
+        self::emitArgsDeref($asm);
         self::emitPropRefHelpers($asm);
         self::emitGcRegister($asm);
         self::emitContainerFree($asm);
@@ -1015,6 +1016,51 @@ final class Runtime
     }
 
     /**
+     * rt_args_deref(RCX=array): replace any TYPE_REF entries in an argument
+     * snapshot with their dereferenced payload owners. Used before applying a
+     * spread call to runtime helpers that have no parameter-binding prologue
+     * (strlen/count/internal __aot_* intrinsics), so reference boxes carried
+     * by an unpacked array are seen as values by those helpers.
+     */
+    private static function emitArgsDeref(X64 $asm): void
+    {
+        $asm->label('rt_args_deref');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 64);
+        $asm->movToBp(-8, X64::RCX);              // array
+        $asm->movRFromMem32(X64::RAX, X64::RCX, 8);
+        $asm->movToBp(-16, X64::RAX);             // count
+        $asm->zero(X64::R10);
+        $asm->movToBp(-24, X64::R10);             // i
+        $asm->label('rt_args_deref_loop');
+        $asm->movRFromBp(X64::R10, -24);
+        $asm->movRFromBp(X64::R11, -16);
+        $asm->cmpRR(X64::R10, X64::R11);
+        $asm->jge('rt_args_deref_done');
+        $asm->movRFromBp(X64::RAX, -8);
+        $asm->movRFromMem32(X64::RAX, X64::RAX, 24);
+        $asm->movRFromBp(X64::R11, -24);
+        $asm->shlImm(X64::R11, 4);
+        $asm->addRR(X64::RAX, X64::R11);
+        $asm->movToBp(-32, X64::RAX);             // entry ptr
+        $asm->movRFromMem32(X64::RCX, X64::RAX, 8);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_ref_deref');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::R10, -32);
+        $asm->movMem32FromR(X64::R10, 8, X64::RAX);
+        $asm->movRFromBp(X64::R10, -24);
+        $asm->addImm(X64::R10, 1);
+        $asm->movToBp(-24, X64::R10);
+        $asm->jmp('rt_args_deref_loop');
+        $asm->label('rt_args_deref_done');
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+    }
+
+    /**
      * Property reference-box helpers. A declared/static property slot normally
      * holds a tagged value; once a reference is taken to it the slot holds a
      * raw TYPE_REF box pointer (which GC/refcount helpers already understand).
@@ -1051,7 +1097,12 @@ final class Runtime
         $asm->pop(X64::RBP);
         $asm->ret();
 
-        // rt_prop_read(RCX=raw slot value) -> RAX=borrowed value (payload if boxed).
+        // rt_ref_read(RCX=raw value) -> RAX=borrowed value (payload if boxed).
+        // Generic borrowed dereference used by by-value parameter binding so a
+        // reference box coming from an unpacked argument array is copied by
+        // value instead of leaking its box into a plain parameter slot.
+        // rt_prop_read is the property-specific alias of the same helper.
+        $asm->label('rt_ref_read');
         $asm->label('rt_prop_read');
         $asm->movRR(X64::RAX, X64::RCX);
         $asm->testRR(X64::RCX, X64::RCX);
@@ -3956,6 +4007,8 @@ final class Runtime
         $asm->movMem32FromR32(X64::RAX, Value::CLOSURE_CAPCOUNT_OFFSET, X64::R10);
         $asm->zero(X64::R10);
         $asm->movMem32FromR32(X64::RAX, Value::CLOSURE_FLAGS_OFFSET, X64::R10);
+        $asm->movMem32FromR32(X64::RAX, Value::CLOSURE_BYREF_OFFSET, X64::R10);
+        $asm->movMem32FromR32(X64::RAX, Value::CLOSURE_PARAMCOUNT_OFFSET, X64::R10);
 
         $asm->zero(X64::R11);                   // i
         $asm->label('rt_clo_init_loop');

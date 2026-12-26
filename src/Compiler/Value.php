@@ -11,7 +11,7 @@ namespace Aot\Compiler;
  *        type 1 = String  payload: [len:u64][bytes...]
  *        type 2 = Array   payload: [count:u64][capacity:u64][entriesPtr]  (entries: [key][value] pairs)
  *        type 3 = Object  payload: [refs:u32][reserved:u32][classId:u64][prop0][prop1]... (declared order)
- *        type 4 = Closure payload: [codePtr][refs:u32][capCount:u32][flags:u32][cap0]...
+ *        type 4 = Closure payload: [codePtr][refs:u32][capCount:u32][flags:u32][byrefMask:u32][paramCount:u32][cap0]...
  *        type 5 = Class   (class descriptor, not exposed as a value)
  *        type 6 = RefBox  payload: [refs:u32][flags:u32][value] (PHP reference cell)
  *
@@ -50,7 +50,11 @@ final class Value
     // u32 bitmask of by-reference parameter positions (bit i = param i).
     // Sits in the existing header padding between flags and captures.
     const CLOSURE_BYREF_OFFSET         = 28;
-    const CLOSURE_CAPTURES_OFFSET      = 32;
+    // u32 declared parameter count (including a variadic parameter). Used by
+    // dynamic closure calls to pad missing arguments with UNDEF so defaults
+    // work for closures with more than the old fixed register-padding bound.
+    const CLOSURE_PARAMCOUNT_OFFSET    = 32;
+    const CLOSURE_CAPTURES_OFFSET      = 40;
     const CLOSURE_FLAG_MARK            = 1;
     const CLOSURE_FLAG_GC_CAND         = 2;
     const CLOSURE_FLAG_GC_LIVE         = 4;
