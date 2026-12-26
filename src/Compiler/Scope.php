@@ -437,7 +437,10 @@ final class Scope
     /** Whether a variable is statically known to contain null. */
     public function isConstNull(string $name): bool
     {
-        return !isset($this->globalAliases[$name]) && !empty($this->constNulls[$name]);
+        if (isset($this->globalAliases[$name]) || empty($this->constNulls[$name])) return false;
+        // Reference-backed storage may be changed through another alias, so
+        // a previously observed null value is not a stable compile-time fact.
+        return !$this->isBoxed($name) && count($this->getConstRefAliases($name)) === 1;
     }
 
     /** Drop all constant-string facts (at control-flow merge points). */
