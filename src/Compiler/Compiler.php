@@ -6639,16 +6639,16 @@ final class Compiler
         // Most assignments cannot produce a compile-time string or integer.
         // Avoid entering the recursive constant evaluators for unrelated AST nodes.
         $constString = null;
-        if ($expr instanceof Scalar\\String_ || $expr instanceof Expr\\Variable
-            || $expr instanceof Expr\\Concat || $expr instanceof Expr\\BinaryOp\\Concat
-            || $expr instanceof Expr\\ArrayDimFetch) {
+        if ($expr instanceof Scalar\String_ || $expr instanceof Expr\Variable
+            || $expr instanceof Expr\Concat || $expr instanceof Expr\BinaryOp\Concat
+            || $expr instanceof Expr\ArrayDimFetch) {
             $constString = $this->constStringOf($expr);
         }
         $this->scope->setConstString($name, $constString);
 
         $constInt = null;
-        if ($expr instanceof Scalar\\LNumber || $expr instanceof Scalar\\Int_
-            || $expr instanceof Expr\\UnaryMinus || $expr instanceof Expr\\Variable) {
+        if ($expr instanceof Scalar\LNumber || $expr instanceof Scalar\Int_
+            || $expr instanceof Expr\UnaryMinus || $expr instanceof Expr\Variable) {
             $constInt = $this->constIntOf($expr);
         }
         $this->scope->setConstInt($name, $constInt);
