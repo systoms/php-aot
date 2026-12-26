@@ -11126,6 +11126,21 @@ $initialAliasValue = 1; $initialAliasView($initialAliasValue); out("c22", $initi
 $unpackedByRef = function (&$x) { $x += 11; };
 $unpackedByRefValue = 2; $unpackedByRefArgs = [&$unpackedByRefValue];
 $unpackedByRef(...$unpackedByRefArgs); out("c23", $unpackedByRefValue);
+$unpackedMultiByRef = function (&$x, &$y) { $x += 10; $y += 20; };
+$unpackedMultiX = 1; $unpackedMultiY = 2;
+$unpackedMultiArgs = [&$unpackedMultiX, &$unpackedMultiY];
+$unpackedMultiByRef(...$unpackedMultiArgs);
+out("c24", $unpackedMultiX . ":" . $unpackedMultiY);
+$unpackedMixedByRef = function ($prefix, &$x, &$y) { $x += $prefix; $y *= $prefix; };
+$unpackedMixedX = 4; $unpackedMixedY = 5;
+$unpackedMixedArgs = [&$unpackedMixedX, &$unpackedMixedY];
+$unpackedMixedByRef(3, ...$unpackedMixedArgs);
+out("c25", $unpackedMixedX . ":" . $unpackedMixedY);
+$unpackedVariadicByRef = function (&...$values) { $values[0] += 3; $values[1] += 4; };
+$unpackedVariadicX = 5; $unpackedVariadicY = 6;
+$unpackedVariadicArgs = [&$unpackedVariadicX, &$unpackedVariadicY];
+$unpackedVariadicByRef(...$unpackedVariadicArgs);
+out("c26", $unpackedVariadicX . ":" . $unpackedVariadicY);
 SRC
 , 'c1=13|c2=17|c3=14|c4=18|c5=105|c6=21|c7=23|c7y=11|c8=6|c9=3:abc|c10=2:1|c11=0|c12=8|c13=7|c14=9|c15=8|c16=11|c17=7|c18=12|c19=15|c20=9|c21=10|c22=5|c23=13|', 0],
 
