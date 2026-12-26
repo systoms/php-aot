@@ -13653,6 +13653,15 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
         }
         $target = $node->var->name;
         $source = $node->expr->name;
+        // Capture the source facts before linking: a newly linked reference
+        // becomes boxed, so callable by-reference metadata must be treated as
+        // runtime-dependent by subsequent dynamic calls.
+        $sourceType = $this->scope->getType($source);
+        $sourceElemType = $this->scope->getElemType($source);
+        $sourceCallableReturn = $this->scope->getCallableReturn($source);
+        $sourceIsClosure = $this->scope->isClosureVar($source);
+        $sourceIsGeneratorClosure = $this->scope->isGeneratorClosureVar($source);
+        $sourceCallableByRef = $this->scope->getCallableByRef($source);
         // Rebinding the target detaches it from its previous alias group;
         // the source group remains intact and the new pair then shares facts.
         if ($target !== $source) {
@@ -13661,6 +13670,12 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
         $this->scope->linkConstRefAliases($target, $source);
         $this->scope->clearPreboxedUnique($target);
         $this->scope->clearPreboxedUnique($source);
+        $this->scope->setType($target, $sourceType);
+        $this->scope->setElemType($target, $sourceElemType);
+        $this->scope->setCallableReturn($target, $sourceCallableReturn);
+        $this->scope->setClosureVar($target, $sourceIsClosure);
+        $this->scope->setGeneratorClosureVar($target, $sourceIsGeneratorClosure);
+        $this->scope->setCallableByRef($target, $sourceCallableByRef);
         $this->scope->setConstString($target, $this->scope->getConstString($source));
         $this->scope->setConstArray($target, $this->scope->getConstArray($source));
         $this->scope->setConstInt($target, $this->scope->getConstInt($source));

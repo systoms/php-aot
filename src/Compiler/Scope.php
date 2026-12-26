@@ -322,9 +322,13 @@ final class Scope
         return !empty($this->generatorClosures[$name]);
     }
 
-    /** Return known by-reference argument positions for a closure variable. */
+    /** Return known by-reference argument positions for an unboxed closure variable. */
     public function getCallableByRef(string $name): ?array
     {
+        // A reference-backed variable can be replaced through another alias
+        // or by a by-reference callee. Its compile-time signature is therefore
+        // not authoritative; dynamic calls can read the closure's runtime mask.
+        if ($this->isBoxed($name) || count($this->getConstRefAliases($name)) > 1) return null;
         return $this->callableByRef[$name] ?? null;
     }
 

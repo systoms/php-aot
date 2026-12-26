@@ -11112,8 +11112,11 @@ $aliasCallable2 = function ($x) { return $x; };
 $aliasCallableView2 =& $aliasCallable2;
 $aliasCallableView2 = function (&$x) { $x += 9; };
 $aliasCallableValue2 = 1; $aliasCallable2($aliasCallableValue2); out("c21", $aliasCallableValue2);
+$initialAliasCallable = function (&$x) { $x += 4; };
+$initialAliasView =& $initialAliasCallable;
+$initialAliasValue = 1; $initialAliasView($initialAliasValue); out("c22", $initialAliasValue);
 SRC
-, 'c1=13|c2=17|c3=14|c4=18|c5=105|c6=21|c7=23|c7y=11|c8=6|c9=3:abc|c10=2:1|c11=0|c12=8|c13=7|c14=9|c15=8|c16=11|c17=7|c18=12|c19=15|c20=9|c21=10|', 0],
+, 'c1=13|c2=17|c3=14|c4=18|c5=105|c6=21|c7=23|c7y=11|c8=6|c9=3:abc|c10=2:1|c11=0|c12=8|c13=7|c14=9|c15=8|c16=11|c17=7|c18=12|c19=15|c20=9|c21=10|c22=5|', 0],
 
     'first_class_callable_byref_params' => [<<<'SRC'
 <?php
