@@ -33,69 +33,7 @@ final class Compiler
     /** @var array<string,array<int,string>> Stable AST child names cached per node class. */
     private static $subNodeNamesCache = [];
     /** Runtime helper names used by direct internal-function calls; shared across all call sites. */
-    private static $internalFunctionMap = [
-            '__aot_type_of'   => 'rt_type_of',
-            '__aot_class_name' => '__aot_class_name',
-            '__aot_class_parent' => '__aot_class_parent',
-            '__aot_object_vars' => '__aot_object_vars',
-            '__aot_ord'       => 'rt_ord',
-            '__aot_byte'      => 'rt_byte',
-            '__aot_chr'       => 'rt_chr',
-            '__aot_str_slice' => 'rt_str_slice',
-            '__aot_str_pos'   => 'rt_str_pos',
-            '__aot_str_pos_off' => 'rt_str_pos_from',
-            '__aot_file_read' => 'rt_file_read',
-            '__aot_file_write'=> 'rt_file_write',
-            '__aot_file_exists'=> 'rt_file_exists',
-            '__aot_file_size' => 'rt_file_size',
-            '__aot_fd_open'   => 'rt_fd_open_read',
-            '__aot_fd_close'  => 'rt_fd_close',
-            '__aot_poll_read' => 'rt_fd_poll_read',
-            '__aot_poll_wait' => 'rt_fd_poll_wait_many',
-            '__aot_pipe_new'  => 'rt_pipe_new',
-            '__aot_pipe_read_fd' => 'rt_pipe_read_fd',
-            '__aot_pipe_write_fd' => 'rt_pipe_write_fd',
-            '__aot_fd_write'  => 'rt_fd_write',
-            '__aot_fd_read'   => 'rt_fd_read',
-            '__aot_cmdline'   => 'rt_cmdline',
-            '__aot_cwd'       => 'rt_cwd',
-            '__aot_realpath'  => 'rt_realpath',
-            '__aot_array_has' => 'rt_array_has',
-            '__aot_array_raw_at' => 'rt_array_raw_at',
-            '__aot_array_replace_raw' => 'rt_array_bind_ref',
-            '__aot_array_pop' => 'rt_array_pop',
-            '__aot_array_pop_fix' => 'rt_array_pop_fix',
-            '__aot_array_last_key' => 'rt_array_last_key',
-            '__aot_mem' => 'rt_mem_total',
-            '__aot_obj_refs' => 'rt_obj_refs',
-            '__aot_bump_chunks' => 'rt_bump_chunks',
-            '__aot_bump_trim' => 'rt_bump_trim',
-            '__aot_linux_trim' => 'rt_linux_trim',
-            '__aot_cow_bytes' => 'rt_cow_bytes',
-            '__aot_cow_count' => 'rt_cow_count',
-            '__aot_array_cur' => 'rt_array_cur',
-            '__aot_array_next' => 'rt_array_next',
-            '__aot_array_prev' => 'rt_array_prev',
-            '__aot_array_reset' => 'rt_array_reset',
-            '__aot_array_end' => 'rt_array_end',
-            '__aot_array_key' => 'rt_array_key',
-            '__aot_gen_rewind' => 'rt_gen_rewind',
-            '__aot_gen_valid' => 'rt_gen_valid',
-            '__aot_gen_current' => 'rt_gen_current',
-            '__aot_gen_key' => 'rt_gen_key',
-            '__aot_gen_next' => 'rt_gen_next',
-            '__aot_gen_send' => 'rt_gen_send',
-            '__aot_gen_throw' => 'rt_gen_throw',
-            '__aot_gen_getreturn' => 'rt_gen_getreturn',
-            '__aot_gen_close' => 'rt_gen_close',
-            '__aot_thread_spawn' => 'rt_thread_spawn',
-            '__aot_thread_yield' => 'rt_thread_yield',
-            '__aot_thread_sleep_1ms' => 'rt_thread_sleep_1ms',
-            '__aot_monotonic_ms' => 'rt_monotonic_ms',
-            '__aot_thread_release' => 'rt_thread_release',
-            '__aot_thread_reap_detached' => 'rt_thread_reap_all',
-            '__aot_thread_id' => 'rt_thread_id',
-        ];
+    private $internalFunctionMap = [];
     /** Avoid rebuilding identical child-name arrays for every AST node. */
     private function subNodeNames(Node $node): array
     {
@@ -254,6 +192,69 @@ final class Compiler
         $this->data = $data;
         $this->target = $target;
         $this->scope = new Scope('main');
+        $this->internalFunctionMap = [
+            '__aot_type_of'   => 'rt_type_of',
+            '__aot_class_name' => '__aot_class_name',
+            '__aot_class_parent' => '__aot_class_parent',
+            '__aot_object_vars' => '__aot_object_vars',
+            '__aot_ord'       => 'rt_ord',
+            '__aot_byte'      => 'rt_byte',
+            '__aot_chr'       => 'rt_chr',
+            '__aot_str_slice' => 'rt_str_slice',
+            '__aot_str_pos'   => 'rt_str_pos',
+            '__aot_str_pos_off' => 'rt_str_pos_from',
+            '__aot_file_read' => 'rt_file_read',
+            '__aot_file_write'=> 'rt_file_write',
+            '__aot_file_exists'=> 'rt_file_exists',
+            '__aot_file_size' => 'rt_file_size',
+            '__aot_fd_open'   => 'rt_fd_open_read',
+            '__aot_fd_close'  => 'rt_fd_close',
+            '__aot_poll_read' => 'rt_fd_poll_read',
+            '__aot_poll_wait' => 'rt_fd_poll_wait_many',
+            '__aot_pipe_new'  => 'rt_pipe_new',
+            '__aot_pipe_read_fd' => 'rt_pipe_read_fd',
+            '__aot_pipe_write_fd' => 'rt_pipe_write_fd',
+            '__aot_fd_write'  => 'rt_fd_write',
+            '__aot_fd_read'   => 'rt_fd_read',
+            '__aot_cmdline'   => 'rt_cmdline',
+            '__aot_cwd'       => 'rt_cwd',
+            '__aot_realpath'  => 'rt_realpath',
+            '__aot_array_has' => 'rt_array_has',
+            '__aot_array_raw_at' => 'rt_array_raw_at',
+            '__aot_array_replace_raw' => 'rt_array_bind_ref',
+            '__aot_array_pop' => 'rt_array_pop',
+            '__aot_array_pop_fix' => 'rt_array_pop_fix',
+            '__aot_array_last_key' => 'rt_array_last_key',
+            '__aot_mem' => 'rt_mem_total',
+            '__aot_obj_refs' => 'rt_obj_refs',
+            '__aot_bump_chunks' => 'rt_bump_chunks',
+            '__aot_bump_trim' => 'rt_bump_trim',
+            '__aot_linux_trim' => 'rt_linux_trim',
+            '__aot_cow_bytes' => 'rt_cow_bytes',
+            '__aot_cow_count' => 'rt_cow_count',
+            '__aot_array_cur' => 'rt_array_cur',
+            '__aot_array_next' => 'rt_array_next',
+            '__aot_array_prev' => 'rt_array_prev',
+            '__aot_array_reset' => 'rt_array_reset',
+            '__aot_array_end' => 'rt_array_end',
+            '__aot_array_key' => 'rt_array_key',
+            '__aot_gen_rewind' => 'rt_gen_rewind',
+            '__aot_gen_valid' => 'rt_gen_valid',
+            '__aot_gen_current' => 'rt_gen_current',
+            '__aot_gen_key' => 'rt_gen_key',
+            '__aot_gen_next' => 'rt_gen_next',
+            '__aot_gen_send' => 'rt_gen_send',
+            '__aot_gen_throw' => 'rt_gen_throw',
+            '__aot_gen_getreturn' => 'rt_gen_getreturn',
+            '__aot_gen_close' => 'rt_gen_close',
+            '__aot_thread_spawn' => 'rt_thread_spawn',
+            '__aot_thread_yield' => 'rt_thread_yield',
+            '__aot_thread_sleep_1ms' => 'rt_thread_sleep_1ms',
+            '__aot_monotonic_ms' => 'rt_monotonic_ms',
+            '__aot_thread_release' => 'rt_thread_release',
+            '__aot_thread_reap_detached' => 'rt_thread_reap_all',
+            '__aot_thread_id' => 'rt_thread_id',
+        ];
     }
 
     public function setTarget(string $target): void
@@ -10200,10 +10201,10 @@ final class Compiler
                 return;
             }
         }
-        if (isset(self::$internalFunctionMap[$name])) {
-            if ($spread) { $this->emitApplyFn(self::$internalFunctionMap[$name], $node->args, 0, false); return; }
+        if (isset($this->internalFunctionMap[$name])) {
+            if ($spread) { $this->emitApplyFn($this->internalFunctionMap[$name], $node->args, 0, false); return; }
             $frame = $this->emitCallArgs($node->args, [X64::RCX, X64::RDX, X64::R8, X64::R9], null);
-            $asm->call(self::$internalFunctionMap[$name]);
+            $asm->call($this->internalFunctionMap[$name]);
             $asm->addImm(X64::RSP, $frame);
             return;
         }
