@@ -11096,8 +11096,16 @@ out("c16", $alreadyValue(10));
 $alreadyByRef = function (&$v) { $v += 3; };
 $alreadyByRef ??= function ($v) { return 0; };
 $alreadyByRefValue = 4; $alreadyByRef($alreadyByRefValue); out("c17", $alreadyByRefValue);
+function invokeMaybeCb($cb, &$v) {
+    $cb ??= function (&$x) { $x += 5; };
+    $cb($v);
+}
+$existingMaybe = function (&$x) { $x += 2; };
+$existingMaybeValue = 10; invokeMaybeCb($existingMaybe, $existingMaybeValue); out("c18", $existingMaybeValue);
+$missingMaybe = null;
+$missingMaybeValue = 10; invokeMaybeCb($missingMaybe, $missingMaybeValue); out("c19", $missingMaybeValue);
 SRC
-, 'c1=13|c2=17|c3=14|c4=18|c5=105|c6=21|c7=23|c7y=11|c8=6|c9=3:abc|c10=2:1|c11=0|c12=8|c13=7|c14=9|c15=8|c16=11|c17=7|', 0],
+, 'c1=13|c2=17|c3=14|c4=18|c5=105|c6=21|c7=23|c7y=11|c8=6|c9=3:abc|c10=2:1|c11=0|c12=8|c13=7|c14=9|c15=8|c16=11|c17=7|c18=12|c19=15|', 0],
 
     'first_class_callable_byref_params' => [<<<'SRC'
 <?php
