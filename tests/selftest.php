@@ -11314,7 +11314,7 @@ if ($selftestTimingEnabled) {
     $shownExpressionKinds = 0;
     foreach ($selftestExpressionCounts as $expressionType => $count) {
         if ($shownExpressionKinds++ >= 40) break;
-        echo sprintf("SELFTEST_EXPRESSION_COUNT count=%d %s\\n", $count, $expressionType);
+        echo sprintf("SELFTEST_EXPRESSION_COUNT count=%d %s\n", $count, $expressionType);
     }
     uasort($selftestMethodTimings, static fn(array $a, array $b): int =>
         $b['seconds'] <=> $a['seconds']
