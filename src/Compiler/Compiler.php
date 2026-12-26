@@ -6669,7 +6669,7 @@ final class Compiler
             $this->scope->setConstArrayRefVars($name, $refVars);
         } else {
             $this->scope->setConstArray($name, null);
-            }
+        }
     }
 
     private function compileExpr(Node $node): void
