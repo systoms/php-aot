@@ -6687,6 +6687,20 @@ final class Compiler
     }
 
     /** Record all variable metadata derived from an assigned expression. */
+    /** Clear compile-time facts after an operation replaces a variable's value. */
+    private function clearVarAssignmentMetadata(string $targetName): void
+    {
+        $this->scope->setClosureVar($targetName, false);
+        $this->scope->setGeneratorClosureVar($targetName, false);
+        $this->scope->setCallableByRef($targetName, null);
+        $this->scope->setType($targetName, null);
+        $this->scope->setElemType($targetName, null);
+        $this->scope->setCallableReturn($targetName, null);
+        $this->scope->setConstString($targetName, null);
+        $this->scope->setConstArray($targetName, null);
+        $this->scope->setConstInt($targetName, null);
+    }
+
     private function recordVarAssignmentMetadata(string $targetName, Node $expr): void
     {
         $genClosure = false;
@@ -6860,13 +6874,7 @@ final class Compiler
                             $asm->addImm(X64::RSP, 32);
                         }
                         $this->emitStoreRaxRawToVarOrBox($targetName);
-                        $this->scope->setClosureVar($targetName, false);
-                        $this->scope->setType($targetName, null);
-                        $this->scope->setElemType($targetName, null);
-                        $this->scope->setCallableReturn($targetName, null);
-                        $this->scope->setConstString($targetName, null);
-                        $this->scope->setConstArray($targetName, null);
-                        $this->scope->setConstInt($targetName, null);
+                        $this->clearVarAssignmentMetadata($targetName);
                         return;
                     }
                 }
@@ -9062,7 +9070,7 @@ final class Compiler
             } else {
                 $this->emitStoreRaxToVar($targetVar);
             }
-            $this->scope->setConstString($targetVar, null);
+            $this->clearVarAssignmentMetadata($targetVar);
         } elseif ($target instanceof Expr\ArrayDimFetch) {
             $asm->movToBp($this->scope->scratch(7), X64::RAX);
             $this->compileArrayDimAssign($target, null, $this->scope->scratch(7));
@@ -9108,7 +9116,7 @@ final class Compiler
         // Store new value.
         if ($targetVar !== null) {
             $this->emitStoreRaxToVar($targetVar);
-            $this->scope->setConstString($targetVar, null);
+            $this->clearVarAssignmentMetadata($targetVar);
         } elseif ($target instanceof Expr\ArrayDimFetch) {
             $this->compileArrayDimAssign($target, null, $this->scope->scratch(8));
         } elseif ($target instanceof Expr\PropertyFetch) {
@@ -10620,10 +10628,7 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
                 // The destructured variable now aliases an array bucket;
                 // detach its previous fact/alias state like a direct by-ref loop.
                 $s->unlinkConstRefAlias($target->name);
-                $s->setType($target->name, null);
-                $s->setConstString($target->name, null);
-                $s->setConstArray($target->name, null);
-                $s->setConstInt($target->name, null);
+                $this->clearVarAssignmentMetadata($target->name);
                 continue;
             }
             $asm->movRFromBp(X64::RCX, $arrSlot);
@@ -10633,8 +10638,7 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
             $asm->addImm(X64::RSP, 32);
             if ($target instanceof Expr\Variable && is_string($target->name)) {
                 $this->emitStoreRaxToVar($target->name);
-                $s->setType($target->name, null);
-                $s->setConstString($target->name, null);
+                $this->clearVarAssignmentMetadata($target->name);
             } elseif ($target instanceof Expr\List_) {
                 $childSlots = $this->listSlots($depth + 1);
                 if ($childSlots === null) {
