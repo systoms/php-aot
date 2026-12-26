@@ -10398,11 +10398,19 @@ for ($i = 0; $i < 2; $i++) {
     });
     $workers[$i]->start();
 }
-Thread::sleep(3);
+// Wait until both workers have incremented $ready, then acquire the
+// mutex. Since each worker increments $ready while holding this mutex and
+// enters wait() before releasing it, acquiring it here guarantees that both
+// workers are actually registered as waiters before notifyOne().
+for ($spin = 0; $spin < 1000 && $ready < 2; $spin++) Thread::sleep(1);
+$mutex->lock();
 $cv->notifyOne();
+$mutex->unlock();
 Thread::sleep(3);
 $afterOne = count($woke);
+$mutex->lock();
 $cv->notifyAll();
+$mutex->unlock();
 foreach ($workers as $worker) $worker->join();
 echo $ready, '|', $afterOne, '|', count($woke);
 SRC
