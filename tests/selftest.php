@@ -11142,7 +11142,7 @@ $unpackedVariadicArgs = [&$unpackedVariadicX, &$unpackedVariadicY];
 $unpackedVariadicByRef(...$unpackedVariadicArgs);
 out("c26", $unpackedVariadicX . ":" . $unpackedVariadicY);
 SRC
-, 'c1=13|c2=17|c3=14|c4=18|c5=105|c6=21|c7=23|c7y=11|c8=6|c9=3:abc|c10=2:1|c11=0|c12=8|c13=7|c14=9|c15=8|c16=11|c17=7|c18=12|c19=15|c20=9|c21=10|c22=5|c23=13|', 0],
+, 'c1=13|c2=17|c3=14|c4=18|c5=105|c6=21|c7=23|c7y=11|c8=6|c9=3:abc|c10=2:1|c11=0|c12=8|c13=7|c14=9|c15=8|c16=11|c17=7|c18=12|c19=15|c20=9|c21=10|c22=5|c23=13|c24=11:22|c25=7:15|c26=8:10|', 0],
 
     'first_class_callable_byref_params' => [<<<'SRC'
 <?php
