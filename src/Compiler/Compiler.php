@@ -32,6 +32,71 @@ final class Compiler
 {
     /** @var array<string,array<int,string>> Stable AST child names cached per node class. */
     private static $subNodeNamesCache = [];
+    /** Runtime helper names used by direct internal-function calls; shared across all call sites. */
+    private static $internalFunctionMap = [
+            '__aot_type_of'   => 'rt_type_of',
+            '__aot_class_name' => '__aot_class_name',
+            '__aot_class_parent' => '__aot_class_parent',
+            '__aot_object_vars' => '__aot_object_vars',
+            '__aot_ord'       => 'rt_ord',
+            '__aot_byte'      => 'rt_byte',
+            '__aot_chr'       => 'rt_chr',
+            '__aot_str_slice' => 'rt_str_slice',
+            '__aot_str_pos'   => 'rt_str_pos',
+            '__aot_str_pos_off' => 'rt_str_pos_from',
+            '__aot_file_read' => 'rt_file_read',
+            '__aot_file_write'=> 'rt_file_write',
+            '__aot_file_exists'=> 'rt_file_exists',
+            '__aot_file_size' => 'rt_file_size',
+            '__aot_fd_open'   => 'rt_fd_open_read',
+            '__aot_fd_close'  => 'rt_fd_close',
+            '__aot_poll_read' => 'rt_fd_poll_read',
+            '__aot_poll_wait' => 'rt_fd_poll_wait_many',
+            '__aot_pipe_new'  => 'rt_pipe_new',
+            '__aot_pipe_read_fd' => 'rt_pipe_read_fd',
+            '__aot_pipe_write_fd' => 'rt_pipe_write_fd',
+            '__aot_fd_write'  => 'rt_fd_write',
+            '__aot_fd_read'   => 'rt_fd_read',
+            '__aot_cmdline'   => 'rt_cmdline',
+            '__aot_cwd'       => 'rt_cwd',
+            '__aot_realpath'  => 'rt_realpath',
+            '__aot_array_has' => 'rt_array_has',
+            '__aot_array_raw_at' => 'rt_array_raw_at',
+            '__aot_array_replace_raw' => 'rt_array_bind_ref',
+            '__aot_array_pop' => 'rt_array_pop',
+            '__aot_array_pop_fix' => 'rt_array_pop_fix',
+            '__aot_array_last_key' => 'rt_array_last_key',
+            '__aot_mem' => 'rt_mem_total',
+            '__aot_obj_refs' => 'rt_obj_refs',
+            '__aot_bump_chunks' => 'rt_bump_chunks',
+            '__aot_bump_trim' => 'rt_bump_trim',
+            '__aot_linux_trim' => 'rt_linux_trim',
+            '__aot_cow_bytes' => 'rt_cow_bytes',
+            '__aot_cow_count' => 'rt_cow_count',
+            '__aot_array_cur' => 'rt_array_cur',
+            '__aot_array_next' => 'rt_array_next',
+            '__aot_array_prev' => 'rt_array_prev',
+            '__aot_array_reset' => 'rt_array_reset',
+            '__aot_array_end' => 'rt_array_end',
+            '__aot_array_key' => 'rt_array_key',
+            '__aot_gen_rewind' => 'rt_gen_rewind',
+            '__aot_gen_valid' => 'rt_gen_valid',
+            '__aot_gen_current' => 'rt_gen_current',
+            '__aot_gen_key' => 'rt_gen_key',
+            '__aot_gen_next' => 'rt_gen_next',
+            '__aot_gen_send' => 'rt_gen_send',
+            '__aot_gen_throw' => 'rt_gen_throw',
+            '__aot_gen_getreturn' => 'rt_gen_getreturn',
+            '__aot_gen_close' => 'rt_gen_close',
+            '__aot_thread_spawn' => 'rt_thread_spawn',
+            '__aot_thread_yield' => 'rt_thread_yield',
+            '__aot_thread_sleep_1ms' => 'rt_thread_sleep_1ms',
+            '__aot_monotonic_ms' => 'rt_monotonic_ms',
+            '__aot_thread_release' => 'rt_thread_release',
+            '__aot_thread_reap_detached' => 'rt_thread_reap_all',
+            '__aot_thread_id' => 'rt_thread_id',
+        ];;
+
 
     /** Avoid rebuilding identical child-name arrays for every AST node. */
     private function subNodeNames(Node $node): array
@@ -9957,67 +10022,7 @@ final class Compiler
         // function; if none exists it falls back to the global one.
         $nsAttr = $node->name->getAttribute('namespacedName');
         if ($nsAttr instanceof Node\Name) {
-            $nsLower = strtolower($nsAttr->toString());
-            if (isset($this->functions[$nsLower])) $name = $nsLower;
-        }
-
-        // Mid-execution unreachable-cycle collection. User declarations win
-        // just like other builtin names.
-        if ($name === 'gc_collect_cycles' && !isset($this->functions[$name])
-            && count($node->args) === 0) {
-            $asm->subImm(X64::RSP, 32);
-            $asm->call('rt_gc_collect');
-            $asm->addImm(X64::RSP, 32);
-            return;
-        }
-
-        // Compile-time lowering of the two regex patterns used by the
-        // compiler's own source. A full PCRE engine is out of scope, so the
-        // exact literal patterns are mapped to byte-level stdlib helpers;
-        // everything else degrades safely in the generic path below.
-        if ($name === 'preg_replace' && count($node->args) >= 3
-            && $node->args[0]->value instanceof Scalar\String_
-            && $node->args[1]->value instanceof Scalar\String_) {
-            $pat = $node->args[0]->value->value;
-            $repl = $node->args[1]->value->value;
-            if ($pat === '/[^A-Za-z0-9_]/' && $repl === '_'
-                && isset($this->functions['__aot_sanitize_ident'])) {
-                $frame = $this->emitCallArgs(
-                    [$node->args[2]], [X64::RCX, X64::RDX, X64::R8, X64::R9], 1);
-                $asm->call($this->functions['__aot_sanitize_ident']);
-                $asm->addImm(X64::RSP, $frame);
-                return;
-            }
-        }
-        if ($name === 'preg_match' && count($node->args) >= 2
-            && $node->args[0]->value instanceof Scalar\String_) {
-            $pat = $node->args[0]->value->value;
-            if (strpos($pat, '[A-Za-z]') !== false && strpos($pat, '\\\\') !== false
-                && isset($this->functions['__aot_is_abs_path'])) {
-                $frame = $this->emitCallArgs(
-                    [$node->args[1]], [X64::RCX, X64::RDX, X64::R8, X64::R9], 1);
-                $asm->call($this->functions['__aot_is_abs_path']);
-                $asm->addImm(X64::RSP, $frame);
-                return;
-            }
-        }
-        // php-parser's String_::parseEscapeSequences() uses one fixed
-        // preg_replace_callback() pattern to decode PHP string escapes. The
-        // AOT runtime has no PCRE engine, and a skipped call would leave the
-        // node value NULL (making strlen() crash). Lower that exact pattern
-        // to the byte-level stripcslashes() stdlib helper instead.
-        if ($name === 'preg_replace_callback' && count($node->args) >= 3
-            && $node->args[1]->value instanceof Expr\Closure
-            && empty($node->args[1]->value->uses)
-            && isset($this->functions['stripcslashes'])) {
-            // The escape-decoding callback is the only preg_replace_callback()
-            // in php-parser whose closure captures no outer variables. The
-            // heredoc-indent callback in ParserAbstract has `use (...)`, so it
-            // is left on the generic (skipped) path.
-            $frame = $this->emitCallArgs(
-                [$node->args[2]], [X64::RCX, X64::RDX, X64::R8, X64::R9], 1);
-            $asm->call($this->functions['stripcslashes']);
-            $asm->addImm(X64::RSP, $frame);
+            $nsLower = strtolower($        $spread = $this->hasSpreadArgs($node->args);           $asm->addImm(X64::RSP, $frame);
             return;
         }
 
@@ -10260,10 +10265,10 @@ final class Compiler
                 return;
             }
         }
-        if (isset($internal[$name])) {
-            if ($spread) { $this->emitApplyFn($internal[$name], $node->args, 0, false); return; }
+        if (isset(self::$internalFunctionMap[$name])) {
+            if ($spread) { $this->emitApplyFn(self::$internalFunctionMap[$name], $node->args, 0, false); return; }
             $frame = $this->emitCallArgs($node->args, [X64::RCX, X64::RDX, X64::R8, X64::R9], null);
-            $asm->call($internal[$name]);
+            $asm->call(self::$internalFunctionMap[$name]);
             $asm->addImm(X64::RSP, $frame);
             return;
         }
