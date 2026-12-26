@@ -6813,6 +6813,7 @@ final class Compiler
         }
 
 
+        if ($node instanceof Expr\PropertyFetch) { $this->compilePropertyFetch($node); return; }
         if ($node instanceof Scalar\MagicConst) {
             $this->compileMagicConstant($node);
             return;
@@ -6881,7 +6882,6 @@ final class Compiler
         if ($node instanceof Expr\FuncCall) { $this->compileFuncCall($node); return; }
         if ($node instanceof Expr\MethodCall) { $this->compileMethodCall($node); return; }
         if ($node instanceof Expr\ArrayDimFetch) { $this->compileArrayDimFetch($node); return; }
-        if ($node instanceof Expr\PropertyFetch) { $this->compilePropertyFetch($node); return; }
         if ($node instanceof Expr\StaticPropertyFetch) { $this->compileStaticPropertyFetch($node); return; }
         if ($node instanceof Expr\StaticCall) { $this->compileStaticCall($node); return; }
         if ($node instanceof Expr\ClassConstFetch) { $this->compileClassConstFetch($node); return; }
