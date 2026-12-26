@@ -11347,7 +11347,7 @@ if ($selftestTimingEnabled) {
     $shownExpressionTimings = 0;
     foreach ($selftestExpressionTimings as $expressionType => $metrics) {
         if ($shownExpressionTimings++ >= 40) break;
-        echo sprintf("SELFTEST_EXPRESSION_TIME %.3fs count=%d avg=%.6fs %s\\n",
+        echo sprintf("SELFTEST_EXPRESSION_TIME %.3fs count=%d avg=%.6fs %s\n",
             $metrics['seconds'], $metrics['count'],
             $metrics['count'] > 0 ? $metrics['seconds'] / $metrics['count'] : 0.0,
             $expressionType);
