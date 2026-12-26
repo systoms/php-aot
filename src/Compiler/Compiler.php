@@ -6636,7 +6636,6 @@ final class Compiler
     /** Update constant-string tracking after assigning $expr to $name. */
     private function recordVarStringAssign(string $name, Node $expr): void
     {
-        $this->scope->clearConstArrayRefVars($name);
         $this->scope->setConstString($name, $this->constStringOf($expr));
         $this->scope->setConstInt($name, $this->constIntOf($expr));
         if ($expr instanceof Expr\Array_) {
@@ -6670,8 +6669,7 @@ final class Compiler
             $this->scope->setConstArrayRefVars($name, $refVars);
         } else {
             $this->scope->setConstArray($name, null);
-            $this->scope->clearConstArrayRefVars($name);
-        }
+            }
     }
 
     private function compileExpr(Node $node): void
