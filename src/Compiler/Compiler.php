@@ -6682,6 +6682,59 @@ final class Compiler
         // avoids timing calls and leaves normal compilation unchanged.
         if ($this->traceCb !== null) ($this->traceCb)('EX:' . $node::class);
 
+        if ($node instanceof Scalar\MagicConst) {
+            $this->compileMagicConstant($node);
+            return;
+        }
+
+        // php-parser v5 emits Scalar\Int_; LNumber is only a class_alias in
+        // host PHP. Native stage1 lowers class_alias to a no-op, so checking
+        // both explicitly is required for self-hosting.
+        if ($node instanceof Scalar\LNumber || $node instanceof Scalar\Int_) {
+            $asm->movImm(X64::RAX, Value::encodeInt($node->value));
+            return;
+        }
+
+        if ($node instanceof Scalar\String_) {
+            // Pre-built static string object: no heap copy per evaluation.
+            $asm->leaRip(X64::RAX, $this->staticStringLabel($node->value));
+            return;
+        }
+
+        if ($node instanceof Scalar\InterpolatedString) {
+            $this->compileInterpolated($node);
+            return;
+        }
+
+        if ($node instanceof Expr\ConstFetch) {
+            $raw = $node->name->toString();
+            $name = strtolower($raw);
+            $map = ['true' => Value::TRUE_, 'false' => Value::FALSE_, 'null' => Value::NULL_];
+            if (isset($map[$name])) {
+                $asm->movImm(X64::RAX, $map[$name]);
+                return;
+            }
+            $label = null;
+            $ns = $node->name->getAttribute('namespacedName');
+            if ($ns instanceof Node\Name) {
+                $label = $this->globalConsts[$ns->toString()] ?? null;
+            }
+            if ($label === null) {
+                $label = $this->globalConsts[$raw] ?? $this->globalConsts[$name] ?? null;
+            }
+            if ($label === null && isset($this->defineConsts[$raw])) {
+                $label = $this->defineConsts[$raw];
+            }
+            if ($label !== null) {
+                $asm->leaRip(X64::R10, $label);
+                $asm->movRFromMem0(X64::RAX, X64::R10);
+                return;
+            }
+            if ($this->emitBuiltinConstant($raw)) return;
+            $asm->movImm(X64::RAX, Value::NULL_);
+            return;
+        }
+
         if ($node instanceof Expr\Variable) {
             $vn = $this->varNameOf($node);
             if ($vn !== null) {
@@ -6812,61 +6865,6 @@ final class Compiler
             }
         }
 
-
-        if ($node instanceof Expr\PropertyFetch) { $this->compilePropertyFetch($node); return; }
-        if ($node instanceof Scalar\MagicConst) {
-            $this->compileMagicConstant($node);
-            return;
-        }
-
-        // php-parser v5 emits Scalar\Int_; LNumber is only a class_alias in
-        // host PHP. Native stage1 lowers class_alias to a no-op, so checking
-        // both explicitly is required for self-hosting.
-        if ($node instanceof Scalar\LNumber || $node instanceof Scalar\Int_) {
-            $asm->movImm(X64::RAX, Value::encodeInt($node->value));
-            return;
-        }
-
-        if ($node instanceof Scalar\String_) {
-            // Pre-built static string object: no heap copy per evaluation.
-            $asm->leaRip(X64::RAX, $this->staticStringLabel($node->value));
-            return;
-        }
-
-        if ($node instanceof Scalar\InterpolatedString) {
-            $this->compileInterpolated($node);
-            return;
-        }
-
-        if ($node instanceof Expr\ConstFetch) {
-            $raw = $node->name->toString();
-            $name = strtolower($raw);
-            $map = ['true' => Value::TRUE_, 'false' => Value::FALSE_, 'null' => Value::NULL_];
-            if (isset($map[$name])) {
-                $asm->movImm(X64::RAX, $map[$name]);
-                return;
-            }
-            $label = null;
-            $ns = $node->name->getAttribute('namespacedName');
-            if ($ns instanceof Node\Name) {
-                $label = $this->globalConsts[$ns->toString()] ?? null;
-            }
-            if ($label === null) {
-                $label = $this->globalConsts[$raw] ?? $this->globalConsts[$name] ?? null;
-            }
-            if ($label === null && isset($this->defineConsts[$raw])) {
-                $label = $this->defineConsts[$raw];
-            }
-            if ($label !== null) {
-                $asm->leaRip(X64::R10, $label);
-                $asm->movRFromMem0(X64::RAX, X64::R10);
-                return;
-            }
-            if ($this->emitBuiltinConstant($raw)) return;
-            $asm->movImm(X64::RAX, Value::NULL_);
-            return;
-        }
-
         // Null-coalescing assignment: $x ??= expr.
         if ($node instanceof Expr\AssignOp\Coalesce) { $this->compileCoalesceAssign($node); return; }
         // Compound assignment ($x += 1, $s .= "a", ...): read-modify-write.
@@ -6882,6 +6880,7 @@ final class Compiler
         if ($node instanceof Expr\FuncCall) { $this->compileFuncCall($node); return; }
         if ($node instanceof Expr\MethodCall) { $this->compileMethodCall($node); return; }
         if ($node instanceof Expr\ArrayDimFetch) { $this->compileArrayDimFetch($node); return; }
+        if ($node instanceof Expr\PropertyFetch) { $this->compilePropertyFetch($node); return; }
         if ($node instanceof Expr\StaticPropertyFetch) { $this->compileStaticPropertyFetch($node); return; }
         if ($node instanceof Expr\StaticCall) { $this->compileStaticCall($node); return; }
         if ($node instanceof Expr\ClassConstFetch) { $this->compileClassConstFetch($node); return; }
