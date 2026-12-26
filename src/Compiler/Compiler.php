@@ -6678,6 +6678,10 @@ final class Compiler
     {
         $asm = $this->asm;
 
+        // Count expression kinds only when diagnostic tracing is enabled; this
+        // avoids timing calls and leaves normal compilation unchanged.
+        if ($this->traceCb !== null) ($this->traceCb)('EX:' . $node::class);
+
         if ($node instanceof Scalar\MagicConst) {
             $this->compileMagicConstant($node);
             return;

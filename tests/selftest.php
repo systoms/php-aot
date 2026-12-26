@@ -26,6 +26,7 @@ $selftestPhaseTimings = [];
 $selftestMethodTimings = [];
 $selftestMethodPhaseTimings = [];
 $selftestMethodStatementTimings = [];
+$selftestExpressionCounts = [];
 $t = '';
 for ($i = 1; $i < $argc; $i++) {
     if ($argv[$i] === '--target' && isset($argv[$i + 1])) {
@@ -381,7 +382,16 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
             $compilerPhaseNames,
             $routinePhaseNames
         ): void {
-            global $selftestMethodTimings, $selftestMethodPhaseTimings, $selftestMethodStatementTimings;
+            global $selftestMethodTimings, $selftestMethodPhaseTimings, $selftestMethodStatementTimings, $selftestExpressionCounts;
+            if (str_starts_with($marker, 'EX:')) {
+                $expressionClass = substr($marker, 3);
+                $separator = strrpos($expressionClass, chr(92));
+                $expressionType = $separator === false
+                    ? $expressionClass
+                    : substr($expressionClass, $separator + 1);
+                $selftestExpressionCounts[$expressionType] = ($selftestExpressionCounts[$expressionType] ?? 0) + 1;
+                return;
+            }
             $now = microtime(true);
             if (str_starts_with($marker, 'ST+') || $marker === 'ST-') {
                 recordSelftestStatementTiming(
@@ -11299,6 +11309,12 @@ if ($selftestTimingEnabled) {
             $metrics['seconds'], $metrics['count'],
             $metrics['count'] > 0 ? $metrics['seconds'] / $metrics['count'] : 0.0,
             $key);
+    }
+    arsort($selftestExpressionCounts);
+    $shownExpressionKinds = 0;
+    foreach ($selftestExpressionCounts as $expressionType => $count) {
+        if ($shownExpressionKinds++ >= 40) break;
+        echo sprintf("SELFTEST_EXPRESSION_COUNT count=%d %s\\n", $count, $expressionType);
     }
     uasort($selftestMethodTimings, static fn(array $a, array $b): int =>
         $b['seconds'] <=> $a['seconds']
