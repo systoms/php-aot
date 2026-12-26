@@ -7966,10 +7966,6 @@ final class Compiler
     /** Infer the class name of an expression for static analysis/dispatch. */
     private function inferClass(Node $node): ?string
     {
-        // Scalar values and binary operations never carry an inferred class.
-        // Reject them before the longer expression-kind dispatch below; these
-        // are common right-hand sides of variable assignments.
-        if ($node instanceof Scalar || $node instanceof Expr\BinaryOp) return null;
         if ($node instanceof Expr\New_ && $node->class instanceof Node\Name) {
             $c = $node->class->toString();
             if ($c === 'self' || $c === 'static') return $this->currentClass;
@@ -8015,6 +8011,10 @@ final class Compiler
             }
             return null;
         }
+
+        // Scalar values and binary operations never carry an inferred class.
+        // Keep this guard after the common typed-expression cases above.
+        if ($node instanceof Scalar || $node instanceof Expr\BinaryOp) return null;
         if ($node instanceof Expr\Assign && $node->var instanceof Expr\Variable) {
             return $this->inferClass($node->expr);
         }
