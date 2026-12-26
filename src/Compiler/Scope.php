@@ -53,6 +53,9 @@ final class Scope
     /** Constant integer facts for variables, used for dynamic-name array indexes. */
     private $constInts = [];
 
+    /** Variables proven to contain the null value. */
+    private $constNulls = [];
+
     /** @var array<string,array<int|string,string>> array name => key => referenced variable */
     private $constArrayRefVars = [];
 
@@ -424,6 +427,19 @@ final class Scope
         return $this->constInts[$name] ?? null;
     }
 
+    /** Record whether a variable is definitely null. */
+    public function setConstNull(string $name, bool $isNull): void
+    {
+        if ($isNull && !isset($this->globalAliases[$name])) $this->constNulls[$name] = true;
+        else unset($this->constNulls[$name]);
+    }
+
+    /** Whether a variable is statically known to contain null. */
+    public function isConstNull(string $name): bool
+    {
+        return !isset($this->globalAliases[$name]) && !empty($this->constNulls[$name]);
+    }
+
     /** Drop all constant-string facts (at control-flow merge points). */
     public function clearConstStrings(): void
     {
@@ -431,6 +447,7 @@ final class Scope
         $this->constArrays = [];
         $this->constArrayRefVars = [];
         $this->constInts = [];
+        $this->constNulls = [];
     }
 
     /** Bind a variable name to a writable global data label (static local). */

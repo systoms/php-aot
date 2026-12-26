@@ -6652,6 +6652,12 @@ final class Compiler
             $constInt = $this->constIntOf($expr);
         }
         $this->scope->setConstInt($name, $constInt);
+        $isNull = $expr instanceof Expr\ConstFetch
+            && strtolower($expr->name->toString()) === 'null';
+        if ($expr instanceof Expr\Variable && is_string($expr->name)) {
+            $isNull = $this->scope->isConstNull($expr->name);
+        }
+        $this->scope->setConstNull($name, $isNull);
         if ($expr instanceof Expr\Array_) {
             $values = [];
             $refVars = [];
@@ -6699,6 +6705,7 @@ final class Compiler
         $this->scope->setConstString($targetName, null);
         $this->scope->setConstArray($targetName, null);
         $this->scope->setConstInt($targetName, null);
+        $this->scope->setConstNull($targetName, false);
     }
 
     private function recordVarAssignmentMetadata(string $targetName, Node $expr): void
@@ -8516,12 +8523,40 @@ final class Compiler
         $asm->cmpImm(X64::RAX, Value::NULL_);
         $asm->jne($done);
 
+        // The RHS is conditional. Preserve metadata for a variable already
+        // known to hold a closure (the non-null path skips the RHS), and only
+        // adopt RHS metadata when the target is proven null before this op.
+        $targetWasDefinitelyNull = $targetVar !== null && $s->isConstNull($targetVar);
+        $targetWasKnownClosure = $targetVar !== null && $s->isClosureVar($targetVar);
+        $oldGeneratorClosure = $targetWasKnownClosure && $s->isGeneratorClosureVar($targetVar);
+        $oldCallableByRef = $targetWasKnownClosure ? $s->getCallableByRef($targetVar) : null;
+        $oldType = $targetVar !== null ? $s->getType($targetVar) : null;
+        $oldElemType = $targetVar !== null ? $s->getElemType($targetVar) : null;
+        $oldCallableReturn = $targetVar !== null ? $s->getCallableReturn($targetVar) : null;
+
         $slot = $this->allocTemps(1)[0];
         $this->compileExpr($node->expr);
         $asm->movToBp($slot, X64::RAX);
         if ($targetVar !== null) {
             $this->emitStoreRaxToVar($targetVar);
-            $this->recordVarAssignmentMetadata($targetVar, $node->expr);
+            if ($targetWasDefinitelyNull) {
+                $this->recordVarAssignmentMetadata($targetVar, $node->expr);
+            } elseif ($targetWasKnownClosure) {
+                $s->setClosureVar($targetVar, true);
+                $s->setGeneratorClosureVar($targetVar, $oldGeneratorClosure);
+                $s->setCallableByRef($targetVar, $oldCallableByRef);
+                $s->setType($targetVar, $oldType);
+                $s->setElemType($targetVar, $oldElemType);
+                $s->setCallableReturn($targetVar, $oldCallableReturn);
+                $s->setConstString($targetVar, null);
+                $s->setConstArray($targetVar, null);
+                $s->setConstInt($targetVar, null);
+                $s->setConstNull($targetVar, false);
+            } else {
+                // Without a proven-null or known-closure input, either runtime
+                // branch may win; no single RHS-derived fact is sound.
+                $this->clearVarAssignmentMetadata($targetVar);
+            }
         } elseif ($target instanceof Expr\ArrayDimFetch) {
             $this->compileArrayDimAssign($target, null, $slot);
             $asm->movRFromBp(X64::RAX, $slot);

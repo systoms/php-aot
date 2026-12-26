@@ -11090,8 +11090,14 @@ $coalescedCopyValue = 5; $coalescedCopy($coalescedCopyValue); out("c14", $coales
 $destructured = function ($v) {};
 [$destructured] = [function (&$v) { $v += 6; }];
 $destructuredValue = 2; $destructured($destructuredValue); out("c15", $destructuredValue);
+$alreadyValue = function ($v) { return $v + 1; };
+$alreadyValue ??= function (&$v) { $v += 100; };
+out("c16", $alreadyValue(10));
+$alreadyByRef = function (&$v) { $v += 3; };
+$alreadyByRef ??= function ($v) { return 0; };
+$alreadyByRefValue = 4; $alreadyByRef($alreadyByRefValue); out("c17", $alreadyByRefValue);
 SRC
-, 'c1=13|c2=17|c3=14|c4=18|c5=105|c6=21|c7=23|c7y=11|c8=6|c9=3:abc|c10=2:1|c11=0|c12=8|c13=7|c14=9|c15=8|', 0],
+, 'c1=13|c2=17|c3=14|c4=18|c5=105|c6=21|c7=23|c7y=11|c8=6|c9=3:abc|c10=2:1|c11=0|c12=8|c13=7|c14=9|c15=8|c16=11|c17=7|', 0],
 
     'first_class_callable_byref_params' => [<<<'SRC'
 <?php
