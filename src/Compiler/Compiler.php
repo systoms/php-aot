@@ -8527,7 +8527,8 @@ final class Compiler
         // known to hold a closure (the non-null path skips the RHS), and only
         // adopt RHS metadata when the target is proven null before this op.
         $targetWasDefinitelyNull = $targetVar !== null && $s->isConstNull($targetVar);
-        $targetWasKnownClosure = $targetVar !== null && $s->isClosureVar($targetVar);
+        $targetWasKnownClosure = $targetVar !== null && $s->isClosureVar($targetVar)
+            && !$s->isBoxed($targetVar) && count($s->getConstRefAliases($targetVar)) === 1;
         $oldGeneratorClosure = $targetWasKnownClosure && $s->isGeneratorClosureVar($targetVar);
         $oldCallableByRef = $targetWasKnownClosure ? $s->getCallableByRef($targetVar) : null;
         $oldType = $targetVar !== null ? $s->getType($targetVar) : null;
@@ -13663,6 +13664,7 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
         $this->scope->setConstString($target, $this->scope->getConstString($source));
         $this->scope->setConstArray($target, $this->scope->getConstArray($source));
         $this->scope->setConstInt($target, $this->scope->getConstInt($source));
+        $this->scope->setConstNull($target, $this->scope->isConstNull($source));
         if ($target === $source) {
             $this->emitBoxVar($target);
             return;
