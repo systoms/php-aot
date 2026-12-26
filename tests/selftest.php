@@ -27,6 +27,7 @@ $selftestMethodTimings = [];
 $selftestMethodPhaseTimings = [];
 $selftestMethodStatementTimings = [];
 $selftestExpressionCounts = [];
+$selftestExpressionTimings = [];
 $t = '';
 for ($i = 1; $i < $argc; $i++) {
     if ($argv[$i] === '--target' && isset($argv[$i + 1])) {
@@ -347,6 +348,7 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
         $activeMethod = null;
         $activeMethodAt = 0.0;
         $activeStatementStack = [];
+        $activeExpressionStack = [];
         $lastRoutinePhase = null;
         $lastRoutinePhaseAt = 0.0;
         // Each marker starts the phase measured until the next marker.
@@ -379,10 +381,39 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
             &$lastRoutinePhase,
             &$lastRoutinePhaseAt,
             &$activeStatementStack,
+            &$activeExpressionStack,
             $compilerPhaseNames,
             $routinePhaseNames
         ): void {
-            global $selftestMethodTimings, $selftestMethodPhaseTimings, $selftestMethodStatementTimings, $selftestExpressionCounts;
+            global $selftestMethodTimings, $selftestMethodPhaseTimings, $selftestMethodStatementTimings;
+            global $selftestExpressionCounts, $selftestExpressionTimings;
+
+            if (str_starts_with($marker, 'EX+:')) {
+                $activeExpressionStack[] = [substr($marker, 4), microtime(true), 0.0];
+                return;
+            }
+            if (str_starts_with($marker, 'EX-:')) {
+                $frame = array_pop($activeExpressionStack);
+                if ($frame !== null) {
+                    [$expressionClass, $startedAt, $childSeconds] = $frame;
+                    $elapsed = max(0.0, microtime(true) - $startedAt);
+                    $exclusive = max(0.0, $elapsed - $childSeconds);
+                    $separator = strrpos($expressionClass, chr(92));
+                    $expressionType = $separator === false
+                        ? $expressionClass
+                        : substr($expressionClass, $separator + 1);
+                    if (!isset($selftestExpressionTimings[$expressionType])) {
+                        $selftestExpressionTimings[$expressionType] = ['seconds' => 0.0, 'count' => 0];
+                    }
+                    $selftestExpressionTimings[$expressionType]['seconds'] += $exclusive;
+                    $selftestExpressionTimings[$expressionType]['count']++;
+                    $parentIndex = count($activeExpressionStack) - 1;
+                    if ($parentIndex >= 0) {
+                        $activeExpressionStack[$parentIndex][2] += $elapsed;
+                    }
+                }
+                return;
+            }
             if (str_starts_with($marker, 'EX:')) {
                 $expressionClass = substr($marker, 3);
                 $separator = strrpos($expressionClass, chr(92));
@@ -11309,6 +11340,17 @@ if ($selftestTimingEnabled) {
             $metrics['seconds'], $metrics['count'],
             $metrics['count'] > 0 ? $metrics['seconds'] / $metrics['count'] : 0.0,
             $key);
+    }
+    uasort($selftestExpressionTimings, static fn(array $a, array $b): int =>
+        $b['seconds'] <=> $a['seconds']
+    );
+    $shownExpressionTimings = 0;
+    foreach ($selftestExpressionTimings as $expressionType => $metrics) {
+        if ($shownExpressionTimings++ >= 40) break;
+        echo sprintf("SELFTEST_EXPRESSION_TIME %.3fs count=%d avg=%.6fs %s\\n",
+            $metrics['seconds'], $metrics['count'],
+            $metrics['count'] > 0 ? $metrics['seconds'] / $metrics['count'] : 0.0,
+            $expressionType);
     }
     arsort($selftestExpressionCounts);
     $shownExpressionKinds = 0;

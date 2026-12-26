@@ -6676,6 +6676,25 @@ final class Compiler
 
     private function compileExpr(Node $node): void
     {
+        // Detailed expression profiling is enabled only by the diagnostic trace
+        // callback. Keep the production path free of clock reads and callbacks.
+        if ($this->traceCb === null) {
+            $this->compileExprBody($node);
+            return;
+        }
+
+        $expressionClass = $node::class;
+        ($this->traceCb)('EX+:' . $expressionClass);
+        try {
+            $this->compileExprBody($node);
+        } finally {
+            // Balance the profiling stack even when expression lowering throws.
+            ($this->traceCb)('EX-:' . $expressionClass);
+        }
+    }
+
+    private function compileExprBody(Node $node): void
+    {
         $asm = $this->asm;
 
         // Count expression kinds only when diagnostic tracing is enabled; this
