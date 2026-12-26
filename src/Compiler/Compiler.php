@@ -6838,9 +6838,10 @@ final class Compiler
                     }
                     if (!empty($this->functionGeneratorClosures[$fnLower])) $genClosure = true;
                 }
+                $firstClassCallable = $this->isFirstClassCallableExpr($node->expr);
                 $holdsClosure = $genClosure
                     || $node->expr instanceof Expr\Closure || $node->expr instanceof Expr\ArrowFunction
-                    || $this->isFirstClassCallableExpr($node->expr)
+                    || $firstClassCallable
                     || ($node->expr instanceof Expr\Variable && is_string($node->expr->name)
                         && $this->scope->isClosureVar($node->expr->name));
                 $this->scope->setClosureVar($targetName, $holdsClosure);
@@ -6862,7 +6863,7 @@ final class Compiler
                 }
                 $this->scope->setCallableByRef($targetName, $holdsClosure ? $callableByRef : null);
                 // Propagate inferred class for `new` / variable copies.
-                if ($this->isFirstClassCallableExpr($node->expr)) {
+                if ($firstClassCallable) {
                     $this->scope->setType($targetName, null);
                     $this->scope->setElemType($targetName, null);
                     $this->scope->setCallableReturn(
