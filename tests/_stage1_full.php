@@ -396,10 +396,13 @@ $code2 = $asm->code();
             echo 'STAGE2_DATA_CHECKPOINT:' . $traceIndex . ':' . $traceNames[$traceIndex] . ':' .
                 $traceOffsets[$traceIndex] . ':' . ($traceNext - $traceOffsets[$traceIndex]) . "\n";
         }
-        for ($traceIndex = 18928; $traceIndex <= 18960 && $traceIndex < $traceCount; $traceIndex++) {
+        $traceBlob = $data->blob();
+        for ($traceIndex = 1168; $traceIndex <= 1264 && $traceIndex < $traceCount; $traceIndex++) {
             $traceNext = ($traceIndex + 1 < $traceCount) ? $traceOffsets[$traceIndex + 1] : $data->size();
-            echo 'STAGE2_DATA_EARLY_DETAIL:' . $traceIndex . ':' . $traceNames[$traceIndex] . ':' .
-                $traceOffsets[$traceIndex] . ':' . ($traceNext - $traceOffsets[$traceIndex]) . "\n";
+            $traceSize = $traceNext - $traceOffsets[$traceIndex];
+            $traceSample = substr($traceBlob, $traceOffsets[$traceIndex], min($traceSize, 128));
+            echo 'STAGE2_DATA_DIVERGENCE_DETAIL:' . $traceIndex . ':' . $traceNames[$traceIndex] . ':' .
+                $traceOffsets[$traceIndex] . ':' . $traceSize . ':' . bin2hex($traceSample) . "\n";
         }
         for ($traceIndex = 28784; $traceIndex <= 28800 && $traceIndex < $traceCount; $traceIndex++) {
             $traceNext = ($traceIndex + 1 < $traceCount) ? $traceOffsets[$traceIndex + 1] : $data->size();

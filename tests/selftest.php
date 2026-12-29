@@ -12880,7 +12880,12 @@ for ($spin = 0; $spin < 1000 && $ready < 2; $spin++) Thread::sleep(1);
 $mutex->lock();
 $cv->notifyOne();
 $mutex->unlock();
-Thread::sleep(3);
+// Wait for the first notification to be observed instead of assuming a
+// fixed 3 ms scheduling window. The wait remains bounded by the workers'
+// 1000 ms condition-variable timeout, so a lost notification still fails.
+for ($spin = 0; $spin < 1000 && count($woke) < 1; $spin++) {
+    Thread::sleep(1);
+}
 $afterOne = count($woke);
 $mutex->lock();
 $cv->notifyAll();
