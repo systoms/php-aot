@@ -860,6 +860,8 @@ final class FsMetaRuntime
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
         $asm->subImm(X64::RSP, 128);
+        $asm->movToBp(-16, X64::RDX);               // mtime
+        $asm->movToBp(-24, X64::R8);                // atime
         $asm->movRR(X64::RSI, X64::RCX);
         $asm->lea(X64::RSI, X64::RSI, 16);          // path
         $asm->movImm(X64::RDI, -100);               // AT_FDCWD

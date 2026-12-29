@@ -66,7 +66,14 @@ $gh = get_headers('http://127.0.0.1:' . $httpPort . '/hello', 1);
 echo 'gh=' . $gh[0] . ':' . $gh['X-Test'] . '|';
 
 $ws = new WebSocketClient();
-echo 'wsconn=' . ($ws->connect('ws://127.0.0.1:' . $wsPort . '/chat') ? 'T' : 'F') . '|';
+// The server binds the WebSocket port only after finishing the HTTP phase.
+$wsOk = false;
+for ($try = 0; $try < 20; $try++) {
+    $wsOk = $ws->connect('ws://127.0.0.1:' . $wsPort . '/chat');
+    if ($wsOk) break;
+    usleep(50000);
+}
+echo 'wsconn=' . ($wsOk ? 'T' : 'F') . '|';
 $ws->send('hi-ws');
 $m = $ws->recv();
 echo 'ws=' . $m['type'] . ':' . $m['data'] . '|';

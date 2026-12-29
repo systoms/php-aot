@@ -1875,6 +1875,16 @@ function gethostbyaddr($ip) {
 function gethostname() {
     $h = getenv('COMPUTERNAME');
     if ($h === false || $h === '') $h = getenv('HOSTNAME');
+    if ($h === false || $h === '') {
+        // Linux CI containers often export neither HOSTNAME nor COMPUTERNAME.
+        if (file_exists('/etc/hostname')) {
+            $txt = __aot_file_read('/etc/hostname');
+            if (is_string($txt)) {
+                $name = trim($txt);
+                if ($name !== '') return $name;
+            }
+        }
+    }
     return ($h === false) ? '' : $h;
 }
 AOT_NET;

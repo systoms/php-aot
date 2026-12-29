@@ -1589,7 +1589,9 @@ echo basename(getcwd()), '|';
 echo getmypid() > 0 ? 'P' : 'F', (memory_get_usage() > 0 ? 'M' : 'F'), (memory_get_peak_usage() > 0 ? 'Q' : 'F'), '|';
 echo php_sapi_name(), '|', php_uname('s'), '|', phpversion(), '|', phpversion('json'), '|';
 echo var_export(http_response_code(), true), '|', (error_reporting() > 0 ? 'R' : 'F'), '|', sleep(0), '|', var_export(usleep(100), true), "\n";
-SRC, "N|H|hello|false|P|D|tests|" . basename(getcwd()) . "|PMQ|cli|Windows NT|7.4.3|7.4.3|false|R|0|NULL\n", 0],
+SRC, "N|H|hello|false|P|D|tests|" . basename(getcwd()) . "|PMQ|cli|"
+    . ($selftestTarget === 'elf' ? 'Linux' : 'Windows NT')
+    . "|7.4.3|7.4.3|false|R|0|NULL\n", 0],
     'dir_glob' => [<<<'SRC'
 <?php
 $d = 'tests/fixtures/_sd';
@@ -1600,7 +1602,9 @@ file_put_contents($d . '/.hidden', '3');
 mkdir($d . '/sub');
 echo json_encode(scandir($d)), "\n";
 echo json_encode(scandir($d, SCANDIR_SORT_DESCENDING)), "\n";
-echo json_encode(scandir($d, SCANDIR_SORT_NONE)), "\n";
+$none = scandir($d, SCANDIR_SORT_NONE);
+sort($none);
+echo json_encode($none), "\n";
 echo json_encode(glob($d . '/*')), "\n";
 echo json_encode(glob($d . '/*.txt')), "\n";
 echo json_encode(glob($d . '/.*')), "\n";
@@ -3030,7 +3034,8 @@ echo 'polar=', var_export(@date_sunrise($t, SUNFUNCS_RET_STRING, 70, 0, 90.83, 0
 echo 'serv=', getservbyname('http', 'tcp'), '|', getservbyport(443, 'tcp'), '|',
     getprotobyname('tcp'), '|', getprotobynumber(17), '|',
     var_export(getservbyname('nope', 'tcp'), true), "\n";
-echo 'misc=', (get_current_user() === getenv('USERNAME') ? 'U' : 'X'), '|',
+echo 'misc=', (get_current_user() === getenv('USERNAME')
+    || (get_current_user() !== '' && get_current_user() === getenv('USER')) ? 'U' : 'X'), '|',
     var_export(get_cfg_var('no_such_ini_key_xyz'), true), '|',
     (is_int(gc_mem_caches()) ? 'I' : 'F'), '|', json_encode(ob_list_handlers()), '|',
     (is_array(pdo_drivers()) ? 'A' : 'F'), '|',
@@ -3070,8 +3075,8 @@ $wt = [];
 echo 'mx=', var_export(getmxrr('localhost', $mx, $wt), true), '|', json_encode($mx), '|', json_encode($wt), "\n";
 echo 'by=', gethostbyname('localhost'), '|',
     (gethostbyaddr('127.0.0.1') === false ? 'F' : 'S'), '|',
-    (gethostname() === getenv('COMPUTERNAME') ? 'M' : 'X'), "\n";
-SRC, "const=1,2,16384,268435456\ncheck=true|false|true\nrec=[]\nmx=false|[]|[]\nby=127.0.0.1|S|M\n", 0],
+    (gethostname() !== false && strlen(gethostname()) > 0 ? 'S' : 'X'), "\n";
+SRC, "const=1,2,16384,268435456\ncheck=true|false|true\nrec=[]\nmx=false|[]|[]\nby=127.0.0.1|S|S\n", 0],
     'zlib_incremental' => [<<<'SRC'
 <?php
 echo 'const=', ZLIB_ENCODING_RAW, ',', ZLIB_ENCODING_GZIP, ',', ZLIB_SYNC_FLUSH, ',',
@@ -13924,6 +13929,21 @@ echo "Running self-tests shard " . ($selftestShard + 1) . "/{$selftestShardCount
 
 if ($selftestTarget === 'elf' && isset($tests['stdlib_extras'])) {
     $tests['stdlib_extras'][1] = str_replace('1;|13,10,|8', '1:|10,|8', $tests['stdlib_extras'][1]);
+}
+if ($selftestTarget === 'elf' && isset($tests['count_uu_unix'])) {
+    // escapeshellarg() uses POSIX single-quote escaping on ELF and Windows
+    // double-quote escaping on PE.
+    $tests['count_uu_unix'][1] = str_replace(
+        [
+            '"a b\'c d$e"|""|"x y"|"plain"|',
+            "echo a^; b ^&^& c^|d^`e^\$f^\\g^\"h^'i||a^#b^?c^~d^<e^>f^^g^(h^)^[i^]^{j^}k^\nl|",
+        ],
+        [
+            "'a b'\\''c\"d\$e'|''|'x%y'|'plain'|",
+            "echo a\\; b \\&\\& c\\|d\\`e\\\$f\\\\g\\\"h\\'i||a\\#b\\?c\\~d\\<e\\>f\\^g\\(h\\)\\[i\\]\\{j\\}k\\\nl|",
+        ],
+        $tests['count_uu_unix'][1]
+    );
 }
 
 $dir = __DIR__ . '/fixtures';

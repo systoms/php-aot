@@ -12248,13 +12248,19 @@ function escapeshellarg($arg) {
 }
 function escapeshellcmd($command) {
     $s = '' . $command;
-    $specials = "\n!\"#$%&'()*;<>?[\\]^`{|}~";
+    if (DIRECTORY_SEPARATOR === '\\') {
+        $specials = "\n!\"#$%&'()*;<>?[\\]^`{|}~";
+        $escape = '^';
+    } else {
+        $specials = "\n\"#$&'()*;<>?[\\]^`{|}~";
+        $escape = '\\';
+    }
     $out = '';
     $n = strlen($s);
     for ($i = 0; $i < $n; $i++) {
         $c = $s[$i];
         if (strpos($specials, $c) !== false) {
-            $out = $out . '^' . $c;
+            $out = $out . $escape . $c;
         } else {
             $out = $out . $c;
         }
