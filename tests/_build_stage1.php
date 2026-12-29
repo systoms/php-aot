@@ -52,12 +52,18 @@ if ($os === 'elf') {
 }
 
 $rc = new ReflectionClass($asm);
-$pFix = $rc->getProperty('fixups'); $pFix->setAccessible(true);
-$fixups = $pFix->getValue($asm);
+$pNames = $rc->getProperty('fixupNames'); $pNames->setAccessible(true);
+$pOffsets = $rc->getProperty('fixupOffsets'); $pOffsets->setAccessible(true);
+$fixupNames = $pNames->getValue($asm);
+$fixupOffsets = $pOffsets->getValue($asm);
 $labels = $asm->labels();
-$patches = [];
-foreach ($fixups as $f) {
-    $name = $f['name'];
+$outCode = '';
+$prev = 0;
+$len = strlen($code2);
+$fixupCount = count($fixupNames);
+for ($i = 0; $i < $fixupCount; $i++) {
+    $name = $fixupNames[$i];
+    $at = $fixupOffsets[$i];
     if (isset($ov[$name])) {
         $target = $ov[$name];
     } elseif (isset($labels[$name])) {
@@ -65,14 +71,7 @@ foreach ($fixups as $f) {
     } else {
         fwrite(STDERR, "Unresolved label: $name\n"); exit(1);
     }
-    $disp = $target - (0x1000 + $f['at'] + 4);
-    $patches[$f['at']] = $disp;
-}
-ksort($patches);
-$outCode = '';
-$prev = 0;
-$len = strlen($code2);
-foreach ($patches as $at => $disp) {
+    $disp = $target - (0x1000 + $at + 4);
     if ($at < $prev) { fwrite(STDERR, "overlapping patch at $at\n"); exit(1); }
     if ($at > $prev) $outCode .= substr($code2, $prev, $at - $prev);
     $outCode .= pack('V', $disp & 0xFFFFFFFF);
@@ -85,4 +84,4 @@ if ($os === 'elf') {
     $exe = \Aot\Backend\PE::build($outCode, $imports, $data->blob(), $layout['iatRvas'], $labels['_start']);
 }
 file_put_contents('E:/study/aot/' . $out, $exe);
-fprintf(STDERR, "BUILT %s bytes=%d fixups=%d time=%.1fs\n", $out, strlen($exe), count($patches), microtime(true) - $t0);
+fprintf(STDERR, "BUILT %s bytes=%d fixups=%d time=%.1fs\n", $out, strlen($exe), $fixupCount, microtime(true) - $t0);

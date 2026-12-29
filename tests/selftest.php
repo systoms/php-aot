@@ -1265,6 +1265,7 @@ echo json_encode(file($p, FILE_IGNORE_NEW_LINES)), "\n";
 echo json_encode(file($p, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES)), "\n";
 file_put_contents($p, "four\n", FILE_APPEND);
 echo json_encode(file($p, FILE_IGNORE_NEW_LINES)), '|', filesize($p), '|', md5_file($p), "\n";
+@unlink($p);
 SRC, "[\"one\\n\",\"two\\r\\n\",\"\\n\",\"three\"]\n[\"one\",\"two\",\"\",\"three\"]\n[\"one\",\"two\",\"three\"]\n[\"one\",\"two\",\"\",\"threefour\"]|20|24b4f5425b295cdc6b2c24801723dcdc\n", 0],
     'math_funcs' => [<<<'SRC'
 <?php
@@ -13728,6 +13729,7 @@ $mem->exec('CREATE TABLE kv (k TEXT, v INTEGER)');
 $mem->exec("INSERT INTO kv (k, v) VALUES ('x', 42)");
 echo 'mem=' . $mem->query('SELECT v FROM kv')->fetchColumn() . '|';
 echo 'drivers=' . implode(',', PDO::getAvailableDrivers());
+@unlink(__DIR__ . '/_pdo_selftest.db.items.json');
 SRC
 , 'id=3|sel=2:apple,plum|upd=1|qty=7|quote=\'O\'\'Brien\'|tx=T:2|rb=3|del=1|final=2|mem=42|drivers=sqlite', 0],
 
