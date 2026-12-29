@@ -1860,7 +1860,7 @@ function gethostbyaddr($ip) {
         }
     }
     $oct = explode('.', $addr);
-    if (count($oct) !== 4) return false;
+    if (count($oct) !== 4 || _aot_sock_parse_ipv4($addr) === false) return false;
     $qname = $oct[3] . '.' . $oct[2] . '.' . $oct[1] . '.' . $oct[0] . '.in-addr.arpa';
     $recs = _aot_dns_records($qname, 12);
     foreach ($recs as $rec) {
@@ -1869,7 +1869,8 @@ function gethostbyaddr($ip) {
             return $f['target'];
         }
     }
-    return false;
+    // PHP returns the original address when a valid IP has no PTR record.
+    return $addr;
 }
 function gethostname() {
     $h = getenv('COMPUTERNAME');

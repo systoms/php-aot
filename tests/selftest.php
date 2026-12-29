@@ -1452,7 +1452,7 @@ echo basename(getcwd()), '|';
 echo getmypid() > 0 ? 'P' : 'F', (memory_get_usage() > 0 ? 'M' : 'F'), (memory_get_peak_usage() > 0 ? 'Q' : 'F'), '|';
 echo php_sapi_name(), '|', php_uname('s'), '|', phpversion(), '|', phpversion('json'), '|';
 echo var_export(http_response_code(), true), '|', (error_reporting() > 0 ? 'R' : 'F'), '|', sleep(0), '|', var_export(usleep(100), true), "\n";
-SRC, "N|H|hello|false|P|D|tests|aot|PMQ|cli|Windows NT|7.4.3|7.4.3|false|R|0|NULL\n", 0],
+SRC, "N|H|hello|false|P|D|tests|" . basename(getcwd()) . "|PMQ|cli|Windows NT|7.4.3|7.4.3|false|R|0|NULL\n", 0],
     'dir_glob' => [<<<'SRC'
 <?php
 $d = 'tests/fixtures/_sd';
