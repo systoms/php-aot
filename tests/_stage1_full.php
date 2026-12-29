@@ -322,8 +322,35 @@ if ($timingEnabled) {
         if (strncmp($event, 'P', 1) === 0) $traceCompilePhase($event);
     };
 }
+// Optional method-level profiling to identify expensive class-method emission
+// inside P9->P10. Disabled by default; it does not affect generated output.
+if (getenv('AOT_METHOD_TIMINGS') === '1') {
+    $methodStarted = 0.0;
+    $methodName = '';
+    $methodProfile = [];
+    $compiler->traceCb = function ($event) use (&$methodStarted, &$methodName, &$methodProfile) {
+        if (strncmp($event, 'M+', 2) === 0) {
+            $methodName = substr($event, 2);
+            $methodStarted = microtime(true);
+        } elseif ($event === 'M-' && $methodStarted > 0.0) {
+            $elapsed = microtime(true) - $methodStarted;
+            if (!isset($methodProfile[$methodName])) $methodProfile[$methodName] = 0.0;
+            $methodProfile[$methodName] += $elapsed;
+            $methodStarted = 0.0;
+        }
+    };
+}
 try {
     $compiler->compileProgram($ast);
+    if (isset($methodProfile)) {
+        arsort($methodProfile, SORT_NUMERIC);
+        $shown = 0;
+        foreach ($methodProfile as $name => $seconds) {
+            echo 'AOT_METHOD_TIMING:' . $seconds . ':' . $name . ';';
+            if (++$shown >= 25) break;
+        }
+        echo 'AOT_METHOD_TIMING_COUNT:' . count($methodProfile) . ';';
+    }
 } catch (\Throwable $e) {
     echo 'CFAIL:' . $e->getMessage() . ';';
     exit(2);
