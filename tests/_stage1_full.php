@@ -276,10 +276,24 @@ foreach ($av as $a) {
 $input = isset($pos[1]) ? $pos[1] : 'tests/_stage2_target.php';
 $out = isset($pos[2]) ? $pos[2] : 'tests/_stage2.exe';
 $root = ($target === 'elf') ? '' : 'E:/study/aot/';
+$timingEnabled = (bool) getenv('AOT_COMPILE_TIMINGS');
+$compilePhase = 'START';
+$compilePhaseAt = microtime(true);
+$traceCompilePhase = function ($event) use (&$compilePhase, &$compilePhaseAt, $timingEnabled) {
+    if (!$timingEnabled) return;
+    $now = microtime(true);
+    echo 'AOT_COMPILE_PHASE:' . $compilePhase . '->' . $event . ':' .
+        ($now - $compilePhaseAt) . ';';
+    $compilePhase = $event;
+    $compilePhaseAt = $now;
+};
+$traceCompilePhase('READ');
 $code = file_get_contents($root . $input);
 if ($code === false) { echo 'NOINPUT:' . $input . ';'; exit(1); }
+$traceCompilePhase('LEXER');
 $lexer = new \PhpParser\Lexer();
 $parser = new \PhpParser\Parser\Php8($lexer);
+$traceCompilePhase('PARSE');
 try {
     $ast = $parser->parse($code);
 } catch (\Throwable $e) {
@@ -287,6 +301,7 @@ try {
     exit(2);
 }
 if ($ast === null) { echo 'PARSEFAIL;'; exit(1); }
+$traceCompilePhase('PARSED');
 $asm = new \Aot\Backend\X64();
 $data = new \Aot\Compiler\DataSection();
 $compiler = new \Aot\Compiler\Compiler($asm, $data, $target);
@@ -297,20 +312,10 @@ $realInput = $root . $input;
 $compiler->setBaseDir(dirname($realInput), $realInput);
 // Optional phase timing for the native self-host compiler. Keep this disabled
 // by default so ordinary builds and fixed-point output remain unchanged.
-if (getenv('AOT_COMPILE_TIMINGS')) {
-    $compilePhase = 'START';
-    $compilePhaseAt = microtime(true);
-    $compiler->phaseTraceCb = function ($event) use (&$compilePhase, &$compilePhaseAt) {
-        if (strncmp($event, 'P', 1) !== 0) return;
-        $now = microtime(true);
-        echo 'AOT_COMPILE_PHASE:' . $compilePhase . '->' . $event . ':' .
-            ($now - $compilePhaseAt) . ';';
-        // Native self-hosted builds may fully buffer stdout when connected to
-        // the Actions log pipe. Flush each phase so long compiles expose their
-        // current phase before the job timeout.
-        fflush(STDOUT);
-        $compilePhase = $event;
-        $compilePhaseAt = $now;
+$traceCompilePhase('COMPILER_SETUP');
+if ($timingEnabled) {
+    $compiler->phaseTraceCb = function ($event) use ($traceCompilePhase) {
+        if (strncmp($event, 'P', 1) === 0) $traceCompilePhase($event);
     };
 }
 try {
