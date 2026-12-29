@@ -116,6 +116,8 @@ final class Compiler
     private $cachedParser = null;
     /** @var callable|null optional debug hook between compile phases */
     public $traceCb = null;
+    /** @var callable|null phase-only debug hook; does not enable expression profiling */
+    public $phaseTraceCb = null;
     /** @var string|null logical path of the file being compiled (for __FILE__) */
     private $sourceFile = null;
     /** @var string name visible to __FUNCTION__ in the routine being emitted */
@@ -478,21 +480,26 @@ final class Compiler
         // here before invoking a static method, so `new static` inside a static
         // method (which has no $this) can allocate the correct runtime class.
         $this->data->add(str_repeat("\0", 8), '__aot_lsb_class');
+        $pt = $this->phaseTraceCb; if ($pt !== null) $pt('P0');
         $tc = $this->traceCb; if ($tc !== null) $tc('P0');
         $ast = $this->resolveNamespaces($ast);
         foreach ($ast as $node) {
             if ($node instanceof Node) $this->annotateIncludes($node, $this->baseDir);
         }
+        $pt = $this->phaseTraceCb; if ($pt !== null) $pt('P1');
         $tc = $this->traceCb; if ($tc !== null) $tc('P1');
         $ast = $this->expandIncludes($ast, $this->baseDir);
+        $pt = $this->phaseTraceCb; if ($pt !== null) $pt('P2');
         $tc = $this->traceCb; if ($tc !== null) $tc('P2');
         $ast = $this->injectBuiltinExceptions($ast);
         $this->collectGlobalVars($ast);
         $ast = $this->rewriteGlobalsSuperglobal($ast);
         $ast = $this->rewriteAnonymousClasses($ast);
         $this->validateReturnContracts($ast);
+        $pt = $this->phaseTraceCb; if ($pt !== null) $pt('P3');
         $tc = $this->traceCb; if ($tc !== null) $tc('P3');
         $this->mainAst = $ast;
+        $pt = $this->phaseTraceCb; if ($pt !== null) $pt('P3g');
         $tc = $this->traceCb; if ($tc !== null) $tc('P3g');
 
         $this->collectDeclarations($ast);
@@ -504,9 +511,11 @@ final class Compiler
         foreach ($this->functions as $lower => $label) {
             if (isset($dynamicNames[$lower])) $this->dynamicCallableFunctions[$lower] = $label;
         }
+        $pt = $this->phaseTraceCb; if ($pt !== null) $pt('P4');
         $tc = $this->traceCb; if ($tc !== null) $tc('P4');
         $this->collectDefineConsts($ast);
         $this->scanMethodsNeedingLsb();
+        $pt = $this->phaseTraceCb; if ($pt !== null) $pt('P5');
         $tc = $this->traceCb; if ($tc !== null) $tc('P5');
 
         // Register the built-in library. A user function with the same name
@@ -540,11 +549,13 @@ final class Compiler
             }
         }
 
+        $pt = $this->phaseTraceCb; if ($pt !== null) $pt('P6');
         $tc = $this->traceCb; if ($tc !== null) $tc('P6');
         // Resolved __destruct vtable slot for the runtime last-owner
         // finalizer (-1 when no class declares a destructor).
         $this->data->add(pack('q', $this->methodSlots['__destruct'] ?? -1), '__aot_dtor_slot');
         Runtime::emit($this->asm, $this->data, $this->target);
+        $pt = $this->phaseTraceCb; if ($pt !== null) $pt('P7');
         $tc = $this->traceCb; if ($tc !== null) $tc('P7');
 
         // User functions first.
@@ -553,6 +564,7 @@ final class Compiler
                 $this->emitUserFunction($node);
             }
         }
+        $pt = $this->phaseTraceCb; if ($pt !== null) $pt('P8');
         $tc = $this->traceCb; if ($tc !== null) $tc('P8');
         foreach ($stdlibToEmit as $fn) {
             $tc = $this->traceCb; if ($tc !== null) $tc('F:' . $fn->name->toString());
@@ -561,6 +573,7 @@ final class Compiler
         // The standard-library AST is no longer needed once its reachable
         // function bodies have been emitted.
         unset($sf, $stdlibReachable, $stdlibToEmit, $fn);
+        $pt = $this->phaseTraceCb; if ($pt !== null) $pt('P9');
         $tc = $this->traceCb; if ($tc !== null) $tc('P9');
 
         // Class methods. Inherited methods keep the declaring class as owner,
@@ -579,6 +592,7 @@ final class Compiler
         // (and its AST nodes) alive even after the metadata arrays are cleared.
         unset($info, $meta);
 
+        $pt = $this->phaseTraceCb; if ($pt !== null) $pt('P10');
         $tc = $this->traceCb; if ($tc !== null) $tc('P10');
         $this->scope = new Scope('main');
         $this->emitUserMain();
@@ -587,6 +601,7 @@ final class Compiler
         // leave the same top-level tree reachable until this method returns.
         $this->mainAst = [];
         unset($ast, $node);
+        $pt = $this->phaseTraceCb; if ($pt !== null) $pt('P11');
         $tc = $this->traceCb; if ($tc !== null) $tc('P11');
 
         // Closure bodies may themselves create closures -> drain the queue.
@@ -606,6 +621,7 @@ final class Compiler
         $this->emitStaticInit();
         $this->emitEntryPoint();
         $this->emitDispatchTables();
+        $pt = $this->phaseTraceCb; if ($pt !== null) $pt('P12');
         $tc = $this->traceCb; if ($tc !== null) $tc('P12');
 
         // Code and data sections now contain the complete output. Release

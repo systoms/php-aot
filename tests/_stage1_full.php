@@ -300,7 +300,7 @@ $compiler->setBaseDir(dirname($realInput), $realInput);
 if (getenv('AOT_COMPILE_TIMINGS')) {
     $compilePhase = 'START';
     $compilePhaseAt = microtime(true);
-    $compiler->traceCb = function ($event) use (&$compilePhase, &$compilePhaseAt) {
+    $compiler->phaseTraceCb = function ($event) use (&$compilePhase, &$compilePhaseAt) {
         if (strncmp($event, 'P', 1) !== 0) return;
         $now = microtime(true);
         echo 'AOT_COMPILE_PHASE:' . $compilePhase . '->' . $event . ':' .

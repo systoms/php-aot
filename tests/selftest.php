@@ -251,6 +251,20 @@ if ($statementTimingStack !== []
 }
 unset($statementTimingStack, $statementTimingTotals, $statementTimingException);
 
+// Phase-only tracing must not enable the per-expression trace callback.
+$phaseTraceCompiler = new Compiler(new X64(), new DataSection());
+$phaseTraceMarkers = [];
+$phaseTraceCompiler->phaseTraceCb = function (string $event) use (&$phaseTraceMarkers): void {
+    $phaseTraceMarkers[] = $event;
+};
+$phaseTraceAst = (new ParserFactory())->createForNewestSupportedVersion()->parse('<?php $phaseProbe = 1;');
+$phaseTraceCompiler->compileProgram($phaseTraceAst);
+if ($phaseTraceCompiler->traceCb !== null
+    || $phaseTraceMarkers !== ['P0', 'P1', 'P2', 'P3', 'P3g', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9', 'P10', 'P11', 'P12']) {
+    throw new RuntimeException('Phase-only compiler tracing enabled expression tracing or missed a phase');
+}
+unset($phaseTraceCompiler, $phaseTraceMarkers, $phaseTraceAst);
+
 // By-reference returns compile through the reference-result ABI.
 foreach ([
     '<?php function &referenceFunction() { $value = 1; return $value; }',
