@@ -124,6 +124,11 @@ $compiler->compileProgram($ast);
             out('AOT_DATA_CHECKPOINT:' . $traceIndex . ':' . $traceNames[$traceIndex] . ':' .
                 $traceOffsets[$traceIndex] . ':' . ($traceNext - $traceOffsets[$traceIndex]));
         }
+        for ($traceIndex = 18928; $traceIndex <= 18960 && $traceIndex < $traceCount; $traceIndex++) {
+            $traceNext = ($traceIndex + 1 < $traceCount) ? $traceOffsets[$traceIndex + 1] : $data->size();
+            out('AOT_DATA_EARLY_DETAIL:' . $traceIndex . ':' . $traceNames[$traceIndex] . ':' .
+                $traceOffsets[$traceIndex] . ':' . ($traceNext - $traceOffsets[$traceIndex]));
+        }
         for ($traceIndex = 28784; $traceIndex <= 28800 && $traceIndex < $traceCount; $traceIndex++) {
             $traceNext = ($traceIndex + 1 < $traceCount) ? $traceOffsets[$traceIndex + 1] : $data->size();
             out('AOT_DATA_DETAIL:' . $traceIndex . ':' . $traceNames[$traceIndex] . ':' .
