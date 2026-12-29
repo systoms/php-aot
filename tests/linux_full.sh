@@ -6,15 +6,16 @@
 #   php -d memory_limit=2048M bin/aot compile \
 #       tests/_stage1_full.php -o tests/_stage1_linux --target linux
 #
-#   bash tests/linux_full.sh            # self-hosting fixed point (no PHP needed in WSL)
-#   bash tests/linux_full.sh selftest   # also run the suite (needs PHP in WSL)
+#   bash tests/linux_full.sh               # self-hosting fixed point (no PHP needed in WSL)
+#   bash tests/linux_full.sh selftest      # also run the suite (needs PHP in WSL)
+#   bash tests/linux_full.sh selftest-only # skip fixed point, run only the suite
 set -Eeuo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
 PHP=${PHP:-php}
 MODE=${1:-}
-if [[ $# -gt 1 || ( -n "$MODE" && "$MODE" != "selftest" ) ]]; then
-  echo "Usage: $0 [selftest]" >&2
+if [[ $# -gt 1 || ( -n "$MODE" && "$MODE" != "selftest" && "$MODE" != "selftest-only" ) ]]; then
+  echo "Usage: $0 [selftest|selftest-only]" >&2
   exit 2
 fi
 
@@ -29,19 +30,21 @@ STAGE1=tests/_stage1_linux
 STAGE2=tests/_stage2_linux
 STAGE3=tests/_stage3_linux
 
-if [[ ! -s "$STAGE1" ]]; then
-  echo "$STAGE1 not found or empty. Build it on the Windows host first:" >&2
-  echo "  php -d memory_limit=2048M bin/aot compile tests/_stage1_full.php -o $STAGE1 --target linux" >&2
-  exit 1
-fi
-if [[ ! -x "$STAGE1" ]]; then
-  chmod +x "$STAGE1"
-fi
+if [[ "$MODE" != "selftest-only" ]]; then
+  if [[ ! -s "$STAGE1" ]]; then
+    echo "$STAGE1 not found or empty. Build it on the Windows host first:" >&2
+    echo "  php -d memory_limit=2048M bin/aot compile tests/_stage1_full.php -o $STAGE1 --target linux" >&2
+    exit 1
+  fi
+  if [[ ! -x "$STAGE1" ]]; then
+    chmod +x "$STAGE1"
+  fi
 
-# Never allow stale outputs from an earlier run to participate in verification.
-rm -f "$STAGE2" "$STAGE3"
+  # Never allow stale outputs from an earlier run to participate in verification.
+  rm -f "$STAGE2" "$STAGE3"
 
-SOURCE="$PWD/tests/_stage1_full.php"
+  SOURCE="$PWD/tests/_stage1_full.php"
+fi
 
 run_compiler() {
   local compiler=$1 output=$2 label=$3
@@ -51,10 +54,14 @@ run_compiler() {
     compiler_args+=(--timings)
   fi
   echo "    building $label"
+  local -a cmd_prefix=()
+  if command -v timeout >/dev/null 2>&1; then
+    cmd_prefix=(timeout 600)
+  fi
   if [[ "${AOT_GDB_ON_CRASH:-0}" == "1" ]] && command -v gdb >/dev/null 2>&1; then
     # Run the native self-host compiler under gdb in CI so a regression gives
     # an actionable native backtrace instead of only exit status 139.
-    gdb --quiet --batch \
+    "${cmd_prefix[@]}" gdb --quiet --batch \
       -ex "set pagination off" \
       -ex "set confirm off" \
       -ex 'define hook-stop' \
@@ -70,7 +77,7 @@ run_compiler() {
     if [[ "${AOT_GDB_ON_CRASH:-0}" == "1" ]]; then
       echo "WARNING: gdb is unavailable; running without a native backtrace" >&2
     fi
-    "$compiler" "${compiler_args[@]}" "$SOURCE" "$output"
+    "${cmd_prefix[@]}" "$compiler" "${compiler_args[@]}" "$SOURCE" "$output"
   fi
   if [[ ! -s "$output" ]]; then
     echo "ERROR: $label was not produced or is empty: $output" >&2
@@ -80,28 +87,30 @@ run_compiler() {
   echo "    $label elapsed_seconds=$((SECONDS - started))"
 }
 
-echo "=== 1) Self-hosting fixed point (stage1 -> stage2) ==="
-run_compiler "./$STAGE1" "$STAGE2" "stage2_linux"
-echo "    stage2_linux bytes=$(wc -c < "$STAGE2")"
-if ! cmp -s "$STAGE1" "$STAGE2"; then
-  echo "FIXED POINT MISMATCH (stage1 != stage2)" >&2
-  echo "stage1 bytes=$(wc -c < "$STAGE1") sha256=$(sha256sum "$STAGE1" | cut -d' ' -f1)" >&2
-  echo "stage2 bytes=$(wc -c < "$STAGE2") sha256=$(sha256sum "$STAGE2" | cut -d' ' -f1)" >&2
-  echo "first differing byte positions (1-based):" >&2
-  cmp -l "$STAGE1" "$STAGE2" | head -n 12 >&2 || true
-  exit 1
-fi
-echo "FIXED POINT OK: stage1 == stage2 (byte-identical)"
+if [[ "$MODE" != "selftest-only" ]]; then
+  echo "=== 1) Self-hosting fixed point (stage1 -> stage2) ==="
+  run_compiler "./$STAGE1" "$STAGE2" "stage2_linux"
+  echo "    stage2_linux bytes=$(wc -c < "$STAGE2")"
+  if ! cmp -s "$STAGE1" "$STAGE2"; then
+    echo "FIXED POINT MISMATCH (stage1 != stage2)" >&2
+    echo "stage1 bytes=$(wc -c < "$STAGE1") sha256=$(sha256sum "$STAGE1" | cut -d' ' -f1)" >&2
+    echo "stage2 bytes=$(wc -c < "$STAGE2") sha256=$(sha256sum "$STAGE2" | cut -d' ' -f1)" >&2
+    echo "first differing byte positions (1-based):" >&2
+    cmp -l "$STAGE1" "$STAGE2" | head -n 12 >&2 || true
+    exit 1
+  fi
+  echo "FIXED POINT OK: stage1 == stage2 (byte-identical)"
 
-echo "=== 2) stage2 -> stage3 (reproducibility) ==="
-run_compiler "./$STAGE2" "$STAGE3" "stage3_linux"
-if ! cmp -s "$STAGE2" "$STAGE3"; then
-  echo "FIXED POINT MISMATCH (stage2 != stage3)" >&2
-  exit 1
+  echo "=== 2) stage2 -> stage3 (reproducibility) ==="
+  run_compiler "./$STAGE2" "$STAGE3" "stage3_linux"
+  if ! cmp -s "$STAGE2" "$STAGE3"; then
+    echo "FIXED POINT MISMATCH (stage2 != stage3)" >&2
+    exit 1
+  fi
+  echo "FIXED POINT OK: stage2 == stage3 (byte-identical)"
 fi
-echo "FIXED POINT OK: stage2 == stage3 (byte-identical)"
 
-if [[ "$MODE" == "selftest" ]]; then
+if [[ "$MODE" == "selftest" || "$MODE" == "selftest-only" ]]; then
   echo "=== 3) selftest (ELF backend, needs PHP in WSL) ==="
   if ! command -v "$PHP" >/dev/null 2>&1; then
     echo "ERROR: PHP executable not found: $PHP" >&2
@@ -117,9 +126,14 @@ if [[ "$MODE" == "selftest" ]]; then
   logs=$(mktemp -d)
   pids=()
   failed=0
+  selftest_started=$SECONDS
   echo "Running Linux self-tests with $shard_count parallel shards"
   for ((i = 0; i < shard_count; i++)); do
-    "$PHP" tests/selftest.php --target=linux "--shard=$i/$shard_count" >"$logs/shard-$i.stdout" 2>"$logs/shard-$i.stderr" &
+    if command -v timeout >/dev/null 2>&1; then
+      timeout 300 "$PHP" tests/selftest.php --target=linux "--shard=$i/$shard_count" >"$logs/shard-$i.stdout" 2>"$logs/shard-$i.stderr" &
+    else
+      "$PHP" tests/selftest.php --target=linux "--shard=$i/$shard_count" >"$logs/shard-$i.stdout" 2>"$logs/shard-$i.stderr" &
+    fi
     pids+=( "$!" )
   done
   for ((i = 0; i < shard_count; i++)); do
@@ -134,6 +148,7 @@ if [[ "$MODE" == "selftest" ]]; then
     cat "$logs/shard-$i.stderr" >&2
   done
   rm -rf "$logs"
+  echo "    selftest elapsed_seconds=$((SECONDS - selftest_started))"
   if (( failed != 0 )); then
     echo "ERROR: one or more Linux self-test shards failed" >&2
     exit 1

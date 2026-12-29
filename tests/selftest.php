@@ -19,6 +19,7 @@ use PhpParser\ParserFactory;
 $selftestTarget = 'pe';
 $selftestShard = 0;
 $selftestShardCount = 1;
+$selftestShardExplicit = false;
 $selftestTimingEnabled = getenv('AOT_SELFTEST_TIMINGS') === '1';
 $selftestStartedAt = microtime(true);
 $selftestTimings = [];
@@ -35,6 +36,7 @@ for ($i = 1; $i < $argc; $i++) {
     } elseif (strncmp($argv[$i], '--target=', 9) === 0) {
         $t = strtolower(substr($argv[$i], 9));
     } elseif (strncmp($argv[$i], '--shard=', 8) === 0) {
+        $selftestShardExplicit = true;
         $parts = explode('/', substr($argv[$i], 8), 2);
         if (count($parts) !== 2 || !ctype_digit($parts[0]) || !ctype_digit($parts[1])) {
             fwrite(STDERR, "ERROR: invalid --shard value; expected INDEX/COUNT\\n");
@@ -48,6 +50,103 @@ for ($i = 1; $i < $argc; $i++) {
         }
     }
     if ($t === 'linux' || $t === 'elf') $selftestTarget = 'elf';
+}
+
+// Full-suite runs shard themselves across independent PHP workers by default.
+// Each fixture compiles and launches its own executable, so serial execution
+// wastes most of the available CPU. Explicit --shard= workers (CI) and
+// AOT_SELFTEST_SHARDS=1 bypass this dispatcher to avoid recursion.
+if (!$selftestShardExplicit) {
+    $shardsEnv = getenv('AOT_SELFTEST_SHARDS');
+    if ($shardsEnv === false || $shardsEnv === '') {
+        $cpuCount = (int) (getenv('NUMBER_OF_PROCESSORS') ?: 0);
+        if ($cpuCount < 1) {
+            $cpuInfo = @file_get_contents('/proc/cpuinfo');
+            $cpuCount = $cpuInfo !== false ? max(1, substr_count($cpuInfo, "processor\t:")) : 4;
+        }
+        $shardCount = min(8, max(1, $cpuCount));
+    } else {
+        $shardCount = min(32, max(1, (int) $shardsEnv));
+    }
+    $tmpDir = $shardCount > 1
+        ? sys_get_temp_dir() . '/aot_selftest_' . getmypid()
+        : null;
+    if ($shardCount > 1 && !@mkdir($tmpDir, 0700, true)) {
+        $shardCount = 1;
+        $tmpDir = null;
+    }
+    if ($shardCount > 1) {
+        $childArgs = [PHP_BINARY, __FILE__];
+        for ($i = 1; $i < $argc; $i++) {
+            if ($argv[$i] === '--target' && isset($argv[$i + 1])) {
+                $childArgs[] = '--target';
+                $childArgs[] = $argv[$i + 1];
+                $i++;
+            } elseif (strncmp($argv[$i], '--target=', 9) === 0) {
+                $childArgs[] = $argv[$i];
+            }
+        }
+        $parallelStartedAt = microtime(true);
+        $workers = [];
+        $parallelUnavailable = false;
+        for ($i = 0; $i < $shardCount; $i++) {
+            $cmd = $childArgs;
+            $cmd[] = '--shard=' . $i . '/' . $shardCount;
+            $stdoutPath = $tmpDir . '/shard-' . $i . '.out';
+            $stderrPath = $tmpDir . '/shard-' . $i . '.err';
+            $desc = [
+                0 => ['pipe', 'r'],
+                1 => ['file', $stdoutPath, 'w'],
+                2 => ['file', $stderrPath, 'w'],
+            ];
+            $pipes = [];
+            $proc = @proc_open($cmd, $desc, $pipes);
+            if (!is_resource($proc)) {
+                if ($i === 0) {
+                    // PHP_BINARY may not be directly launchable (e.g. a wrapper
+                    // around the dynamic loader). Fall back to a serial run.
+                    $parallelUnavailable = true;
+                    break;
+                }
+                fwrite(STDERR, "ERROR: could not start selftest shard " . ($i + 1) . "/{$shardCount}\n");
+                foreach ($workers as $started) {
+                    proc_terminate($started['proc']);
+                    proc_close($started['proc']);
+                    @unlink($started['out']);
+                    @unlink($started['err']);
+                }
+                @rmdir($tmpDir);
+                exit(1);
+            }
+            fclose($pipes[0]);
+            $workers[] = [
+                'proc' => $proc,
+                'index' => $i,
+                'out' => $stdoutPath,
+                'err' => $stderrPath,
+            ];
+        }
+        if ($parallelUnavailable) {
+            @rmdir($tmpDir);
+        } else {
+            $failed = 0;
+            foreach ($workers as $worker) {
+                $code = proc_close($worker['proc']);
+                $out = is_file($worker['out']) ? file_get_contents($worker['out']) : '';
+                $err = is_file($worker['err']) ? file_get_contents($worker['err']) : '';
+                echo "=== Self-test shard " . ($worker['index'] + 1) . "/{$shardCount} ===\n";
+                if ($out !== '') echo $out;
+                if ($err !== '') fwrite(STDERR, $err);
+                if ($code !== 0) $failed = 1;
+                @unlink($worker['out']);
+                @unlink($worker['err']);
+            }
+            @rmdir($tmpDir);
+            echo sprintf("SELFTEST_PARALLEL shards=%d elapsed=%.3fs\n",
+                $shardCount, microtime(true) - $parallelStartedAt);
+            exit($failed);
+        }
+    }
 }
 
 if ($selftestShard === 0) {
@@ -548,12 +647,26 @@ function runExe(string $exePath, string $target = 'pe', array $args = []): array
         @chmod($exePath, 0755);
     }
     $outFile = $exePath . '.out';
-    $cmd = escapeshellarg($exePath);
+    // Launch directly without cmd.exe/sh: array command + one shared output
+    // handle preserves the previous `> out 2>&1` semantics at lower cost.
+    $cmd = [$exePath];
     foreach ($args as $arg) {
-        $cmd .= ' ' . escapeshellarg((string) $arg);
+        $cmd[] = (string) $arg;
     }
-    $cmd .= ' > ' . escapeshellarg($outFile) . ' 2>&1';
-    passthru($cmd, $code);
+    $outHandle = fopen($outFile, 'wb');
+    if ($outHandle === false) {
+        throw new \RuntimeException("could not open output file {$outFile}");
+    }
+    $desc = [0 => ['pipe', 'r'], 1 => $outHandle, 2 => $outHandle];
+    $pipes = [];
+    $proc = proc_open($cmd, $desc, $pipes);
+    if (!is_resource($proc)) {
+        fclose($outHandle);
+        throw new \RuntimeException("could not launch {$exePath}");
+    }
+    fclose($pipes[0]);
+    $code = proc_close($proc);
+    fclose($outHandle);
     $out = is_file($outFile) ? file_get_contents($outFile) : '';
     @unlink($outFile);
     // Normalize CRLF to LF for portable comparison.
@@ -13088,7 +13201,7 @@ $release = new Atomic(0);
 $finished = new Atomic(0);
 $abandoned = new Thread(function() use ($ready, $release, $finished) {
     $ready->set(1);
-    while ($release->get() === 0) {
+    for ($spin = 0; $spin < 2000 && $release->get() === 0; $spin++) {
         Thread::sleep(1);
     }
     echo "B";
@@ -13096,12 +13209,12 @@ $abandoned = new Thread(function() use ($ready, $release, $finished) {
 });
 $abandoned->start();
 unset($abandoned);
-while ($ready->get() === 0) {
+for ($spin = 0; $spin < 2000 && $ready->get() === 0; $spin++) {
     Thread::sleep(1);
 }
 echo "A";
 $release->set(1);
-while ($finished->get() === 0) {
+for ($spin = 0; $spin < 2000 && $finished->get() === 0; $spin++) {
     Thread::sleep(1);
 }
 SRC
@@ -13941,6 +14054,57 @@ foreach ($errorTests as $name => [$src, $needle]) {
     }
 }
 
+/**
+ * Read stdout/stderr of a child process with a hard deadline so a hung
+ * fixture cannot stall the whole CI job forever.
+ *
+ * @return array{0:string,1:string,2:bool} [stdout, stderr, timedOut]
+ */
+function collectProcOutputWithTimeout(array $pipes, $proc, float $timeoutSeconds = 30.0): array
+{
+    $out = '';
+    $err = '';
+    $streams = [1 => $pipes[1], 2 => $pipes[2]];
+    foreach ($streams as $stream) stream_set_blocking($stream, false);
+    $deadline = microtime(true) + $timeoutSeconds;
+    $timedOut = false;
+    while ($streams !== []) {
+        $read = array_values($streams);
+        $write = null;
+        $except = null;
+        $remaining = $deadline - microtime(true);
+        if ($remaining <= 0) {
+            $timedOut = true;
+            proc_terminate($proc);
+            break;
+        }
+        $tvSec = (int) floor($remaining);
+        $tvUsec = (int) (($remaining - $tvSec) * 1000000);
+        $ready = @stream_select($read, $write, $except, $tvSec, $tvUsec);
+        if ($ready === false) break;
+        if ($ready === 0) {
+            $timedOut = true;
+            proc_terminate($proc);
+            break;
+        }
+        foreach ($read as $stream) {
+            $chunk = fread($stream, 65536);
+            if ($chunk !== false && $chunk !== '') {
+                if ($stream === $pipes[1]) $out .= $chunk;
+                else $err .= $chunk;
+            }
+        }
+        foreach ($streams as $idx => $stream) {
+            if (feof($stream)) {
+                fclose($stream);
+                unset($streams[$idx]);
+            }
+        }
+    }
+    foreach ($streams as $stream) fclose($stream);
+    return [$out, $err, $timedOut];
+}
+
 // End-to-end networking suite: socket_*, HTTP client/server, cURL and
 // WebSocket over real loopback TCP. Runs only in shard 0 to avoid port
 // contention between parallel selftest shards.
@@ -13957,12 +14121,24 @@ if ($selftestShard === 0) {
         @chmod($srvExe, 0755);
         file_put_contents($cliExe, compileSource($cliSrc, $dir, $selftestTarget));
         @chmod($cliExe, 0755);
+        // Pick free loopback ports dynamically so parallel CI runs and quick
+        // reruns cannot collide with fixed ports left in TIME_WAIT.
+        $portSockets = [];
+        $netArgs = [];
+        for ($p = 0; $p < 2; $p++) {
+            $probe = stream_socket_server('tcp://127.0.0.1:0', $pe, $ps);
+            if ($probe === false) throw new RuntimeException('could not allocate loopback port');
+            $name = stream_socket_get_name($probe, false);
+            $netArgs[] = (string) (int) substr($name, strrpos($name, ':') + 1);
+            $portSockets[] = $probe;
+        }
+        foreach ($portSockets as $probe) fclose($probe);
         $desc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-        $srvProc = proc_open(escapeshellarg($srvExe), $desc, $srvPipes);
+        $srvProc = proc_open(array_merge([$srvExe], $netArgs), $desc, $srvPipes);
         if (!is_resource($srvProc)) throw new RuntimeException('could not start net server');
         fclose($srvPipes[0]);
         usleep(150000);
-        $cliProc = proc_open(escapeshellarg($cliExe), $desc, $cliPipes);
+        $cliProc = proc_open(array_merge([$cliExe], $netArgs), $desc, $cliPipes);
         if (!is_resource($cliProc)) {
             proc_terminate($srvProc);
             fclose($srvPipes[1]);
@@ -13971,10 +14147,7 @@ if ($selftestShard === 0) {
             throw new RuntimeException('could not start net client');
         }
         fclose($cliPipes[0]);
-        $cliOut = stream_get_contents($cliPipes[1]);
-        $cliErr = stream_get_contents($cliPipes[2]);
-        fclose($cliPipes[1]);
-        fclose($cliPipes[2]);
+        [$cliOut, $cliErr, $cliTimedOut] = collectProcOutputWithTimeout($cliPipes, $cliProc, 30.0);
         $cliCode = proc_close($cliProc);
         stream_set_blocking($srvPipes[1], false);
         stream_set_blocking($srvPipes[2], false);
@@ -13988,6 +14161,9 @@ if ($selftestShard === 0) {
             . 'multi=0,0|hello:GET:|hello:GET:|2|200|'
             . 'gh=HTTP/1.1 200 OK:aot|wsconn=T|ws=text:echo:hi-ws|'
             . 'accept=s3pPLMBiTxaQ9kYGzzhZRbK+xOo=|';
+        if ($cliTimedOut) {
+            throw new RuntimeException('net client timed out after 30s; out=' . trim($cliOut) . ' err=' . trim($cliErr));
+        }
         if ($cliCode !== 0 || trim($cliOut) !== $expectedNet) {
             throw new RuntimeException('exit=' . $cliCode . ' out=' . trim($cliOut) . ' err=' . trim($cliErr));
         }
@@ -13997,6 +14173,8 @@ if ($selftestShard === 0) {
         echo "FAIL  net_socket_http_curl_websocket: " . $e->getMessage() . "\n";
         $fail++;
     }
+    if (isset($srvExe)) @unlink($srvExe);
+    if (isset($cliExe)) @unlink($cliExe);
 }
 
 echo "\n{$pass} passed, {$fail} failed\n";

@@ -43,10 +43,13 @@ jobs:
         run: |
           find src tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Run Linux ELF smoke tests
+        timeout-minutes: 5
         run: bash tests/linux_smoke.sh
       - name: Build Linux self-host compiler
+        timeout-minutes: 10
         run: php -d memory_limit=2048M bin/aot compile tests/_stage1_full.php -o tests/_stage1_linux --target linux
       - name: Verify Linux self-host fixed point and full self-tests
+        timeout-minutes: 15
         env:
           AOT_GDB_ON_CRASH: '1'
           AOT_SELFTEST_TIMINGS: '1'

@@ -590,8 +590,9 @@ $mem = new PDO('sqlite::memory:');                        // 内存库
 ### 自测
 
 ```bash
-php tests/selftest.php                    # 全量 1175 个用例
-php tests/selftest.php --shard=0/8        # 分片并行
+php tests/selftest.php                    # 全量 1175 个用例（默认自动多进程分片并行）
+AOT_SELFTEST_SHARDS=16 php tests/selftest.php  # 指定并行度，1 表示串行
+php tests/selftest.php --shard=0/8        # 手动跑单片（CI 并行方式）
 AOT_SELFTEST_TIMINGS=1 php tests/selftest.php   # 阶段计时
 php tests/bench_compile.php 3             # 编译基准
 ```

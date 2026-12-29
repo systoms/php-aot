@@ -1,5 +1,8 @@
 <?php
-$http = new HttpServer('127.0.0.1', 18771);
+$av = argv();
+$httpPort = isset($av[1]) ? intval($av[1]) : 18771;
+$wsPort = isset($av[2]) ? intval($av[2]) : 18772;
+$http = new HttpServer('127.0.0.1', $httpPort);
 $http->serve(function ($req) {
     if ($req->path === '/hello') {
         return ['status' => 200, 'body' => 'hello:' . $req->method . ':' . $req->body,
@@ -12,7 +15,7 @@ $http->serve(function ($req) {
 }, 10, 5000);
 $http->close();
 
-$ws = new WebSocketServer('127.0.0.1', 18772);
+$ws = new WebSocketServer('127.0.0.1', $wsPort);
 $ws->serve(function ($conn) {
     $msg = $conn->recv();
     if ($msg !== false && $msg['type'] === 'text') {
