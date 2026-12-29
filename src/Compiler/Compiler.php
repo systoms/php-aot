@@ -116,6 +116,8 @@ final class Compiler
     private $cachedParser = null;
     /** @var callable|null optional debug hook between compile phases */
     public $traceCb = null;
+    /** @var bool release compile-only metadata after compileProgram(); disable for one-shot CLI builds */
+    public $releaseCompileMetadata = true;
     /** @var callable|null phase-only debug hook; does not enable expression profiling */
     public $phaseTraceCb = null;
     /** @var string|null logical path of the file being compiled (for __FILE__) */
@@ -627,73 +629,76 @@ final class Compiler
         // Code and data sections now contain the complete output. Release
         // compile-only metadata that retains AST nodes so long-lived callers
         // do not keep the full source tree alive after a large compilation.
-        $this->classes = [];
-        $this->rawClasses = [];
-        $this->interfaces = [];
-        $this->rawInterfaces = [];
-        $this->rawTraits = [];
-        $this->functions = [];
-        $this->dynamicCallableFunctions = [];
-        $this->functionParamTypes = [];
-        $this->functionParamCounts = [];
-        $this->functionParams = [];
-        $this->functionParamByRef = [];
-        $this->functionReturnsByRef = [];
-        $this->functionVariadic = [];
-        $this->functionGenerators = [];
-        $this->functionGeneratorClosures = [];
-        $this->anonClassNodes = [];
-        $this->globalConstDefaults = [];
-        $this->staticPropDefaults = [];
-        $this->staticLocalDefaults = [];
-        $this->finallyByDepth = [];
-        $this->cachedParser = null;
+        // One-shot native builds disable this and exit via rt_os_exit().
+        if ($this->releaseCompileMetadata) {
+            $this->classes = [];
+            $this->rawClasses = [];
+            $this->interfaces = [];
+            $this->rawInterfaces = [];
+            $this->rawTraits = [];
+            $this->functions = [];
+            $this->dynamicCallableFunctions = [];
+            $this->functionParamTypes = [];
+            $this->functionParamCounts = [];
+            $this->functionParams = [];
+            $this->functionParamByRef = [];
+            $this->functionReturnsByRef = [];
+            $this->functionVariadic = [];
+            $this->functionGenerators = [];
+            $this->functionGeneratorClosures = [];
+            $this->anonClassNodes = [];
+            $this->globalConstDefaults = [];
+            $this->staticPropDefaults = [];
+            $this->staticLocalDefaults = [];
+            $this->finallyByDepth = [];
+            $this->cachedParser = null;
 
-        // Drop secondary lookup indexes and per-scope compile facts as well.
-        // These do not contribute to the emitted code and can be sizable in
-        // projects with many declarations or symbols.
-        $this->classLowerIndex = null;
-        $this->knownConstNamesCache = null;
-        $this->methodByRefCache = [];
-        $this->methodSlots = [];
-        $this->methodsNeedingLsb = [];
-        $this->globalConsts = [];
-        $this->defineConsts = [];
-        $this->includedOnce = [];
-        $this->includedFiles = [];
-        $this->userFunctionNames = [];
-        $this->gotoLabels = [];
-        $this->enumCaseGlobals = [];
-        $this->directTraits = [];
-        $this->globalVars = [];
-        $this->globalsRefSynthetic = [];
-        // The final by-reference call fixups retain source lvalue AST nodes;
-        // no emitted code depends on them after compilation has completed.
-        $this->pendingRefFixups = [];
-        $this->pendingRefTempBase = 0;
-        $this->classIds = [];
+            // Drop secondary lookup indexes and per-scope compile facts as well.
+            // These do not contribute to the emitted code and can be sizable in
+            // projects with many declarations or symbols.
+            $this->classLowerIndex = null;
+            $this->knownConstNamesCache = null;
+            $this->methodByRefCache = [];
+            $this->methodSlots = [];
+            $this->methodsNeedingLsb = [];
+            $this->globalConsts = [];
+            $this->defineConsts = [];
+            $this->includedOnce = [];
+            $this->includedFiles = [];
+            $this->userFunctionNames = [];
+            $this->gotoLabels = [];
+            $this->enumCaseGlobals = [];
+            $this->directTraits = [];
+            $this->globalVars = [];
+            $this->globalsRefSynthetic = [];
+            // The final by-reference call fixups retain source lvalue AST nodes;
+            // no emitted code depends on them after compilation has completed.
+            $this->pendingRefFixups = [];
+            $this->pendingRefTempBase = 0;
+            $this->classIds = [];
 
-        // Clear transient emission context too. These stacks should normally
-        // be empty at the end of compileProgram(), but explicitly resetting
-        // them prevents a failed/early-exit emission from retaining labels or
-        // stale per-routine context when a long-lived Compiler is inspected or
-        // reused by a host process.
-        $this->breakStack = [];
-        $this->continueStack = [];
-        $this->breakDepthStack = [];
-        $this->continueDepthStack = [];
-        $this->tryDepth = 0;
-        $this->trySlotDepth = 0;
-        $this->foreachDepth = 0;
-        $this->currentClass = null;
-        $this->currentReturnLabel = null;
-        $this->currentFunctionName = '';
-        $this->currentMethodName = '';
-        $this->currentTraitName = null;
-        $this->hookBackingProp = null;
-        $this->constEvalClass = null;
-        $this->inGeneratorBody = false;
-        $this->scope = new Scope('main');
+            // Clear transient emission context too. These stacks should normally
+            // be empty at the end of compileProgram(), but explicitly resetting
+            // them prevents a failed/early-exit emission from retaining labels or
+            // stale per-routine context when a long-lived Compiler is inspected or
+            // reused by a host process.
+            $this->breakStack = [];
+            $this->continueStack = [];
+            $this->breakDepthStack = [];
+            $this->continueDepthStack = [];
+            $this->tryDepth = 0;
+            $this->trySlotDepth = 0;
+            $this->foreachDepth = 0;
+            $this->currentClass = null;
+            $this->currentReturnLabel = null;
+            $this->currentFunctionName = '';
+            $this->currentMethodName = '';
+            $this->currentTraitName = null;
+            $this->hookBackingProp = null;
+            $this->constEvalClass = null;
+            $this->inGeneratorBody = false;
+            $this->scope = new Scope('main');
+        }
     }
 
     /**

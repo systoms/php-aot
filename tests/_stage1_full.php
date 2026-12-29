@@ -306,6 +306,9 @@ $traceCompilePhase('PARSED');
 $asm = new \Aot\Backend\X64();
 $data = new \Aot\Compiler\DataSection();
 $compiler = new \Aot\Compiler\Compiler($asm, $data, $target);
+// One-shot CLI build: skip compile-only metadata teardown and exit directly
+// via the OS so the native runtime does not walk and release ~400k entries.
+$compiler->releaseCompileMetadata = false;
 // Resolve __DIR__-relative includes against the target's own directory, like
 // bin/aot does. Using a fixed directory breaks any target whose requires use
 // __DIR__ (e.g. vendor/nikic/php-parser/Lexer.php).
@@ -335,14 +338,19 @@ $code2 = $asm->code();
     ' imports=' . count($imports) .
     ' labels=' . $asm->labelCount() . ';';
 if ($target === 'elf') {
+    $traceCompilePhase('ELF_LAYOUT');
     $layout = \Aot\Backend\ELF::layout($imports, strlen($code2), strlen($data->blob()));
     $dataBase = $layout['dataFileOff'];
     // DataSection::offsets() builds a string-keyed PHP array, which is O(n^2)
     // in the native runtime and stalls on ~400k self-host data labels. Pass
     // the parallel vectors directly to X64::link()'s O(n) hash index instead.
+    $traceCompilePhase('LINK');
     $asm->link(0x1000, [], $data->labelNames(), $data->labelOffsetList(), $dataBase);
+    $traceCompilePhase('CODE');
     $code2 = $asm->code();
+    $traceCompilePhase('ELF_BUILD');
     $exe = \Aot\Backend\ELF::build($code2, $imports, $data->blob(), $asm->labelOffset('_start'));
+    $traceCompilePhase('WRITE');
 } else {
     $layout = \Aot\Backend\PE::layout($imports, strlen($code2));
     $ov = $layout['iatRvas'];
@@ -353,3 +361,4 @@ if ($target === 'elf') {
 }
 file_put_contents($root . $out, $exe);
 echo 'STAGE2:' . strlen($exe) . ';';
+exit(0);
