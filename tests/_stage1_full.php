@@ -336,10 +336,11 @@ $code2 = $asm->code();
     ' labels=' . $asm->labelCount() . ';';
 if ($target === 'elf') {
     $layout = \Aot\Backend\ELF::layout($imports, strlen($code2), strlen($data->blob()));
-    $ov = [];
     $dataBase = $layout['dataFileOff'];
-    foreach ($data->offsets() as $label => $off) $ov[$label] = $dataBase + $off;
-    $asm->link(0x1000, $ov);
+    // DataSection::offsets() builds a string-keyed PHP array, which is O(n^2)
+    // in the native runtime and stalls on ~400k self-host data labels. Pass
+    // the parallel vectors directly to X64::link()'s O(n) hash index instead.
+    $asm->link(0x1000, [], $data->labelNames(), $data->labelOffsetList(), $dataBase);
     $code2 = $asm->code();
     $exe = \Aot\Backend\ELF::build($code2, $imports, $data->blob(), $asm->labelOffset('_start'));
 } else {
