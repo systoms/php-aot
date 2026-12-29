@@ -102,6 +102,19 @@ final class DataSection
         return $this->add($s . "\0", $label);
     }
 
+    /** Whether a label has already been added. */
+    public function has(string $label): bool
+    {
+        if ($this->mask < 0) return false;
+        $h = self::hashStr($label) & $this->mask;
+        while (true) {
+            $si = $this->slots[$h];
+            if ($si === 0) return false;
+            if ($this->names[$si - 1] === $label) return true;
+            $h = ($h + 1) & $this->mask;
+        }
+    }
+
     /** Offset of a label within the assembled data blob. */
     public function offset(string $label): int
     {
@@ -150,9 +163,14 @@ final class DataSection
 
     public function blob(): string
     {
+        // $datas is a dense append-only list. Use indexed traversal here:
+        // this method runs while the native self-host compiler is building
+        // its own data section, so relying on foreach cursor semantics would
+        // make the emitted blob depend on the runtime's array iterator.
         $out = '';
-        foreach ($this->datas as $bytes) {
-            $out .= $bytes;
+        $n = count($this->datas);
+        for ($i = 0; $i < $n; $i++) {
+            $out .= $this->datas[$i];
         }
         return $out;
     }

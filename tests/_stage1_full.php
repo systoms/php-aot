@@ -253,6 +253,15 @@ require '../src/Backend/PE.php';
 require '../src/Backend/ELF.php';
 require '../src/Compiler/Runtime.php';
 require '../src/Compiler/GeneratorRuntime.php';
+require '../src/Compiler/AsyncRuntime.php';
+require '../src/Compiler/ThreadRuntime.php';
+require '../src/Compiler/SocketRuntime.php';
+require '../src/Compiler/NetRuntime.php';
+require '../src/Compiler/PdoRuntime.php';
+require '../src/Compiler/FloatRuntime.php';
+require '../src/Compiler/ObRuntime.php';
+require '../src/Compiler/FsMetaRuntime.php';
+require '../src/Compiler/ProcRuntime.php';
 require '../src/Compiler/Stdlib.php';
 require '../src/Compiler/Compiler.php';
 $av = argv();
@@ -269,9 +278,14 @@ $out = isset($pos[2]) ? $pos[2] : 'tests/_stage2.exe';
 $root = ($target === 'elf') ? '' : 'E:/study/aot/';
 $code = file_get_contents($root . $input);
 if ($code === false) { echo 'NOINPUT:' . $input . ';'; exit(1); }
-$lexer = new \PhpParser\Lexer([]);
+$lexer = new \PhpParser\Lexer();
 $parser = new \PhpParser\Parser\Php8($lexer);
-$ast = $parser->parse($code);
+try {
+    $ast = $parser->parse($code);
+} catch (\Throwable $e) {
+    echo 'PARSEFAIL:' . $e->getMessage() . ';';
+    exit(2);
+}
 if ($ast === null) { echo 'PARSEFAIL;'; exit(1); }
 $asm = new \Aot\Backend\X64();
 $data = new \Aot\Compiler\DataSection();
@@ -281,14 +295,123 @@ $compiler = new \Aot\Compiler\Compiler($asm, $data, $target);
 // __DIR__ (e.g. vendor/nikic/php-parser/Lexer.php).
 $realInput = $root . $input;
 $compiler->setBaseDir(dirname($realInput), $realInput);
+foreach (['AsyncRuntime', 'ThreadRuntime'] as $runtimeFile) {
+    $runtimeCode = file_get_contents($root . 'src/Compiler/' . $runtimeFile . '.php');
+    $runtimeTokens = \PhpParser\Token::tokenize($runtimeCode);
+    $maxTokenLength = 0;
+    $maxTokenId = 0;
+    foreach ($runtimeTokens as $runtimeToken) {
+        $tokenLength = strlen($runtimeToken->text);
+        if ($tokenLength > $maxTokenLength) {
+            $maxTokenLength = $tokenLength;
+            $maxTokenId = $runtimeToken->id;
+        }
+    }
+    // Use a fresh parser for this diagnostic: the main input parser has
+    // already consumed a large source file, and parser reuse must not mask
+    // whether runtime heredoc nodes are actually present in the parsed AST.
+    $runtimeParser = new \PhpParser\Parser\Php8(new \PhpParser\Lexer());
+    $runtimeParseError = '';
+    try {
+        $runtimeAst = $runtimeParser->parse($runtimeCode);
+    } catch (\Throwable $e) {
+        $runtimeParseError = $e->getMessage();
+        $runtimeAst = [];
+    }
+    $todo = $runtimeAst ?? [];
+    $maxScalarLength = 0;
+    $nodeCounts = [];
+    $stringNodeCounts = [];
+    $maxStringPartLength = 0;
+    while (!empty($todo)) {
+        $candidate = array_pop($todo);
+        if (!($candidate instanceof \PhpParser\Node)) continue;
+        $nodeClass = get_class($candidate);
+        $nodeCounts[$nodeClass] = ($nodeCounts[$nodeClass] ?? 0) + 1;
+        if ($candidate instanceof \PhpParser\Node\Scalar\String_) {
+            $maxScalarLength = max($maxScalarLength, strlen($candidate->value));
+        }
+        if ($candidate instanceof \PhpParser\Node\Scalar\Encapsed
+            || $candidate instanceof \PhpParser\Node\Scalar\EncapsedStringPart) {
+            $stringNodeCounts[$nodeClass] = ($stringNodeCounts[$nodeClass] ?? 0) + 1;
+            if (isset($candidate->value) && is_string($candidate->value)) {
+                $maxStringPartLength = max($maxStringPartLength, strlen($candidate->value));
+            }
+        }
+        foreach ($candidate->getSubNodeNames() as $subName) {
+            $child = $candidate->$subName;
+            if ($child instanceof \PhpParser\Node) $todo[] = $child;
+            elseif (is_array($child)) {
+                foreach ($child as $item) if ($item instanceof \PhpParser\Node) $todo[] = $item;
+            }
+        }
+    }
+    $runtimeSourceCode = ($runtimeFile === 'AsyncRuntime')
+        ? \Aot\Compiler\AsyncRuntime::source()
+        : \Aot\Compiler\ThreadRuntime::source();
+    $runtimeSourceParser = new \PhpParser\Parser\Php8(new \PhpParser\Lexer());
+    $runtimeSourceAst = $runtimeSourceParser->parse($runtimeSourceCode) ?? [];
+    $runtimeRootTypes = [];
+    foreach (($runtimeAst ?? []) as $runtimeRoot) {
+        if ($runtimeRoot instanceof \PhpParser\Node) $runtimeRootTypes[] = get_class($runtimeRoot);
+    }
+    $runtimeSourceClasses = [];
+    foreach ($runtimeSourceAst as $runtimeSourceNode) {
+        if ($runtimeSourceNode instanceof \PhpParser\Node\Stmt\ClassLike) {
+            $runtimeSourceClasses[] = $runtimeSourceNode->name->toString();
+        }
+    }
+    echo 'STAGE2_HEREDOC_DIAG:' . $runtimeFile .
+        ':max_token=' . $maxTokenLength . ':token_id=' . $maxTokenId .
+        ':max_scalar=' . $maxScalarLength .
+        ':max_string_part=' . $maxStringPartLength .
+        ':string_nodes=' . json_encode($stringNodeCounts) .
+        ':ast_nodes=' . count($nodeCounts) .
+        ':node_counts=' . json_encode($nodeCounts) .
+        ':root_nodes=' . json_encode($runtimeRootTypes) .
+        ':source_ast_nodes=' . count($runtimeSourceAst) .
+        ':source_classes=' . json_encode($runtimeSourceClasses) .
+        ':parse_error=' . str_replace("\\n", ' ', $runtimeParseError) . "\n";
+}
 try {
-    $compiler->compileProgram($ast);
+    $asyncSource = \Aot\Compiler\AsyncRuntime::source();
+    $threadSource = \Aot\Compiler\ThreadRuntime::source();
+    echo 'STAGE2_RUNTIME_SOURCE_LENGTHS:async=' . strlen($asyncSource) .
+        ':thread=' . strlen($threadSource) .
+        ':async_prefix=' . bin2hex(substr($asyncSource, 0, 48)) .
+        ':thread_prefix=' . bin2hex(substr($threadSource, 0, 48)) . "\\n";
+$compiler->compileProgram($ast);
 } catch (\Throwable $e) {
     echo 'CFAIL:' . $e->getMessage() . ';';
     exit(2);
 }
 $imports = \Aot\Compiler\Runtime::imports($target);
 $code2 = $asm->code();
+
+        $traceNames = $data->labelNames();
+        $traceOffsets = $data->labelOffsetList();
+        $traceCount = count($traceNames);
+        for ($traceIndex = 0; $traceIndex < $traceCount; $traceIndex += 16) {
+            $traceNext = ($traceIndex + 1 < $traceCount) ? $traceOffsets[$traceIndex + 1] : $data->size();
+            echo 'STAGE2_DATA_CHECKPOINT:' . $traceIndex . ':' . $traceNames[$traceIndex] . ':' .
+                $traceOffsets[$traceIndex] . ':' . ($traceNext - $traceOffsets[$traceIndex]) . "\n";
+        }
+        for ($traceIndex = 28784; $traceIndex <= 28800 && $traceIndex < $traceCount; $traceIndex++) {
+            $traceNext = ($traceIndex + 1 < $traceCount) ? $traceOffsets[$traceIndex + 1] : $data->size();
+            echo 'STAGE2_DATA_DETAIL:' . $traceIndex . ':' . $traceNames[$traceIndex] . ':' .
+                $traceOffsets[$traceIndex] . ':' . ($traceNext - $traceOffsets[$traceIndex]) . "\n";
+        }
+        if ($traceCount > 0) {
+            $traceLast = $traceCount - 1;
+            echo 'STAGE2_DATA_CHECKPOINT:' . $traceLast . ':' . $traceNames[$traceLast] . ':' .
+                $traceOffsets[$traceLast] . ':' . ($data->size() - $traceOffsets[$traceLast]) . "\n";
+        }
+echo 'STAGE2_LAYOUT:code_bytes=' . strlen($code2) .
+    ' data_bytes=' . strlen($data->blob()) .
+    ' data_size=' . $data->size() .
+    ' data_items=' . count($data->labelNames()) .
+    ' imports=' . count($imports) .
+    ' labels=' . $asm->labelCount() . ';';
 if ($target === 'elf') {
     $layout = \Aot\Backend\ELF::layout($imports, strlen($code2), strlen($data->blob()));
     $ov = [];
@@ -307,4 +430,3 @@ if ($target === 'elf') {
 }
 file_put_contents($root . $out, $exe);
 echo 'STAGE2:' . strlen($exe) . ';';
-

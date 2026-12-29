@@ -37,8 +37,10 @@ final class X64
     /** @var int */
     private $labelMask = -1;
 
-    /** @var array<int,array{name:string,kind:string}> disp field offset => fixup */
-    private $fixups = [];
+    /** @var array<int,string> label name for each disp32 fixup */
+    private $fixupNames = [];
+    /** @var array<int,int> displacement-field offset (parallel to $fixupNames) */
+    private $fixupOffsets = [];
 
     public function __construct()
     {
@@ -56,14 +58,18 @@ final class X64
         if ($this->labelMask < 0) {
             $this->labelInit(1024);
         }
-        // Grow when the load factor would exceed ~0.6.
-        if (count($this->labelNames) * 10 >= ($this->labelMask + 1) * 6) {
-            $this->labelInit(($this->labelMask + 1) * 2);
-        }
         $h = self::hashKey($name) & $this->labelMask;
         while (true) {
             $si = $this->labelSlots[$h];
             if ($si === 0) {
+                // Only grow for a genuinely new label. Re-defining an
+                // existing label updates its offset without rebuilding the
+                // hash table when the load-factor threshold has been reached.
+                if (count($this->labelNames) * 10 >= ($this->labelMask + 1) * 6) {
+                    $this->labelInit(($this->labelMask + 1) * 2);
+                    $h = self::hashKey($name) & $this->labelMask;
+                    continue;
+                }
                 $this->labelNames[] = $name;
                 $this->labelOffsets[] = $off;
                 $this->labelSlots[$h] = count($this->labelNames);
@@ -75,16 +81,15 @@ final class X64
             }
             $h = ($h + 1) & $this->labelMask;
         }
-        return $this;
     }
 
     /** (Re)allocate the label hash table with the given capacity (power of two). */
     private function labelInit(int $cap): void
     {
+        // Release the old table before allocating its replacement so resize
+        // does not transiently retain both full slot vectors.
         $this->labelSlots = [];
-        for ($i = 0; $i < $cap; $i++) {
-            $this->labelSlots[$i] = 0;
-        }
+        $this->labelSlots = array_fill(0, $cap, 0);
         $this->labelMask = $cap - 1;
         $n = count($this->labelNames);
         for ($j = 0; $j < $n; $j++) {
@@ -166,7 +171,8 @@ final class X64
         $this->buf->byte((($reg & 7) << 3) | 0x05);
         $dispOffset = $this->buf->offset();
         $this->buf->i32(0);
-        $this->fixups[] = ['name' => $label, 'kind' => 'disp32', 'at' => $dispOffset];
+        $this->fixupNames[] = $label;
+        $this->fixupOffsets[] = $dispOffset;
         return $this;
     }
 
@@ -176,7 +182,8 @@ final class X64
         $this->buf->byte(0x48)->byte(0x8B)->byte(0x05); // mov rax,[rip+disp32]
         $dispOffset = $this->buf->offset();
         $this->buf->i32(0);
-        $this->fixups[] = ['name' => $label, 'kind' => 'disp32', 'at' => $dispOffset];
+        $this->fixupNames[] = $label;
+        $this->fixupOffsets[] = $dispOffset;
         return $this;
     }
 
@@ -211,8 +218,13 @@ final class X64
     /** mov r64, [base + disp32] */
     public function movRFromMem32(int $reg, int $base, int $disp32): self
     {
-        $this->buf->byte($this->rex($reg, $base))->byte(0x8B)
-                  ->byte(0x80 | (($reg & 7) << 3) | ($base & 7))->i32($disp32);
+        $this->buf->byte($this->rex($reg, $base))->byte(0x8B);
+        if (($base & 7) === 4) {
+            // RSP/R12 base requires the SIB byte (base=100, no index).
+            $this->buf->byte(0x80 | (($reg & 7) << 3) | 0x04)->byte(0x24)->i32($disp32);
+        } else {
+            $this->buf->byte(0x80 | (($reg & 7) << 3) | ($base & 7))->i32($disp32);
+        }
         return $this;
     }
 
@@ -252,8 +264,36 @@ final class X64
     /** mov [base + disp32], r64 */
     public function movMem32FromR(int $base, int $disp32, int $reg): self
     {
-        $this->buf->byte($this->rex($reg, $base))->byte(0x89)
-                  ->byte(0x80 | (($reg & 7) << 3) | ($base & 7))->i32($disp32);
+        $this->buf->byte($this->rex($reg, $base))->byte(0x89);
+        if (($base & 7) === 4) {
+            $this->buf->byte(0x80 | (($reg & 7) << 3) | 0x04)->byte(0x24)->i32($disp32);
+        } else {
+            $this->buf->byte(0x80 | (($reg & 7) << 3) | ($base & 7))->i32($disp32);
+        }
+        return $this;
+    }
+
+    /** mov r32, [base + disp32] (zero-extends into the 64-bit register) */
+    public function movR32FromMem32(int $reg, int $base, int $disp32): self
+    {
+        $this->buf->byte($this->rex($reg, $base, false))->byte(0x8B);
+        if (($base & 7) === 4) {
+            $this->buf->byte(0x80 | (($reg & 7) << 3) | 0x04)->byte(0x24)->i32($disp32);
+        } else {
+            $this->buf->byte(0x80 | (($reg & 7) << 3) | ($base & 7))->i32($disp32);
+        }
+        return $this;
+    }
+
+    /** mov dword [base + disp32], r32 */
+    public function movMem32FromR32(int $base, int $disp32, int $reg): self
+    {
+        $this->buf->byte($this->rex($reg, $base, false))->byte(0x89);
+        if (($base & 7) === 4) {
+            $this->buf->byte(0x80 | (($reg & 7) << 3) | 0x04)->byte(0x24)->i32($disp32);
+        } else {
+            $this->buf->byte(0x80 | (($reg & 7) << 3) | ($base & 7))->i32($disp32);
+        }
         return $this;
     }
 
@@ -365,6 +405,12 @@ final class X64
         $this->buf->byte($this->rex($dst, $src))->byte(0x0F)->byte(0xAF)->byte($this->modrmReg($dst, $src));
         return $this;
     }
+    /** bsr r64, r/m64 (bit scan reverse; dst = highest set bit index of src) */
+    public function bsrRR(int $dst, int $src): self
+    {
+        $this->buf->byte($this->rex($dst, $src))->byte(0x0F)->byte(0xBD)->byte($this->modrmReg($dst, $src));
+        return $this;
+    }
     public function cmpRR(int $dst, int $src): self { return $this->arithRR(0x39, $dst, $src); } // cmp r/m,r
     public function xorRR(int $dst, int $src): self { return $this->arithRR(0x31, $dst, $src); } // xor r/m,r
     public function orRR(int $dst, int $src): self  { return $this->arithRR(0x09, $dst, $src); } // or r/m,r
@@ -380,70 +426,93 @@ final class X64
     /** add r64, imm32 (sign-extended) */
     public function addImm(int $reg, int $imm32): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0x81)->byte(0xC0 | ($reg & 7))->i32($imm32);
+        // Group-1 opcode extension occupies ModRM.reg; REX.R must be clear.
+        $this->buf->byte(0x48 | (($reg >> 3) & 1))->byte(0x81)->byte(0xC0 | ($reg & 7))->i32($imm32);
         return $this;
     }
 
     /** sub r64, imm32 */
     public function subImm(int $reg, int $imm32): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0x81)->byte(0xE8 | ($reg & 7))->i32($imm32);
+        // Group-1 opcode extension occupies ModRM.reg; REX.R must be clear.
+        $this->buf->byte(0x48 | (($reg >> 3) & 1))->byte(0x81)->byte(0xE8 | ($reg & 7))->i32($imm32);
         return $this;
     }
 
     /** cmp r64, imm32 */
     public function cmpImm(int $reg, int $imm32): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0x81)->byte(0xF8 | ($reg & 7))->i32($imm32);
+        // Group-1 opcode extension /7 occupies the ModRM reg field. REX.R
+        // must remain clear; only REX.B extends the r/m register operand.
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0x81)->byte(0xF8 | ($reg & 7))->i32($imm32);
         return $this;
     }
 
     /** shl r64, cl */
     public function shlCL(int $reg): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0xD3)->byte(0xE0 | ($reg & 7));
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xD3)->byte(0xE0 | ($reg & 7));
         return $this;
     }
 
     /** sar r64, cl (arithmetic right shift, sign-preserving) */
     public function sarCL(int $reg): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0xD3)->byte(0xF8 | ($reg & 7));
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xD3)->byte(0xF8 | ($reg & 7));
         return $this;
     }
 
     /** shr r64, cl (logical right shift) */
     public function shrCL(int $reg): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0xD3)->byte(0xE8 | ($reg & 7));
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xD3)->byte(0xE8 | ($reg & 7));
         return $this;
     }
 
     /** sar r64, imm8 (arithmetic right shift) */
     public function sarImm(int $reg, int $imm8): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0xC1)->byte(0xF8 | ($reg & 7))->byte($imm8 & 0xFF);
+        // Group-2 opcode extension /7 occupies ModRM.reg; REX.R must be clear.
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xC1)->byte(0xF8 | ($reg & 7))->byte($imm8 & 0xFF);
         return $this;
     }
 
     /** shl r64, imm8 */
     public function shlImm(int $reg, int $imm8): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0xC1)->byte(0xE0 | ($reg & 7))->byte($imm8 & 0xFF);
+        // Group-2 opcode extension /4 occupies ModRM.reg; REX.R must be clear.
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xC1)->byte(0xE0 | ($reg & 7))->byte($imm8 & 0xFF);
+        return $this;
+    }
+
+    /** shr r64, imm8 (logical right shift) */
+    public function shrImm(int $reg, int $imm8): self
+    {
+        // Group-2 opcode extension /5 occupies ModRM.reg; REX.R must be clear.
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xC1)->byte(0xE8 | ($reg & 7))->byte($imm8 & 0xFF);
         return $this;
     }
 
     /** or r64, imm32 (sign-extended) */
     public function orImm(int $reg, int $imm32): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0x81)->byte(0xC8 | ($reg & 7))->i32($imm32);
+        // Group-1 opcode extension occupies ModRM.reg; REX.R must be clear.
+        $this->buf->byte(0x48 | (($reg >> 3) & 1))->byte(0x81)->byte(0xC8 | ($reg & 7))->i32($imm32);
         return $this;
     }
 
     /** and r64, imm32 */
     public function andImm(int $reg, int $imm32): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0x81)->byte(0xE0 | ($reg & 7))->i32($imm32);
+        // Group-1 opcode extension occupies ModRM.reg; REX.R must be clear.
+        $this->buf->byte(0x48 | (($reg >> 3) & 1))->byte(0x81)->byte(0xE0 | ($reg & 7))->i32($imm32);
         return $this;
     }
 
@@ -453,7 +522,8 @@ final class X64
         $this->buf->byte(0x0F)->byte(0xB6)->byte(0x05);
         $dispOffset = $this->buf->offset();
         $this->buf->i32(0);
-        $this->fixups[] = ['name' => $label, 'kind' => 'disp32', 'at' => $dispOffset];
+        $this->fixupNames[] = $label;
+        $this->fixupOffsets[] = $dispOffset;
         return $this;
     }
 
@@ -481,7 +551,9 @@ final class X64
     /** dec r64 (FF /1) */
     public function dec(int $reg): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0xFF)->byte(0xC8 | ($reg & 7));
+        // FF /1 uses ModRM.reg as an opcode extension; REX.R must be clear.
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xFF)->byte(0xC8 | ($reg & 7));
         return $this;
     }
 
@@ -506,14 +578,18 @@ final class X64
     /** neg r64 */
     public function neg(int $reg): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0xF7)->byte(0xD8 | ($reg & 7));
+        // F7 /3 uses ModRM.reg as an opcode extension; REX.R must be clear.
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xF7)->byte(0xD8 | ($reg & 7));
         return $this;
     }
 
     /** not r64 */
     public function not(int $reg): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0xF7)->byte(0xD0 | ($reg & 7));
+        // F7 /2 uses ModRM.reg as an opcode extension; REX.R must be clear.
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xF7)->byte(0xD0 | ($reg & 7));
         return $this;
     }
 
@@ -531,7 +607,154 @@ final class X64
     /** idiv r64 (signed divide RDX:RAX by reg) */
     public function idiv(int $reg): self
     {
-        $this->buf->byte($this->rex($reg, $reg))->byte(0xF7)->byte(0xF8 | ($reg & 7));
+        // F7 /7 uses ModRM.reg as an opcode extension; REX.R must be clear.
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xF7)->byte(0xF8 | ($reg & 7));
+        return $this;
+    }
+
+    /** div r64 (unsigned divide RDX:RAX by reg) */
+    public function div(int $reg): self
+    {
+        // F7 /6 uses ModRM.reg as an opcode extension; REX.R must be clear.
+        $rex = 0x48 | (($reg >> 3) & 1);
+        $this->buf->byte($rex)->byte(0xF7)->byte(0xF0 | ($reg & 7));
+        return $this;
+    }
+
+    // ---------------------------------------------------------------------
+    // SSE2 scalar double instructions (xmm registers 0..15)
+    // ---------------------------------------------------------------------
+
+    const XMM0 = 0; const XMM1 = 1; const XMM2 = 2; const XMM3 = 3;
+    const XMM4 = 4; const XMM5 = 5; const XMM6 = 6; const XMM7 = 7;
+
+    /** Common REX prefix for an SSE instruction (returns null when unnecessary). */
+    private function sseRex(int $reg, int $rm, bool $w = false): ?int
+    {
+        $r = ($reg >> 3) & 1;
+        $b = ($rm >> 3) & 1;
+        if (!$w && $r === 0 && $b === 0) return null;
+        return 0x40 | ($w ? 8 : 0) | ($r << 2) | $b;
+    }
+
+    /** Emit prefix + optional REX + 0F opcode + ModRM for xmm,xmm instructions. */
+    private function sseXmmXmm(int $prefix, int $opcode, int $dst, int $src): self
+    {
+        $this->buf->byte($prefix);
+        $rex = $this->sseRex($dst, $src);
+        if ($rex !== null) $this->buf->byte($rex);
+        $this->buf->byte(0x0F)->byte($opcode)
+                  ->byte(0xC0 | (($dst & 7) << 3) | ($src & 7));
+        return $this;
+    }
+
+    /** movq xmm, r64 (66 REX.W 0F 6E /r) */
+    public function movqXmmFromR(int $xmm, int $gpr): self
+    {
+        $this->buf->byte(0x66);
+        $rex = 0x48 | ((($xmm >> 3) & 1) << 2) | (($gpr >> 3) & 1);
+        $this->buf->byte($rex)->byte(0x0F)->byte(0x6E)
+                  ->byte(0xC0 | (($xmm & 7) << 3) | ($gpr & 7));
+        return $this;
+    }
+
+    /** movq r64, xmm (66 REX.W 0F 7E /r) */
+    public function movqRFromXmm(int $gpr, int $xmm): self
+    {
+        $this->buf->byte(0x66);
+        $rex = 0x48 | ((($xmm >> 3) & 1) << 2) | (($gpr >> 3) & 1);
+        $this->buf->byte($rex)->byte(0x0F)->byte(0x7E)
+                  ->byte(0xC0 | (($xmm & 7) << 3) | ($gpr & 7));
+        return $this;
+    }
+
+    /** movsd xmm_dst, xmm_src (F2 0F 10 /r) */
+    public function movsdXmmXmm(int $dst, int $src): self
+    {
+        return $this->sseXmmXmm(0xF2, 0x10, $dst, $src);
+    }
+
+    /** movsd xmm, [rip + disp32] (F2 0F 10 /r, mod=00 rm=101) */
+    public function movsdXmmFromRip(int $xmm, string $label): self
+    {
+        $this->buf->byte(0xF2);
+        $rex = $this->sseRex($xmm, 0);
+        if ($rex !== null) $this->buf->byte($rex);
+        $this->buf->byte(0x0F)->byte(0x10)
+                  ->byte((($xmm & 7) << 3) | 0x05);
+        $dispOffset = $this->buf->offset();
+        $this->buf->i32(0);
+        $this->fixupNames[] = $label;
+        $this->fixupOffsets[] = $dispOffset;
+        return $this;
+    }
+
+    /** addsd xmm_dst, xmm_src */
+    public function addsd(int $dst, int $src): self
+    {
+        return $this->sseXmmXmm(0xF2, 0x58, $dst, $src);
+    }
+
+    /** subsd xmm_dst, xmm_src */
+    public function subsd(int $dst, int $src): self
+    {
+        return $this->sseXmmXmm(0xF2, 0x5C, $dst, $src);
+    }
+
+    /** mulsd xmm_dst, xmm_src */
+    public function mulsd(int $dst, int $src): self
+    {
+        return $this->sseXmmXmm(0xF2, 0x59, $dst, $src);
+    }
+
+    /** divsd xmm_dst, xmm_src */
+    public function divsd(int $dst, int $src): self
+    {
+        return $this->sseXmmXmm(0xF2, 0x5E, $dst, $src);
+    }
+
+    /** sqrtsd xmm_dst, xmm_src */
+    public function sqrtsd(int $dst, int $src): self
+    {
+        return $this->sseXmmXmm(0xF2, 0x51, $dst, $src);
+    }
+
+    /** xorpd xmm_dst, xmm_src */
+    public function xorpd(int $dst, int $src): self
+    {
+        return $this->sseXmmXmm(0x66, 0x57, $dst, $src);
+    }
+
+    /** ucomisd xmm_a, xmm_b: sets ZF/PF/CF from unordered ordered compare. */
+    public function ucomisd(int $a, int $b): self
+    {
+        return $this->sseXmmXmm(0x66, 0x2E, $a, $b);
+    }
+
+    /** comisd xmm_a, xmm_b (signals on NaN) */
+    public function comisd(int $a, int $b): self
+    {
+        return $this->sseXmmXmm(0x66, 0x2F, $a, $b);
+    }
+
+    /** cvtsi2sd xmm, r64 (F2 REX.W 0F 2A /r) */
+    public function cvtsi2sd(int $xmm, int $gpr): self
+    {
+        $this->buf->byte(0xF2);
+        $rex = 0x48 | ((($xmm >> 3) & 1) << 2) | (($gpr >> 3) & 1);
+        $this->buf->byte($rex)->byte(0x0F)->byte(0x2A)
+                  ->byte(0xC0 | (($xmm & 7) << 3) | ($gpr & 7));
+        return $this;
+    }
+
+    /** cvttsd2si r64, xmm (F2 REX.W 0F 2C /r) */
+    public function cvttsd2si(int $gpr, int $xmm): self
+    {
+        $this->buf->byte(0xF2);
+        $rex = 0x48 | ((($gpr >> 3) & 1) << 2) | (($xmm >> 3) & 1);
+        $this->buf->byte($rex)->byte(0x0F)->byte(0x2C)
+                  ->byte(0xC0 | (($gpr & 7) << 3) | ($xmm & 7));
         return $this;
     }
 
@@ -569,7 +792,8 @@ final class X64
         $this->buf->byte(0x0F)->byte(0x80 + $cc);
         $dispOffset = $this->buf->offset();
         $this->buf->i32(0);
-        $this->fixups[] = ['name' => $label, 'kind' => 'disp32', 'at' => $dispOffset];
+        $this->fixupNames[] = $label;
+        $this->fixupOffsets[] = $dispOffset;
         return $this;
     }
 
@@ -578,7 +802,8 @@ final class X64
         $this->buf->byte(0xE9);
         $dispOffset = $this->buf->offset();
         $this->buf->i32(0);
-        $this->fixups[] = ['name' => $label, 'kind' => 'disp32', 'at' => $dispOffset];
+        $this->fixupNames[] = $label;
+        $this->fixupOffsets[] = $dispOffset;
         return $this;
     }
 
@@ -592,6 +817,8 @@ final class X64
     public function jae(string $l): self { return $this->emitNearJcc(0x3, $l); }  // CF=0 (unsigned >=)
     public function jbe(string $l): self { return $this->emitNearJcc(0x6, $l); }  // CF=1 or ZF=1
     public function ja(string $l): self  { return $this->emitNearJcc(0x7, $l); }  // CF=0,ZF=0
+    public function jp(string $l): self  { return $this->emitNearJcc(0xA, $l); }  // PF=1 (unordered)
+    public function jnp(string $l): self { return $this->emitNearJcc(0xB, $l); }  // PF=0 (ordered)
 
     /** call rel32 to an internal label */
     public function call(string $label): self
@@ -599,7 +826,8 @@ final class X64
         $this->buf->byte(0xE8);
         $dispOffset = $this->buf->offset();
         $this->buf->i32(0);
-        $this->fixups[] = ['name' => $label, 'kind' => 'disp32', 'at' => $dispOffset];
+        $this->fixupNames[] = $label;
+        $this->fixupOffsets[] = $dispOffset;
         return $this;
     }
 
@@ -609,7 +837,8 @@ final class X64
         $this->buf->byte(0xFF)->byte(0x15);
         $dispOffset = $this->buf->offset();
         $this->buf->i32(0);
-        $this->fixups[] = ['name' => $label, 'kind' => 'disp32', 'at' => $dispOffset];
+        $this->fixupNames[] = $label;
+        $this->fixupOffsets[] = $dispOffset;
         return $this;
     }
 
@@ -724,25 +953,29 @@ final class X64
      */
     public function link(int $codeBaseRva, array $rvaOverrides = [], array $dataNames = [], array $dataOffsets = [], int $dataBaseRva = 0): self
     {
-        // Build a flat open-addressing index over $rvaOverrides (which takes
-        // priority) plus internal labels. In the AOT runtime a string-keyed
-        // array lookup is a linear scan, so resolving ~220k fixups against
-        // ~18k overrides was O(n*m) (~35s in native stage1). Three plain
-        // integer-indexed lists make every lookup O(1).
+        // Data labels are parallel vectors. Reject a malformed pair before building
+        // the temporary lookup table; otherwise an absent offset is silently read
+        // as null and can produce a plausible but invalid relocation.
+        if (count($dataNames) !== count($dataOffsets)) {
+            throw new \InvalidArgumentException('X64::link dataNames and dataOffsets must have equal lengths');
+        }
+        // Build a flat open-addressing index over external overrides and
+        // data labels. Internal labels already have a persistent index and are
+        // checked as a fallback, avoiding a second copy of every code label.
+        // Data entries replace same-name override entries, preserving the
+        // established insertion precedence.
         $keys = [];
         $vals = [];
         $count = 0;
-        $cap = 64;
-        $labelCount = count($this->labelNames);
         $dataCount = count($dataNames);
-        $total = count($rvaOverrides) + $dataCount + $labelCount;
+        // Internal labels already have a persistent index on this assembler.
+        // Keep the temporary link index limited to external overrides/data.
+        $total = count($rvaOverrides) + $dataCount;
+        $cap = 64;
         while ($cap < $total * 2 + 16) {
             $cap = $cap + $cap;
         }
-        $slots = [];
-        for ($i = 0; $i < $cap; $i++) {
-            $slots[$i] = 0;
-        }
+        $slots = array_fill(0, $cap, 0);
         $mask = $cap - 1;
         foreach ($rvaOverrides as $name => $rva) {
             $h = self::hashKey($name) & $mask;
@@ -774,28 +1007,9 @@ final class X64
                 $h = ($h + 1) & $mask;
             }
         }
-        for ($j = 0; $j < $labelCount; $j++) {
-            $name = $this->labelNames[$j];
-            $off = $this->labelOffsets[$j];
-            $h = self::hashKey($name) & $mask;
-            while (true) {
-                $si = $slots[$h];
-                if ($si === 0) {
-                    $keys[] = $name;
-                    $vals[] = $codeBaseRva + $off;
-                    $count++;
-                    $slots[$h] = $count;
-                    break;
-                }
-                $k = $keys[$si - 1];
-                if ($k === $name) {
-                    break;
-                }
-                $h = ($h + 1) & $mask;
-            }
-        }
-        foreach ($this->fixups as $f) {
-            $name = $f['name'];
+        $fixupCount = count($this->fixupNames);
+        for ($fixupIndex = 0; $fixupIndex < $fixupCount; $fixupIndex++) {
+            $name = $this->fixupNames[$fixupIndex];
             $h = self::hashKey($name) & $mask;
             $targetRva = -1;
             while (true) {
@@ -811,10 +1025,15 @@ final class X64
                 $h = ($h + 1) & $mask;
             }
             if ($targetRva < 0) {
-                throw new \RuntimeException("Unresolved label: {$name}");
+                $labelOffset = $this->labelOffset($name);
+                if ($labelOffset < 0) {
+                    throw new \RuntimeException("Unresolved label: {$name}");
+                }
+                $targetRva = $codeBaseRva + $labelOffset;
             }
-            $disp = $targetRva - ($codeBaseRva + $f['at'] + 4);
-            $this->buf->patchI32($f['at'], $disp);
+            $at = $this->fixupOffsets[$fixupIndex];
+            $disp = $targetRva - ($codeBaseRva + $at + 4);
+            $this->buf->patchI32($at, $disp);
         }
         return $this;
     }
@@ -822,6 +1041,11 @@ final class X64
     public function code(): string
     {
         return $this->buf->raw();
+    }
+
+    public function labelCount(): int
+    {
+        return count($this->labelNames);
     }
 
     /** @return array<string,int> */

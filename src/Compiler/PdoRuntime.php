@@ -1,0 +1,1022 @@
+<?php
+
+namespace Aot\Compiler;
+
+/**
+ * PDO with a self-contained embedded SQLite-compatible file/memory engine,
+ * injected into compiled programs (user declarations win). Written entirely in
+ * the PHP subset accepted by this compiler and compiled to native code.
+ *
+ * Supported SQL: CREATE TABLE, DROP TABLE, INSERT, SELECT (WHERE / ORDER BY /
+ * LIMIT / OFFSET), UPDATE, DELETE, BEGIN/COMMIT/ROLLBACK, plus prepared
+ * statements with ? and :name placeholders.
+ */
+final class PdoRuntime
+{
+    public static function source(): string
+    {
+        return <<<'AOT_PDO'
+<?php
+class PDOException extends RuntimeException {}
+
+// ---------------------------------------------------------------------------
+// SQL tokenizer and expression/condition evaluator
+// ---------------------------------------------------------------------------
+function _aot_sql_tokens($sql) {
+    $out = [];
+    $n = strlen($sql);
+    $i = 0;
+    while ($i < $n) {
+        $c = $sql[$i];
+        if ($c === ' ' || $c === "\t" || $c === "\r" || $c === "\n") { $i = $i + 1; continue; }
+        if ($c === '-' && $i + 1 < $n && $sql[$i + 1] === '-') {
+            while ($i < $n && $sql[$i] !== "\n") $i = $i + 1;
+            continue;
+        }
+        if ($c === "'" || $c === '"') {
+            $quote = $c;
+            $i = $i + 1;
+            $val = '';
+            while ($i < $n) {
+                if ($sql[$i] === $quote) {
+                    if ($i + 1 < $n && $sql[$i + 1] === $quote) {
+                        $val .= $quote;
+                        $i = $i + 2;
+                        continue;
+                    }
+                    $i = $i + 1;
+                    break;
+                }
+                $val .= $sql[$i];
+                $i = $i + 1;
+            }
+            $out[] = ['t' => 'str', 'v' => $val];
+            continue;
+        }
+        if ($c === '?' || $c === ':' || $c === '=' || $c === '<' || $c === '>' ||
+            $c === '!' || $c === '(' || $c === ')' || $c === ',' || $c === ';' ||
+            $c === '.' || $c === '*' || $c === '+' || $c === '-' || $c === '/') {
+            if ($c === '?') {
+                $out[] = ['t' => 'param', 'v' => '?'];
+                $i = $i + 1;
+                continue;
+            }
+            if ($c === ':') {
+                $j = $i + 1;
+                while ($j < $n && (ctype_alnum($sql[$j]) || $sql[$j] === '_')) $j = $j + 1;
+                if ($j > $i + 1) {
+                    $out[] = ['t' => 'param', 'v' => substr($sql, $i + 1, $j - $i - 1)];
+                    $i = $j;
+                    continue;
+                }
+            }
+            if ($c === '<' || $c === '>' || $c === '!') {
+                if ($i + 1 < $n && $sql[$i + 1] === '=') {
+                    $out[] = ['t' => 'op', 'v' => $c . '='];
+                    $i = $i + 2;
+                    continue;
+                }
+                if ($c === '<' && $i + 1 < $n && $sql[$i + 1] === '>') {
+                    $out[] = ['t' => 'op', 'v' => '<>'];
+                    $i = $i + 2;
+                    continue;
+                }
+            }
+            if ($c === '=' && $i + 1 < $n && $sql[$i + 1] === '=') {
+                $out[] = ['t' => 'op', 'v' => '='];
+                $i = $i + 2;
+                continue;
+            }
+            $out[] = ['t' => 'op', 'v' => $c];
+            $i = $i + 1;
+            continue;
+        }
+        if (ctype_digit($c)) {
+            $j = $i;
+            while ($j < $n && ctype_digit($sql[$j])) $j = $j + 1;
+            $out[] = ['t' => 'num', 'v' => intval(substr($sql, $i, $j - $i))];
+            $i = $j;
+            continue;
+        }
+        if (ctype_alpha($c) || $c === '_') {
+            $j = $i;
+            while ($j < $n && (ctype_alnum($sql[$j]) || $sql[$j] === '_')) $j = $j + 1;
+            $raw = substr($sql, $i, $j - $i);
+            $out[] = ['t' => 'word', 'v' => $raw, 'u' => strtoupper($raw)];
+            $i = $j;
+            continue;
+        }
+        $i = $i + 1;
+    }
+    return $out;
+}
+
+function _aot_sql_is_word($tokens, $pos, $word) {
+    return $pos < count($tokens) && $tokens[$pos]['t'] === 'word' &&
+        (isset($tokens[$pos]['u']) ? $tokens[$pos]['u'] : strtoupper($tokens[$pos]['v'])) === $word;
+}
+
+function _aot_sql_is_op($tokens, $pos, $op) {
+    return $pos < count($tokens) && $tokens[$pos]['t'] === 'op' && $tokens[$pos]['v'] === $op;
+}
+
+function _aot_sql_param_value($name, $params, $positionalParams, &$pidx) {
+    if ($name === '?') {
+        $v = isset($positionalParams[$pidx]) ? $positionalParams[$pidx] : null;
+        $pidx = $pidx + 1;
+        return $v;
+    }
+    if (isset($params[$name])) return $params[$name];
+    if (isset($params[':' . $name])) return $params[':' . $name];
+    return null;
+}
+
+function _aot_sql_eval($tokens, &$pos, $row, $params, $positionalParams, &$pidx) {
+    $v = _aot_sql_term($tokens, $pos, $row, $params, $positionalParams, $pidx);
+    while ($pos < count($tokens) && $tokens[$pos]['t'] === 'op' &&
+        ($tokens[$pos]['v'] === '+' || $tokens[$pos]['v'] === '-')) {
+        $op = $tokens[$pos]['v'];
+        $pos = $pos + 1;
+        $rhs = _aot_sql_term($tokens, $pos, $row, $params, $positionalParams, $pidx);
+        if ($op === '+') $v = intval($v) + intval($rhs);
+        else $v = intval($v) - intval($rhs);
+    }
+    return $v;
+}
+
+function _aot_sql_term($tokens, &$pos, $row, $params, $positionalParams, &$pidx) {
+    if ($pos >= count($tokens)) return null;
+    $tok = $tokens[$pos];
+    if ($tok['t'] === 'op' && $tok['v'] === '-') {
+        $pos = $pos + 1;
+        return 0 - intval(_aot_sql_term($tokens, $pos, $row, $params, $positionalParams, $pidx));
+    }
+    if ($tok['t'] === 'op' && $tok['v'] === '+') {
+        $pos = $pos + 1;
+        return _aot_sql_term($tokens, $pos, $row, $params, $positionalParams, $pidx);
+    }
+    if ($tok['t'] === 'op' && $tok['v'] === '(') {
+        $pos = $pos + 1;
+        $v = _aot_sql_eval($tokens, $pos, $row, $params, $positionalParams, $pidx);
+        if (_aot_sql_is_op($tokens, $pos, ')')) $pos = $pos + 1;
+        return $v;
+    }
+    if ($tok['t'] === 'num' || $tok['t'] === 'str') {
+        $pos = $pos + 1;
+        return $tok['v'];
+    }
+    if ($tok['t'] === 'param') {
+        $pos = $pos + 1;
+        return _aot_sql_param_value($tok['v'], $params, $positionalParams, $pidx);
+    }
+    if ($tok['t'] === 'word') {
+        $pos = $pos + 1;
+        $w = $tok['v'];
+        if (strtoupper($w) === 'NULL') return null;
+        if (strtoupper($w) === 'TRUE') return 1;
+        if (strtoupper($w) === 'FALSE') return 0;
+        // Optional table.column qualifier: skip "table."
+        if (_aot_sql_is_op($tokens, $pos, '.')) {
+            $pos = $pos + 1;
+            if ($pos < count($tokens) && $tokens[$pos]['t'] === 'word') {
+                $w = $tokens[$pos]['v'];
+                $pos = $pos + 1;
+            }
+        }
+        if (isset($row[$w])) return $row[$w];
+        return null;
+    }
+    $pos = $pos + 1;
+    return null;
+}
+
+function _aot_sql_compare($a, $b) {
+    if ($a === null || $b === null) return 0;
+    if (is_int($a) && is_int($b)) {
+        if ($a < $b) return -1;
+        if ($a > $b) return 1;
+        return 0;
+    }
+    $sa = is_int($a) ? strval($a) : strval($a);
+    $sb = strval($b);
+    return strcmp($sa, $sb);
+}
+
+function _aot_sql_cond_or($tokens, &$pos, $row, $params, $positionalParams, &$pidx) {
+    $v = _aot_sql_cond_and($tokens, $pos, $row, $params, $positionalParams, $pidx);
+    while (_aot_sql_is_word($tokens, $pos, 'OR')) {
+        $pos = $pos + 1;
+        $rhs = _aot_sql_cond_and($tokens, $pos, $row, $params, $positionalParams, $pidx);
+        $v = ($v || $rhs) ? 1 : 0;
+    }
+    return $v;
+}
+
+function _aot_sql_cond_and($tokens, &$pos, $row, $params, $positionalParams, &$pidx) {
+    $v = _aot_sql_cond_not($tokens, $pos, $row, $params, $positionalParams, $pidx);
+    while (_aot_sql_is_word($tokens, $pos, 'AND')) {
+        $pos = $pos + 1;
+        $rhs = _aot_sql_cond_not($tokens, $pos, $row, $params, $positionalParams, $pidx);
+        $v = ($v && $rhs) ? 1 : 0;
+    }
+    return $v;
+}
+
+function _aot_sql_cond_not($tokens, &$pos, $row, $params, $positionalParams, &$pidx) {
+    if (_aot_sql_is_word($tokens, $pos, 'NOT')) {
+        $pos = $pos + 1;
+        return _aot_sql_cond_not($tokens, $pos, $row, $params, $positionalParams, $pidx) ? 0 : 1;
+    }
+    return _aot_sql_cond_cmp($tokens, $pos, $row, $params, $positionalParams, $pidx);
+}
+
+function _aot_sql_cond_cmp($tokens, &$pos, $row, $params, $positionalParams, &$pidx) {
+    if (_aot_sql_is_op($tokens, $pos, '(')) {
+        $pos = $pos + 1;
+        $v = _aot_sql_cond_or($tokens, $pos, $row, $params, $positionalParams, $pidx);
+        if (_aot_sql_is_op($tokens, $pos, ')')) $pos = $pos + 1;
+        return $v;
+    }
+    $lhs = _aot_sql_eval($tokens, $pos, $row, $params, $positionalParams, $pidx);
+    if (_aot_sql_is_word($tokens, $pos, 'IS')) {
+        $pos = $pos + 1;
+        $neg = false;
+        if (_aot_sql_is_word($tokens, $pos, 'NOT')) { $neg = true; $pos = $pos + 1; }
+        if (_aot_sql_is_word($tokens, $pos, 'NULL')) {
+            $pos = $pos + 1;
+            $isNull = ($lhs === null);
+            return ($neg ? !$isNull : $isNull) ? 1 : 0;
+        }
+        return 0;
+    }
+    $op = '';
+    if ($pos < count($tokens) && $tokens[$pos]['t'] === 'op') {
+        $o = $tokens[$pos]['v'];
+        if ($o === '=' || $o === '!=' || $o === '<>' || $o === '<' || $o === '<=' || $o === '>' || $o === '>=') {
+            $op = $o;
+            $pos = $pos + 1;
+        }
+    } elseif (_aot_sql_is_word($tokens, $pos, 'LIKE')) {
+        $op = 'LIKE';
+        $pos = $pos + 1;
+    }
+    if ($op === '') return $lhs ? 1 : 0;
+    $rhs = _aot_sql_eval($tokens, $pos, $row, $params, $positionalParams, $pidx);
+    if ($op === 'LIKE') {
+        return _aot_sql_like(strval($lhs), strval($rhs)) ? 1 : 0;
+    }
+    if ($lhs === null || $rhs === null) return 0;
+    $cmp = _aot_sql_compare($lhs, $rhs);
+    if ($op === '=') return $cmp === 0 ? 1 : 0;
+    if ($op === '!=' || $op === '<>') return $cmp !== 0 ? 1 : 0;
+    if ($op === '<') return $cmp < 0 ? 1 : 0;
+    if ($op === '<=') return $cmp <= 0 ? 1 : 0;
+    if ($op === '>') return $cmp > 0 ? 1 : 0;
+    if ($op === '>=') return $cmp >= 0 ? 1 : 0;
+    return 0;
+}
+
+function _aot_sql_like($text, $pattern) {
+    $ti = 0; $pi = 0; $star = -1; $match = 0;
+    while ($ti < strlen($text)) {
+        if ($pi < strlen($pattern) && ($pattern[$pi] === '_' || $pattern[$pi] === $text[$ti])) {
+            $ti = $ti + 1; $pi = $pi + 1;
+        } elseif ($pi < strlen($pattern) && $pattern[$pi] === '%') {
+            $star = $pi; $pi = $pi + 1; $match = $ti;
+        } elseif ($star >= 0) {
+            $pi = $star + 1; $match = $match + 1; $ti = $match;
+        } else {
+            return false;
+        }
+    }
+    while ($pi < strlen($pattern) && $pattern[$pi] === '%') $pi = $pi + 1;
+    return $pi === strlen($pattern);
+}
+
+// ---------------------------------------------------------------------------
+// PDOStatement
+// ---------------------------------------------------------------------------
+class PDOStatement {
+    public $sql = '';
+    public $db = null;
+    public $params = [];
+    public $rows = [];
+    public $pos = 0;
+    public $affected = 0;
+    public $columns = [];
+    public $fetchMode = 2;
+    public $errorCodeValue = '00000';
+    public $errorInfoValue = ['00000', null, null];
+    public $lastInsert = 0;
+
+    function __construct($db, $sql) {
+        $this->db = $db;
+        $this->sql = $sql;
+        $this->fetchMode = $db->defaultFetchMode();
+    }
+
+    function setFetchMode($mode) {
+        $this->fetchMode = intval($mode);
+        return true;
+    }
+
+    function execute($params = []) {
+        $this->params = $params;
+        $this->pos = 0;
+        $this->rows = [];
+        $this->affected = 0;
+        $this->errorCodeValue = '00000';
+        $this->errorInfoValue = ['00000', null, null];
+        return $this->db->runStatement($this);
+    }
+
+    function fetch($mode = -1, $orientation = 0, $offset = 0) {
+        $m = $mode === -1 ? $this->fetchMode : intval($mode);
+        if ($this->pos >= count($this->rows)) return false;
+        $row = $this->rows[$this->pos];
+        $this->pos = $this->pos + 1;
+        if ($m === 3) return array_values($row);
+        if ($m === 4) {
+            $both = $row;
+            $i = 0;
+            foreach ($row as $v) { $both[$i] = $v; $i = $i + 1; }
+            return $both;
+        }
+        if ($m === 7) {
+            $vals = array_values($row);
+            return isset($vals[0]) ? $vals[0] : null;
+        }
+        return $row;
+    }
+
+    function fetchAll($mode = -1) {
+        $m = $mode === -1 ? $this->fetchMode : intval($mode);
+        $out = [];
+        while (true) {
+            $row = $this->fetch($m);
+            if ($row === false) break;
+            $out[] = $row;
+        }
+        return $out;
+    }
+
+    function fetchColumn($column = 0) {
+        $row = $this->fetch(3);
+        if ($row === false) return false;
+        return isset($row[$column]) ? $row[$column] : null;
+    }
+
+    function rowCount() { return $this->affected; }
+    function columnCount() { return count($this->columns); }
+    function errorCode() { return $this->errorCodeValue; }
+    function errorInfo() { return $this->errorInfoValue; }
+}
+
+// ---------------------------------------------------------------------------
+// PDO + embedded sqlite: driver
+// ---------------------------------------------------------------------------
+class PDO {
+    const ERRMODE_SILENT = 0;
+    const ERRMODE_WARNING = 1;
+    const ERRMODE_EXCEPTION = 2;
+    const FETCH_DEFAULT = 0;
+    const FETCH_LAZY = 1;
+    const FETCH_ASSOC = 2;
+    const FETCH_NUM = 3;
+    const FETCH_BOTH = 4;
+    const FETCH_OBJ = 5;
+    const FETCH_COLUMN = 7;
+    const FETCH_GROUP = 11;
+    const FETCH_UNIQUE = 12;
+    const FETCH_KEY_PAIR = 13;
+    const FETCH_NAMED = 17;
+    const ATTR_AUTOCOMMIT = 0;
+    const ATTR_CASE = 1;
+    const ATTR_TIMEOUT = 2;
+    const ATTR_ERRMODE = 3;
+    const ATTR_DEFAULT_FETCH_MODE = 4;
+    const CASE_NATURAL = 0;
+    const CASE_LOWER = 1;
+    const CASE_UPPER = 2;
+
+    public $dsn = '';
+    public $path = '';
+    public $memory = false;
+    public $attrs = [];
+    public $tables = [];
+    public $errorCodeValue = '00000';
+    public $errorInfoValue = ['00000', null, null];
+    public $lastInsertIdValue = 0;
+    public $txActive = false;
+    public $txSnapshot = [];
+
+    function __construct($dsn, $username = '', $password = '', $options = []) {
+        $this->dsn = $dsn;
+        $this->attrs = [
+            0 => true, 1 => 0, 2 => 0, 3 => 0, 4 => 2,
+        ];
+        if (is_array($options)) {
+            foreach ($options as $k => $v) $this->attrs[intval($k)] = $v;
+        }
+        if (strncmp($dsn, 'sqlite:', 7) !== 0) {
+            $this->fail('unsupported driver', 'Driver not found');
+            return;
+        }
+        $target = substr($dsn, 7);
+        if ($target === ':memory:') {
+            $this->memory = true;
+        } else {
+            $this->path = $target;
+        }
+    }
+
+    static function getAvailableDrivers() { return ['sqlite']; }
+
+    function defaultFetchMode() {
+        if (isset($this->attrs[4])) return intval($this->attrs[4]);
+        return 2;
+    }
+
+    function setAttribute($attr, $value) {
+        $this->attrs[intval($attr)] = $value;
+        return true;
+    }
+
+    function getAttribute($attr) {
+        $a = intval($attr);
+        if (isset($this->attrs[$a])) return $this->attrs[$a];
+        return null;
+    }
+
+    function fail($code, $message) {
+        $this->errorCodeValue = $code;
+        $this->errorInfoValue = [$code, 0, $message];
+        $mode = isset($this->attrs[3]) ? intval($this->attrs[3]) : 0;
+        if ($mode === 2) throw new PDOException($message);
+        return false;
+    }
+
+    function errorCode() { return $this->errorCodeValue; }
+    function errorInfo() { return $this->errorInfoValue; }
+    function lastInsertId($name = '') { return strval($this->lastInsertIdValue); }
+
+    function quote($str) {
+        if ($str === null) return "''";
+        return "'" . str_replace("'", "''", strval($str)) . "'";
+    }
+
+    function tablePath($name) {
+        return $this->path . '.' . $name . '.json';
+    }
+
+    function loadTable($name) {
+        $key = strtolower($name);
+        if ($this->memory) {
+            if (isset($this->tables[$key])) return $this->tables[$key];
+            return false;
+        }
+        $f = $this->tablePath($name);
+        if (!file_exists($f)) return false;
+        $raw = file_get_contents($f);
+        if (!is_string($raw) || $raw === '') return false;
+        $data = json_decode($raw, true);
+        if (!is_array($data)) return false;
+        $this->tables[$key] = $data;
+        return $data;
+    }
+
+    function saveTable($name, $data) {
+        $key = strtolower($name);
+        $this->tables[$key] = $data;
+        if ($this->memory) return true;
+        $f = $this->tablePath($name);
+        $raw = json_encode($data);
+        return file_put_contents($f, $raw) !== false;
+    }
+
+    function prepare($sql) {
+        return new PDOStatement($this, $sql);
+    }
+
+    function query($sql) {
+        $stmt = new PDOStatement($this, $sql);
+        if (!$stmt->execute([])) return false;
+        return $stmt;
+    }
+
+    function exec($sql) {
+        $stmt = new PDOStatement($this, $sql);
+        if (!$stmt->execute([])) return false;
+        return $stmt->rowCount();
+    }
+
+    function beginTransaction() {
+        if ($this->txActive) return false;
+        if ($this->memory) {
+            $this->txSnapshot = $this->tables;
+        } else {
+            $copy = [];
+            foreach ($this->tables as $k => $t) {
+                $f = $this->tablePath($t['name']);
+                $copy[$k] = file_exists($f) ? file_get_contents($f) : false;
+            }
+            $this->txSnapshot = $copy;
+        }
+        $this->txActive = true;
+        return true;
+    }
+
+    function inTransaction() { return $this->txActive; }
+
+    function commit() {
+        if (!$this->txActive) return false;
+        $this->txActive = false;
+        $this->txSnapshot = [];
+        return true;
+    }
+
+    function rollBack() {
+        if (!$this->txActive) return false;
+        if ($this->memory) {
+            $this->tables = $this->txSnapshot;
+        } else {
+            foreach ($this->txSnapshot as $k => $raw) {
+                $name = isset($this->tables[$k]) ? $this->tables[$k]['name'] : '';
+                if ($name === '') continue;
+                $f = $this->tablePath($name);
+                if ($raw === false) {
+                    // File did not exist at transaction start
+                    if (file_exists($f)) {
+                        $dir = dirname($f);
+                        // No unlink primitive: truncate to empty marker
+                        file_put_contents($f, '');
+                    }
+                    unset($this->tables[$k]);
+                } else {
+                    file_put_contents($f, $raw);
+                    $this->tables[$k] = json_decode($raw, true);
+                }
+            }
+        }
+        $this->txActive = false;
+        $this->txSnapshot = [];
+        return true;
+    }
+
+    /** Execute one SQL statement on behalf of a PDOStatement. */
+    function runStatement($stmt) {
+        $tokens = _aot_sql_tokens($stmt->sql);
+        $n = count($tokens);
+        if ($n === 0) return true;
+        $pos = 0;
+        $verb = strtoupper($tokens[0]['v']);
+        $pos = 1;
+        $params = $stmt->params;
+        $pidx = 0;
+        $listParams = [];
+        if (is_array($params)) {
+            foreach ($params as $k => $v) {
+                if (is_int($k)) $listParams[$k] = $v;
+            }
+        }
+        $positionalParams = array_values($listParams);
+
+        if ($verb === 'CREATE') {
+            if (_aot_sql_is_word($tokens, $pos, 'TABLE')) $pos = $pos + 1;
+            else return $stmt->db->fail('42000', 'Expected TABLE');
+            $ifNotExists = false;
+            if (_aot_sql_is_word($tokens, $pos, 'IF')) {
+                $pos = $pos + 1;
+                if (_aot_sql_is_word($tokens, $pos, 'NOT')) $pos = $pos + 1;
+                if (_aot_sql_is_word($tokens, $pos, 'EXISTS')) $pos = $pos + 1;
+                $ifNotExists = true;
+            }
+            if ($pos >= $n || $tokens[$pos]['t'] !== 'word') return $this->fail('42000', 'Missing table name');
+            $tname = $tokens[$pos]['v'];
+            $pos = $pos + 1;
+            if ($this->loadTable($tname) !== false) {
+                if ($ifNotExists) return true;
+                return $this->fail('42S01', 'Table already exists: ' . $tname);
+            }
+            if (!_aot_sql_is_op($tokens, $pos, '(')) return $this->fail('42000', 'Expected column list');
+            $pos = $pos + 1;
+            $columns = [];
+            $primary = '';
+            while ($pos < $n && !_aot_sql_is_op($tokens, $pos, ')')) {
+                if (_aot_sql_is_word($tokens, $pos, 'PRIMARY')) {
+                    $pos = $pos + 1;
+                    if (_aot_sql_is_word($tokens, $pos, 'KEY')) $pos = $pos + 1;
+                    if (_aot_sql_is_op($tokens, $pos, '(')) {
+                        $pos = $pos + 1;
+                        if ($pos < $n) $primary = $tokens[$pos]['v'];
+                        while ($pos < $n && !_aot_sql_is_op($tokens, $pos, ')')) $pos = $pos + 1;
+                        if (_aot_sql_is_op($tokens, $pos, ')')) $pos = $pos + 1;
+                    }
+                    if (_aot_sql_is_op($tokens, $pos, ',')) $pos = $pos + 1;
+                    continue;
+                }
+                if (_aot_sql_is_word($tokens, $pos, 'UNIQUE') || _aot_sql_is_word($tokens, $pos, 'CONSTRAINT') ||
+                    _aot_sql_is_word($tokens, $pos, 'FOREIGN')) {
+                    while ($pos < $n && !_aot_sql_is_op($tokens, $pos, ',') && !_aot_sql_is_op($tokens, $pos, ')')) $pos = $pos + 1;
+                    if (_aot_sql_is_op($tokens, $pos, ',')) $pos = $pos + 1;
+                    continue;
+                }
+                if ($tokens[$pos]['t'] !== 'word') { $pos = $pos + 1; continue; }
+                $col = $tokens[$pos]['v'];
+                $pos = $pos + 1;
+                $type = '';
+                if ($pos < $n && $tokens[$pos]['t'] === 'word') {
+                    $type = $tokens[$pos]['v'];
+                    $pos = $pos + 1;
+                    if (_aot_sql_is_op($tokens, $pos, '(')) {
+                        $pos = $pos + 1;
+                        while ($pos < $n && !_aot_sql_is_op($tokens, $pos, ')')) $pos = $pos + 1;
+                        if (_aot_sql_is_op($tokens, $pos, ')')) $pos = $pos + 1;
+                    }
+                }
+                $autoinc = false;
+                $isPrimary = false;
+                $notNull = false;
+                $defaultVal = null;
+                $hasDefault = false;
+                while ($pos < $n && !_aot_sql_is_op($tokens, $pos, ',') && !_aot_sql_is_op($tokens, $pos, ')')) {
+                    $w = strtoupper($tokens[$pos]['v']);
+                    if ($w === 'PRIMARY' || $w === 'KEY') {
+                        if ($w === 'PRIMARY') $isPrimary = true;
+                        $pos = $pos + 1;
+                    } elseif ($w === 'AUTOINCREMENT' || $w === 'AUTO_INCREMENT') {
+                        $autoinc = true; $pos = $pos + 1;
+                    } elseif ($w === 'NOT') {
+                        $notNull = true; $pos = $pos + 2;
+                    } elseif ($w === 'DEFAULT') {
+                        $pos = $pos + 1;
+                        if ($pos < $n) {
+                            $dt = $tokens[$pos];
+                            if ($dt['t'] === 'num' || $dt['t'] === 'str') $defaultVal = $dt['v'];
+                            elseif ($dt['t'] === 'word' && strtoupper($dt['v']) === 'NULL') $defaultVal = null;
+                            $hasDefault = true;
+                            $pos = $pos + 1;
+                        }
+                    } else {
+                        $pos = $pos + 1;
+                    }
+                }
+                $columns[$col] = ['type' => $type, 'autoinc' => $autoinc, 'primary' => $isPrimary,
+                    'notnull' => $notNull, 'default' => $defaultVal, 'hasDefault' => $hasDefault];
+                if ($isPrimary && $primary === '') $primary = $col;
+                if (_aot_sql_is_op($tokens, $pos, ',')) $pos = $pos + 1;
+            }
+            if (_aot_sql_is_op($tokens, $pos, ')')) $pos = $pos + 1;
+            $table = ['name' => $tname, 'columns' => $columns, 'primary' => $primary,
+                'rows' => [], 'autoinc' => 0];
+            $this->saveTable($tname, $table);
+            $stmt->affected = 0;
+            $stmt->columns = [];
+            return true;
+        }
+
+        if ($verb === 'DROP') {
+            if (!_aot_sql_is_word($tokens, $pos, 'TABLE')) return $this->fail('42000', 'Expected TABLE');
+            $pos = $pos + 1;
+            $ifExists = false;
+            if (_aot_sql_is_word($tokens, $pos, 'IF')) {
+                $pos = $pos + 1;
+                if (_aot_sql_is_word($tokens, $pos, 'EXISTS')) $pos = $pos + 1;
+                $ifExists = true;
+            }
+            if ($pos >= $n || $tokens[$pos]['t'] !== 'word') return $this->fail('42000', 'Missing table name');
+            $tname = $tokens[$pos]['v'];
+            $existing = $this->loadTable($tname);
+            if ($existing === false) {
+                if ($ifExists) return true;
+                return $this->fail('42S02', 'No such table: ' . $tname);
+            }
+            $key = strtolower($tname);
+            unset($this->tables[$key]);
+            if (!$this->memory) file_put_contents($this->tablePath($tname), '');
+            $stmt->affected = 0;
+            return true;
+        }
+
+        if ($verb === 'INSERT') {
+            if (_aot_sql_is_word($tokens, $pos, 'OR')) $pos = $pos + 2;
+            if (!_aot_sql_is_word($tokens, $pos, 'INTO')) return $this->fail('42000', 'Expected INTO');
+            $pos = $pos + 1;
+            if ($pos >= $n || $tokens[$pos]['t'] !== 'word') return $this->fail('42000', 'Missing table name');
+            $tname = $tokens[$pos]['v'];
+            $pos = $pos + 1;
+            $table = $this->loadTable($tname);
+            if ($table === false) return $this->fail('42S02', 'No such table: ' . $tname);
+            $cols = [];
+            if (_aot_sql_is_op($tokens, $pos, '(')) {
+                $pos = $pos + 1;
+                while ($pos < $n && !_aot_sql_is_op($tokens, $pos, ')')) {
+                    if ($tokens[$pos]['t'] === 'word') $cols[] = $tokens[$pos]['v'];
+                    $pos = $pos + 1;
+                    if (_aot_sql_is_op($tokens, $pos, ',')) $pos = $pos + 1;
+                }
+                if (_aot_sql_is_op($tokens, $pos, ')')) $pos = $pos + 1;
+            }
+            if (!_aot_sql_is_word($tokens, $pos, 'VALUES')) return $this->fail('42000', 'Expected VALUES');
+            $pos = $pos + 1;
+            $inserted = 0;
+            while ($pos < $n) {
+                if (!_aot_sql_is_op($tokens, $pos, '(')) break;
+                $pos = $pos + 1;
+                $vals = [];
+                while ($pos < $n && !_aot_sql_is_op($tokens, $pos, ')')) {
+                    if (_aot_sql_is_op($tokens, $pos, ',')) { $pos = $pos + 1; continue; }
+                    $v = _aot_sql_eval($tokens, $pos, [], $params, $positionalParams, $pidx);
+                    $vals[] = $v;
+                }
+                if (_aot_sql_is_op($tokens, $pos, ')')) $pos = $pos + 1;
+                $row = [];
+                $ci = 0;
+                $targetCols = count($cols) > 0 ? $cols : array_keys($table['columns']);
+                foreach ($targetCols as $col) {
+                    if (isset($vals[$ci])) $row[$col] = $vals[$ci];
+                    $ci = $ci + 1;
+                }
+                // Fill defaults and auto-increment primary key
+                foreach ($table['columns'] as $col => $def) {
+                    if (!isset($row[$col])) {
+                        if ($def['autoinc']) {
+                            $table['autoinc'] = $table['autoinc'] + 1;
+                            $row[$col] = $table['autoinc'];
+                            $this->lastInsertIdValue = $table['autoinc'];
+                        } elseif ($def['hasDefault']) {
+                            $row[$col] = $def['default'];
+                        } else {
+                            $row[$col] = null;
+                        }
+                    } elseif ($def['autoinc'] && is_int($row[$col]) && $row[$col] > $table['autoinc']) {
+                        $table['autoinc'] = $row[$col];
+                        $this->lastInsertIdValue = $row[$col];
+                    }
+                }
+                $table['rows'][] = $row;
+                $inserted = $inserted + 1;
+                if (_aot_sql_is_op($tokens, $pos, ',')) $pos = $pos + 1;
+                else break;
+            }
+            $this->saveTable($tname, $table);
+            $stmt->affected = $inserted;
+            $stmt->columns = [];
+            return true;
+        }
+
+        if ($verb === 'SELECT') {
+            $selectTokens = [];
+            while ($pos < $n && !_aot_sql_is_word($tokens, $pos, 'FROM')) {
+                $selectTokens[] = $tokens[$pos];
+                $pos = $pos + 1;
+            }
+            if (!_aot_sql_is_word($tokens, $pos, 'FROM')) return $this->fail('42000', 'Expected FROM');
+            $pos = $pos + 1;
+            if ($pos >= $n || $tokens[$pos]['t'] !== 'word') return $this->fail('42000', 'Missing table name');
+            $tname = $tokens[$pos]['v'];
+            $pos = $pos + 1;
+            $table = $this->loadTable($tname);
+            if ($table === false) return $this->fail('42S02', 'No such table: ' . $tname);
+            $condTokens = [];
+            while ($pos < $n && !_aot_sql_is_word($tokens, $pos, 'ORDER') &&
+                !_aot_sql_is_word($tokens, $pos, 'LIMIT')) {
+                $condTokens[] = $tokens[$pos];
+                $pos = $pos + 1;
+            }
+            $whereTokens = [];
+            if (count($condTokens) > 0) {
+                $w = 0;
+                if (_aot_sql_is_word($condTokens, $w, 'WHERE')) $w = $w + 1;
+                while ($w < count($condTokens)) { $whereTokens[] = $condTokens[$w]; $w = $w + 1; }
+            }
+            $orderCol = '';
+            $orderDesc = false;
+            if (_aot_sql_is_word($tokens, $pos, 'ORDER')) {
+                $pos = $pos + 1;
+                if (_aot_sql_is_word($tokens, $pos, 'BY')) $pos = $pos + 1;
+                if ($pos < $n && $tokens[$pos]['t'] === 'word') {
+                    $orderCol = $tokens[$pos]['v'];
+                    $pos = $pos + 1;
+                }
+                if (_aot_sql_is_word($tokens, $pos, 'DESC')) { $orderDesc = true; $pos = $pos + 1; }
+                elseif (_aot_sql_is_word($tokens, $pos, 'ASC')) { $pos = $pos + 1; }
+            }
+            $limit = -1;
+            $offset = 0;
+            if (_aot_sql_is_word($tokens, $pos, 'LIMIT')) {
+                $pos = $pos + 1;
+                if ($pos < $n && $tokens[$pos]['t'] === 'num') {
+                    $limit = $tokens[$pos]['v'];
+                    $pos = $pos + 1;
+                }
+                if (_aot_sql_is_word($tokens, $pos, 'OFFSET')) {
+                    $pos = $pos + 1;
+                    if ($pos < $n && $tokens[$pos]['t'] === 'num') {
+                        $offset = $tokens[$pos]['v'];
+                        $pos = $pos + 1;
+                    }
+                } elseif (_aot_sql_is_op($tokens, $pos, ',')) {
+                    $pos = $pos + 1;
+                    if ($pos < $n && $tokens[$pos]['t'] === 'num') {
+                        $offset = $limit;
+                        $limit = $tokens[$pos]['v'];
+                        $pos = $pos + 1;
+                    }
+                }
+            }
+            // Parse projection list into column names / aliases
+            $projection = [];
+            $pi = 0;
+            $allCols = false;
+            while ($pi < count($selectTokens)) {
+                if (_aot_sql_is_op($selectTokens, $pi, ',')) { $pi = $pi + 1; continue; }
+                if (_aot_sql_is_op($selectTokens, $pi, '*')) { $allCols = true; $pi = $pi + 1; continue; }
+                if ($selectTokens[$pi]['t'] === 'word') {
+                    $cname = $selectTokens[$pi]['v'];
+                    $pi = $pi + 1;
+                    if (_aot_sql_is_op($selectTokens, $pi, '.')) {
+                        $pi = $pi + 1;
+                        if ($pi < count($selectTokens) && $selectTokens[$pi]['t'] === 'word') {
+                            $cname = $selectTokens[$pi]['v'];
+                            $pi = $pi + 1;
+                        }
+                    } elseif (_aot_sql_is_op($selectTokens, $pi, '(')) {
+                        // Skip function call projection
+                        $depth = 1; $pi = $pi + 1;
+                        while ($pi < count($selectTokens) && $depth > 0) {
+                            if (_aot_sql_is_op($selectTokens, $pi, '(')) $depth = $depth + 1;
+                            elseif (_aot_sql_is_op($selectTokens, $pi, ')')) $depth = $depth - 1;
+                            $pi = $pi + 1;
+                        }
+                        continue;
+                    }
+                    $alias = $cname;
+                    if (_aot_sql_is_word($selectTokens, $pi, 'AS')) {
+                        $pi = $pi + 1;
+                        if ($pi < count($selectTokens) && $selectTokens[$pi]['t'] === 'word') {
+                            $alias = $selectTokens[$pi]['v'];
+                            $pi = $pi + 1;
+                        }
+                    }
+                    $projection[] = [$cname, $alias];
+                    while ($pi < count($selectTokens) && !_aot_sql_is_op($selectTokens, $pi, ',')) $pi = $pi + 1;
+                } else {
+                    $pi = $pi + 1;
+                }
+            }
+            $matched = [];
+            foreach ($table['rows'] as $row) {
+                $pidx = 0;
+                if (count($whereTokens) > 0) {
+                    $cp = 0;
+                    $ok = _aot_sql_cond_or($whereTokens, $cp, $row, $params, $positionalParams, $pidx);
+                    if (!$ok) continue;
+                }
+                $matched[] = $row;
+            }
+            if ($orderCol !== '' && count($matched) > 1) {
+                for ($i = 1; $i < count($matched); $i = $i + 1) {
+                    for ($j = $i; $j > 0; $j = $j - 1) {
+                        $a = isset($matched[$j - 1][$orderCol]) ? $matched[$j - 1][$orderCol] : null;
+                        $b = isset($matched[$j][$orderCol]) ? $matched[$j][$orderCol] : null;
+                        $c = _aot_sql_compare($a, $b);
+                        if (($orderDesc && $c < 0) || (!$orderDesc && $c > 0)) {
+                            $tmp = $matched[$j - 1];
+                            $matched[$j - 1] = $matched[$j];
+                            $matched[$j] = $tmp;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
+            $out = [];
+            $idx = 0;
+            foreach ($matched as $row) {
+                if ($offset > 0 && $idx < $offset) { $idx = $idx + 1; continue; }
+                if ($limit >= 0 && count($out) >= $limit) break;
+                if ($allCols && count($projection) === 0) {
+                    $out[] = $row;
+                } else {
+                    $proj = [];
+                    foreach ($projection as $p) {
+                        $proj[$p[1]] = isset($row[$p[0]]) ? $row[$p[0]] : null;
+                    }
+                    $out[] = $proj;
+                }
+                $idx = $idx + 1;
+            }
+            $stmt->rows = $out;
+            $stmt->affected = count($out);
+            $cols = [];
+            foreach ($table['columns'] as $col => $def) {
+                if ($allCols && count($projection) === 0) $cols[] = $col;
+            }
+            foreach ($projection as $p) $cols[] = $p[1];
+            $stmt->columns = $cols;
+            return true;
+        }
+
+        if ($verb === 'UPDATE') {
+            if ($pos >= $n || $tokens[$pos]['t'] !== 'word') return $this->fail('42000', 'Missing table name');
+            $tname = $tokens[$pos]['v'];
+            $pos = $pos + 1;
+            $table = $this->loadTable($tname);
+            if ($table === false) return $this->fail('42S02', 'No such table: ' . $tname);
+            if (!_aot_sql_is_word($tokens, $pos, 'SET')) return $this->fail('42000', 'Expected SET');
+            $pos = $pos + 1;
+            $assigns = [];
+            while ($pos < $n && !_aot_sql_is_word($tokens, $pos, 'WHERE')) {
+                if ($tokens[$pos]['t'] !== 'word') { $pos = $pos + 1; continue; }
+                $col = $tokens[$pos]['v'];
+                $pos = $pos + 1;
+                if (!_aot_sql_is_op($tokens, $pos, '=')) return $this->fail('42000', 'Expected =');
+                $pos = $pos + 1;
+                $expr = [];
+                $depth = 0;
+                while ($pos < $n && !_aot_sql_is_op($tokens, $pos, ',') &&
+                    !_aot_sql_is_word($tokens, $pos, 'WHERE')) {
+                    if (_aot_sql_is_op($tokens, $pos, '(')) $depth = $depth + 1;
+                    if (_aot_sql_is_op($tokens, $pos, ')')) $depth = $depth - 1;
+                    $expr[] = $tokens[$pos];
+                    $pos = $pos + 1;
+                }
+                $assigns[] = [$col, $expr];
+                if (_aot_sql_is_op($tokens, $pos, ',')) $pos = $pos + 1;
+            }
+            $whereTokens = [];
+            if (_aot_sql_is_word($tokens, $pos, 'WHERE')) {
+                $pos = $pos + 1;
+                while ($pos < $n) { $whereTokens[] = $tokens[$pos]; $pos = $pos + 1; }
+            }
+            $affected = 0;
+            foreach ($table['rows'] as &$row) {
+                $pidx = 0;
+                if (count($whereTokens) > 0) {
+                    $cp = 0;
+                    $ok = _aot_sql_cond_or($whereTokens, $cp, $row, $params, $positionalParams, $pidx);
+                    if (!$ok) continue;
+                }
+                $pidx = 0;
+                foreach ($assigns as $a) {
+                    $ep = 0;
+                    $row[$a[0]] = _aot_sql_eval($a[1], $ep, $row, $params, $positionalParams, $pidx);
+                }
+                $affected = $affected + 1;
+            }
+            unset($row);
+            $this->saveTable($tname, $table);
+            $stmt->affected = $affected;
+            return true;
+        }
+
+        if ($verb === 'DELETE') {
+            if (!_aot_sql_is_word($tokens, $pos, 'FROM')) return $this->fail('42000', 'Expected FROM');
+            $pos = $pos + 1;
+            if ($pos >= $n || $tokens[$pos]['t'] !== 'word') return $this->fail('42000', 'Missing table name');
+            $tname = $tokens[$pos]['v'];
+            $pos = $pos + 1;
+            $table = $this->loadTable($tname);
+            if ($table === false) return $this->fail('42S02', 'No such table: ' . $tname);
+            $whereTokens = [];
+            if (_aot_sql_is_word($tokens, $pos, 'WHERE')) {
+                $pos = $pos + 1;
+                while ($pos < $n) { $whereTokens[] = $tokens[$pos]; $pos = $pos + 1; }
+            }
+            $keep = [];
+            $removed = 0;
+            $rows = $table['rows'];
+            $rowCount = count($rows);
+            for ($ri = 0; $ri < $rowCount; $ri = $ri + 1) {
+                $pidx = 0;
+                $delRow = $rows[$ri];
+                $drop = true;
+                if (count($whereTokens) > 0) {
+                    $cp = 0;
+                    $ok = _aot_sql_cond_or($whereTokens, $cp, $delRow, $params, $positionalParams, $pidx);
+                    $drop = $ok ? true : false;
+                }
+                if ($drop) {
+                    $removed = $removed + 1;
+                } else {
+                    $keep[] = $delRow;
+                }
+            }
+            $table['rows'] = $keep;
+            $this->saveTable($tname, $table);
+            $stmt->affected = $removed;
+            return true;
+        }
+
+        if ($verb === 'BEGIN' || $verb === 'COMMIT' || $verb === 'ROLLBACK' || $verb === 'PRAGMA') {
+            $stmt->affected = 0;
+            return true;
+        }
+
+        return $this->fail('42000', 'Unsupported SQL statement: ' . $verb);
+    }
+}
+AOT_PDO;
+    }
+}

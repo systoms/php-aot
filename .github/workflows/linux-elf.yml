@@ -1,0 +1,56 @@
+name: Linux ELF CI
+
+on:
+  push:
+    branches:
+      - main
+      - fix/comprehensive-aot-correctness-2026-12-19
+    paths-ignore:
+      - '**/*.md'
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - '**/*.md'
+
+permissions:
+  contents: read
+
+jobs:
+  linux-elf:
+    name: Linux ELF smoke, self-host and self-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source (SHA-256 Git repository)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git init --object-format=sha256
+          git remote add origin https://github.com/${GITHUB_REPOSITORY}.git
+          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          coverage: none
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Lint PHP sources
+        run: |
+          find src tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Run Linux ELF smoke tests
+        run: bash tests/linux_smoke.sh
+      - name: Build Linux self-host compiler
+        env:
+          AOT_DEBUG_TRACE: '1'
+        run: php -d memory_limit=2048M bin/aot compile tests/_stage1_full.php -o tests/_stage1_linux --target linux
+      - name: Verify Linux self-host fixed point and full self-tests
+        env:
+          AOT_DEBUG_TRACE: '1'
+          AOT_GDB_ON_CRASH: '1'
+          AOT_SELFTEST_TIMINGS: '1'
+        run: bash tests/linux_full.sh selftest

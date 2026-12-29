@@ -1,0 +1,84 @@
+name: Windows PHP CI
+
+on:
+  push:
+    branches:
+      - main
+      - fix/comprehensive-aot-correctness-2026-12-19
+    paths-ignore:
+      - '**/*.md'
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - '**/*.md'
+
+permissions:
+  contents: read
+
+jobs:
+  selftest:
+    name: Self-test (PHP 8.4)
+    runs-on: windows-latest
+    steps:
+      # This repository advertises SHA-256 Git objects, while the Windows
+      # runner's Git client initializes SHA-1 repositories. Downloading the
+      # GitHub source archive avoids the incompatible Git fetch protocol.
+      - name: Download source archive
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'php-aot-source.zip'
+          $extract = Join-Path $env:RUNNER_TEMP 'php-aot-source'
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          Invoke-WebRequest -Uri 'https://api.github.com/repos/systoms/php-aot/zipball/${{ github.sha }}' -Headers $headers -OutFile $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+          $root = Get-ChildItem -LiteralPath $extract -Directory | Select-Object -First 1
+          if (-not $root) { throw 'GitHub source archive did not contain a repository directory.' }
+          Get-ChildItem -LiteralPath $root.FullName -Force | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $env:GITHUB_WORKSPACE -Recurse -Force
+          }
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          coverage: none
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Lint PHP sources
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path src,tests -Filter *.php -Recurse | ForEach-Object {
+            php -l $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Benchmark compiler fixtures (single sample)
+        run: php tests/bench_compile.php 1 tests/fixtures/hello.php tests/fixtures/advanced.php tests/fixtures/closure.php tests/fixtures/oop.php tests/fixtures/features.php
+      - name: Run self-tests (16 parallel shards)
+        env:
+          AOT_SELFTEST_TIMINGS: '1'
+        shell: pwsh
+        run: |
+          $php = (Get-Command php).Source
+          $workers = @()
+          $shardCount = 16
+          for ($i = 0; $i -lt $shardCount; $i++) {
+            $stdout = Join-Path $env:RUNNER_TEMP "selftest-$i.stdout.log"
+            $stderr = Join-Path $env:RUNNER_TEMP "selftest-$i.stderr.log"
+            $process = Start-Process -FilePath $php -ArgumentList @('tests/selftest.php', "--shard=$i/$shardCount") -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+            $workers += [pscustomobject]@{ Index = $i; Process = $process; Stdout = $stdout; Stderr = $stderr }
+          }
+          $failed = $false
+          foreach ($worker in $workers) {
+            $worker.Process.WaitForExit()
+            Write-Host "=== Self-test shard $($worker.Index + 1)/$shardCount ==="
+            if (Test-Path $worker.Stdout) { Get-Content -LiteralPath $worker.Stdout }
+            if (Test-Path $worker.Stderr) { Get-Content -LiteralPath $worker.Stderr }
+            if ($worker.Process.ExitCode -ne 0) {
+              Write-Error "Self-test shard $($worker.Index + 1) failed with exit code $($worker.Process.ExitCode)."
+              $failed = $true
+            }
+          }
+          if ($failed) { exit 1 }

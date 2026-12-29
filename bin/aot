@@ -54,18 +54,28 @@ if ($cmd === 'compile' || $cmd === 'run') {
     $target = 'pe';
     for ($i = 3; $i < count($argv); $i++) {
         if ($argv[$i] === '--target' && isset($argv[$i + 1])) {
-            $t = strtolower($argv[$i + 1]);
-            if ($t === 'linux' || $t === 'elf') $target = 'elf';
-            elseif ($t === 'pe' || $t === 'windows' || $t === 'win') $target = 'pe';
+            $t = strtolower($argv[++$i]);
+        } elseif (strncmp($argv[$i], '--target=', 9) === 0) {
+            $t = strtolower(substr($argv[$i], 9));
+        } else {
+            continue;
         }
+        if ($t === 'linux' || $t === 'elf') $target = 'elf';
+        elseif ($t === 'pe' || $t === 'windows' || $t === 'win') $target = 'pe';
     }
     $compiler = new Compiler($asm, $data, $target);
     $realInput = realpath($input);
     $compiler->setBaseDir(dirname($realInput !== false ? $realInput : $input), $realInput !== false ? $realInput : $input);
     try {
-        $compiler->compileProgram($ast);
+                if (getenv('AOT_DEBUG_TRACE')) {
+            out('RUNTIME_SOURCE_LENGTHS:async=' . strlen(\Aot\Compiler\AsyncRuntime::source()) .
+                ':thread=' . strlen(\Aot\Compiler\ThreadRuntime::source()));
+        }
+$compiler->compileProgram($ast);
     } catch (\Throwable $e) {
-        fail($e->getMessage());
+        $message = $e->getMessage();
+        if (getenv('AOT_DEBUG_TRACE')) $message .= PHP_EOL . $e->getTraceAsString();
+        fail($message);
     }
 
     // Collect data labels through the public accessor (no runtime reflection).
@@ -104,6 +114,33 @@ if ($cmd === 'compile' || $cmd === 'run') {
     file_put_contents($out, $exe);
 
     $u = $compiler->unsupportedReport();
+    if (getenv('AOT_DEBUG_TRACE')) {
+
+        $traceNames = $data->labelNames();
+        $traceOffsets = $data->labelOffsetList();
+        $traceCount = count($traceNames);
+        for ($traceIndex = 0; $traceIndex < $traceCount; $traceIndex += 16) {
+            $traceNext = ($traceIndex + 1 < $traceCount) ? $traceOffsets[$traceIndex + 1] : $data->size();
+            out('AOT_DATA_CHECKPOINT:' . $traceIndex . ':' . $traceNames[$traceIndex] . ':' .
+                $traceOffsets[$traceIndex] . ':' . ($traceNext - $traceOffsets[$traceIndex]));
+        }
+        for ($traceIndex = 28784; $traceIndex <= 28800 && $traceIndex < $traceCount; $traceIndex++) {
+            $traceNext = ($traceIndex + 1 < $traceCount) ? $traceOffsets[$traceIndex + 1] : $data->size();
+            out('AOT_DATA_DETAIL:' . $traceIndex . ':' . $traceNames[$traceIndex] . ':' .
+                $traceOffsets[$traceIndex] . ':' . ($traceNext - $traceOffsets[$traceIndex]));
+        }
+        if ($traceCount > 0) {
+            $traceLast = $traceCount - 1;
+            out('AOT_DATA_CHECKPOINT:' . $traceLast . ':' . $traceNames[$traceLast] . ':' .
+                $traceOffsets[$traceLast] . ':' . ($data->size() - $traceOffsets[$traceLast]));
+        }
+        out('AOT_TRACE code_bytes=' . strlen($code) .
+            ' data_bytes=' . strlen($data->blob()) .
+            ' data_size=' . $data->size() .
+            ' data_items=' . count($data->labelNames()) .
+            ' imports=' . count($imports) .
+            ' labels=' . count($asm->labels()));
+    }
     out("compiled: {$out} (" . strlen($exe) . " bytes)");
     if (!empty($u)) {
         $parts = [];
