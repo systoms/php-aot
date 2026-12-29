@@ -50,4 +50,5 @@ jobs:
         env:
           AOT_GDB_ON_CRASH: '1'
           AOT_SELFTEST_TIMINGS: '1'
+          AOT_COMPILE_TIMINGS: '1'
         run: bash tests/linux_full.sh selftest

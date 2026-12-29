@@ -295,6 +295,20 @@ $compiler = new \Aot\Compiler\Compiler($asm, $data, $target);
 // __DIR__ (e.g. vendor/nikic/php-parser/Lexer.php).
 $realInput = $root . $input;
 $compiler->setBaseDir(dirname($realInput), $realInput);
+// Optional phase timing for the native self-host compiler. Keep this disabled
+// by default so ordinary builds and fixed-point output remain unchanged.
+if (getenv('AOT_COMPILE_TIMINGS')) {
+    $compilePhase = 'START';
+    $compilePhaseAt = microtime(true);
+    $compiler->traceCb = function ($event) use (&$compilePhase, &$compilePhaseAt) {
+        if (strncmp($event, 'P', 1) !== 0) return;
+        $now = microtime(true);
+        echo 'AOT_COMPILE_PHASE:' . $compilePhase . '->' . $event . ':' .
+            ($now - $compilePhaseAt) . ';';
+        $compilePhase = $event;
+        $compilePhaseAt = $now;
+    };
+}
 try {
     $compiler->compileProgram($ast);
 } catch (\Throwable $e) {
