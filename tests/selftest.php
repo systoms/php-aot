@@ -13704,11 +13704,19 @@ SRC
 function sockaddr($port) {
     return "\x02\x00" . chr(intdiv($port, 256) % 256) . chr($port % 256) . "\x7f\x00\x00\x01" . str_repeat("\0", 8);
 }
-$port = 20000 + (__aot_monotonic_ms() % 30000);
+$basePort = 20000 + (__aot_monotonic_ms() % 10000);
 $srv = __aot_sock_open(2, 1, 0);
 echo 'open=' . ($srv !== false ? 'T' : 'F') . '|';
 echo 'opt=' . (__aot_sock_setopt($srv, SOL_SOCKET, SO_REUSEADDR, 1) ? 'T' : 'F') . '|';
-echo 'bind=' . (__aot_sock_bind($srv, sockaddr($port)) ? 'T' : 'F') . '|';
+$bound = false;
+for ($attempt = 0; $attempt < 64; $attempt++) {
+    $port = 20000 + (($basePort - 20000 + $attempt) % 10000);
+    if (__aot_sock_bind($srv, sockaddr($port))) {
+        $bound = true;
+        break;
+    }
+}
+echo 'bind=' . ($bound ? 'T' : 'F') . '|';
 echo 'listen=' . (__aot_sock_listen($srv, 4) ? 'T' : 'F') . '|';
 $cli = __aot_sock_open(2, 1, 0);
 echo 'connect=' . (__aot_sock_connect($cli, sockaddr($port)) ? 'T' : 'F') . '|';

@@ -46,6 +46,10 @@ SOURCE="$PWD/tests/_stage1_full.php"
 run_compiler() {
   local compiler=$1 output=$2 label=$3
   local started=$SECONDS
+  local -a compiler_args=(--target=linux)
+  if [[ "${AOT_COMPILE_TIMINGS:-0}" == "1" ]]; then
+    compiler_args+=(--timings)
+  fi
   echo "    building $label"
   if [[ "${AOT_GDB_ON_CRASH:-0}" == "1" ]] && command -v gdb >/dev/null 2>&1; then
     # Run the native self-host compiler under gdb in CI so a regression gives
@@ -61,12 +65,12 @@ run_compiler() {
       -ex end \
       -ex run \
       -ex "thread apply all bt full" \
-      --args "$compiler" --target=linux "$SOURCE" "$output"
+      --args "$compiler" "${compiler_args[@]}" "$SOURCE" "$output"
   else
     if [[ "${AOT_GDB_ON_CRASH:-0}" == "1" ]]; then
       echo "WARNING: gdb is unavailable; running without a native backtrace" >&2
     fi
-    "$compiler" --target=linux "$SOURCE" "$output"
+    "$compiler" "${compiler_args[@]}" "$SOURCE" "$output"
   fi
   if [[ ! -s "$output" ]]; then
     echo "ERROR: $label was not produced or is empty: $output" >&2

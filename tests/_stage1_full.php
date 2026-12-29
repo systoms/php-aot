@@ -265,10 +265,12 @@ require '../src/Compiler/ProcRuntime.php';
 require '../src/Compiler/Stdlib.php';
 require '../src/Compiler/Compiler.php';
 $av = argv();
-// Optional --target=linux|elf|pe|windows flag; remaining args are input, output.
+// Optional --target=linux|elf|pe|windows and --timings flags; remaining args are input, output.
 $target = 'pe';
+$timingEnabled = false;
 $pos = [];
 foreach ($av as $a) {
+    if ($a === '--timings') { $timingEnabled = true; continue; }
     if ($a === '--target=linux' || $a === '--target=elf') { $target = 'elf'; continue; }
     if ($a === '--target=pe' || $a === '--target=windows') { $target = 'pe'; continue; }
     $pos[] = $a;
@@ -276,7 +278,6 @@ foreach ($av as $a) {
 $input = isset($pos[1]) ? $pos[1] : 'tests/_stage2_target.php';
 $out = isset($pos[2]) ? $pos[2] : 'tests/_stage2.exe';
 $root = ($target === 'elf') ? '' : 'E:/study/aot/';
-$timingEnabled = (bool) getenv('AOT_COMPILE_TIMINGS');
 $compilePhase = 'START';
 $compilePhaseAt = microtime(true);
 $traceCompilePhase = function ($event) use (&$compilePhase, &$compilePhaseAt, $timingEnabled) {
@@ -284,6 +285,7 @@ $traceCompilePhase = function ($event) use (&$compilePhase, &$compilePhaseAt, $t
     $now = microtime(true);
     echo 'AOT_COMPILE_PHASE:' . $compilePhase . '->' . $event . ':' .
         ($now - $compilePhaseAt) . ';';
+    fflush(STDOUT);
     $compilePhase = $event;
     $compilePhaseAt = $now;
 };
