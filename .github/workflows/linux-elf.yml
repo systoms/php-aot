@@ -17,10 +17,42 @@ permissions:
   contents: read
 
 jobs:
-  linux-elf:
-    name: Linux ELF smoke, self-host and self-test
+  linux-selfhost:
+    name: Linux ELF self-host fixed point
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    steps:
+      - name: Check out source (SHA-256 Git repository)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git init --object-format=sha256
+          git remote add origin https://github.com/${GITHUB_REPOSITORY}.git
+          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          coverage: none
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Build Linux self-host compiler
+        timeout-minutes: 10
+        run: php -d memory_limit=2048M bin/aot compile tests/_stage1_full.php -o tests/_stage1_linux --target linux
+      - name: Verify Linux self-host fixed point
+        timeout-minutes: 15
+        env:
+          AOT_GDB_ON_CRASH: '1'
+          AOT_COMPILE_TIMINGS: '1'
+        run: bash tests/linux_full.sh
+
+  linux-selftest:
+    name: Linux ELF lint, smoke and full self-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check out source (SHA-256 Git repository)
         env:
@@ -45,13 +77,6 @@ jobs:
       - name: Run Linux ELF smoke tests
         timeout-minutes: 5
         run: bash tests/linux_smoke.sh
-      - name: Build Linux self-host compiler
+      - name: Verify full Linux self-tests
         timeout-minutes: 10
-        run: php -d memory_limit=2048M bin/aot compile tests/_stage1_full.php -o tests/_stage1_linux --target linux
-      - name: Verify Linux self-host fixed point and full self-tests
-        timeout-minutes: 15
-        env:
-          AOT_GDB_ON_CRASH: '1'
-          AOT_SELFTEST_TIMINGS: '1'
-          AOT_COMPILE_TIMINGS: '1'
-        run: bash tests/linux_full.sh selftest
+        run: bash tests/linux_full.sh selftest-only

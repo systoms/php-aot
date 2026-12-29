@@ -58,26 +58,31 @@ run_compiler() {
   if command -v timeout >/dev/null 2>&1; then
     cmd_prefix=(timeout 600)
   fi
-  if [[ "${AOT_GDB_ON_CRASH:-0}" == "1" ]] && command -v gdb >/dev/null 2>&1; then
-    # Run the native self-host compiler under gdb in CI so a regression gives
-    # an actionable native backtrace instead of only exit status 139.
-    "${cmd_prefix[@]}" gdb --quiet --batch \
-      -ex "set pagination off" \
-      -ex "set confirm off" \
-      -ex 'define hook-stop' \
-      -ex 'info registers' \
-      -ex 'x/24i $pc-48' \
-      -ex 'x/24gx $rsp-64' \
-      -ex 'x/16gx $rbp-64' \
-      -ex end \
-      -ex run \
-      -ex "thread apply all bt full" \
-      --args "$compiler" "${compiler_args[@]}" "$SOURCE" "$output"
+  # Run normally first: starting every successful self-host compile under
+  # gdb adds debugger overhead to the hottest CI path. Re-run only native
+  # crashes under gdb so failures still include an actionable backtrace.
+  if "${cmd_prefix[@]}" "$compiler" "${compiler_args[@]}" "$SOURCE" "$output"; then
+    :
   else
-    if [[ "${AOT_GDB_ON_CRASH:-0}" == "1" ]]; then
-      echo "WARNING: gdb is unavailable; running without a native backtrace" >&2
+    local rc=$?
+    if [[ "${AOT_GDB_ON_CRASH:-0}" == "1" ]] \
+      && [[ "$rc" -eq 139 || "$rc" -eq 134 ]] \
+      && command -v gdb >/dev/null 2>&1; then
+      echo "Native compiler exited with $rc; rerunning under gdb for a backtrace" >&2
+      "${cmd_prefix[@]}" gdb --quiet --batch \
+        -ex "set pagination off" \
+        -ex "set confirm off" \
+        -ex 'define hook-stop' \
+        -ex 'info registers' \
+        -ex 'x/24i $pc-48' \
+        -ex 'x/24gx $rsp-64' \
+        -ex 'x/16gx $rbp-64' \
+        -ex end \
+        -ex run \
+        -ex "thread apply all bt full" \
+        --args "$compiler" "${compiler_args[@]}" "$SOURCE" "$output" || true
     fi
-    "${cmd_prefix[@]}" "$compiler" "${compiler_args[@]}" "$SOURCE" "$output"
+    return "$rc"
   fi
   if [[ ! -s "$output" ]]; then
     echo "ERROR: $label was not produced or is empty: $output" >&2
