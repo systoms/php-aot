@@ -305,6 +305,10 @@ if (getenv('AOT_COMPILE_TIMINGS')) {
         $now = microtime(true);
         echo 'AOT_COMPILE_PHASE:' . $compilePhase . '->' . $event . ':' .
             ($now - $compilePhaseAt) . ';';
+        // Native self-hosted builds may fully buffer stdout when connected to
+        // the Actions log pipe. Flush each phase so long compiles expose their
+        // current phase before the job timeout.
+        fflush(STDOUT);
         $compilePhase = $event;
         $compilePhaseAt = $now;
     };
