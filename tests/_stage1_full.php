@@ -285,7 +285,6 @@ $traceCompilePhase = function ($event) use (&$compilePhase, &$compilePhaseAt, $t
     $now = microtime(true);
     echo 'AOT_COMPILE_PHASE:' . $compilePhase . '->' . $event . ':' .
         ($now - $compilePhaseAt) . ';';
-    fflush(STDOUT);
     $compilePhase = $event;
     $compilePhaseAt = $now;
 };
