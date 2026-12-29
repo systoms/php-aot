@@ -41,8 +41,11 @@ fi
 # Never allow stale outputs from an earlier run to participate in verification.
 rm -f "$STAGE2" "$STAGE3"
 
+SOURCE="$PWD/tests/_stage1_full.php"
+
 run_compiler() {
   local compiler=$1 output=$2 label=$3
+  local started=$SECONDS
   echo "    building $label"
   if [[ "${AOT_GDB_ON_CRASH:-0}" == "1" ]] && command -v gdb >/dev/null 2>&1; then
     # Run the native self-host compiler under gdb in CI so a regression gives
@@ -58,18 +61,19 @@ run_compiler() {
       -ex end \
       -ex run \
       -ex "thread apply all bt full" \
-      --args "$compiler" --target=linux tests/_stage1_full.php "$output"
+      --args "$compiler" --target=linux "$SOURCE" "$output"
   else
     if [[ "${AOT_GDB_ON_CRASH:-0}" == "1" ]]; then
       echo "WARNING: gdb is unavailable; running without a native backtrace" >&2
     fi
-    "$compiler" --target=linux tests/_stage1_full.php "$output"
+    "$compiler" --target=linux "$SOURCE" "$output"
   fi
   if [[ ! -s "$output" ]]; then
     echo "ERROR: $label was not produced or is empty: $output" >&2
     return 1
   fi
   chmod +x "$output"
+  echo "    $label elapsed_seconds=$((SECONDS - started))"
 }
 
 echo "=== 1) Self-hosting fixed point (stage1 -> stage2) ==="
