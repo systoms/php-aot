@@ -35,6 +35,9 @@ final class DataSection
     /** @var int counter for anonymous labels */
     private $anon = 0;
 
+    /** @var string|null cached concatenated data blob; invalidated by add() */
+    private $blobCache = null;
+
     private static function hashStr(string $s): int
     {
         $h = 5381;
@@ -94,6 +97,7 @@ final class DataSection
         $this->offs[] = $this->cursor;
         $this->slots[$h] = count($this->names);
         $this->cursor += strlen($bytes);
+        $this->blobCache = null;
         return $label;
     }
 
@@ -163,16 +167,18 @@ final class DataSection
 
     public function blob(): string
     {
-        // $datas is a dense append-only list. Use indexed traversal here:
-        // this method runs while the native self-host compiler is building
-        // its own data section, so relying on foreach cursor semantics would
-        // make the emitted blob depend on the runtime's array iterator.
-        $out = '';
+        if ($this->blobCache !== null) return $this->blobCache;
+
+        // Keep the growing string on an object property: the native runtime
+        // can append uniquely-owned property strings in place via rt_append2.
+        // A local .= would allocate and copy the whole accumulated blob for
+        // every entry. add() invalidates this cache whenever data changes.
+        $this->blobCache = '';
         $n = count($this->datas);
         for ($i = 0; $i < $n; $i++) {
-            $out .= $this->datas[$i];
+            $this->blobCache .= $this->datas[$i];
         }
-        return $out;
+        return $this->blobCache;
     }
 
     public function size(): int

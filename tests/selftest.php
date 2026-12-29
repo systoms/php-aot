@@ -66,6 +66,16 @@ $bulkDataBlob = $bulkData->blob();
 if ($bulkDataBlob !== $bulkDataExpected || $bulkData->size() !== strlen($bulkDataExpected)) {
     throw new RuntimeException('DataSection bulk blob order or size mismatch');
 }
+if ($bulkData->blob() !== $bulkDataBlob) {
+    throw new RuntimeException('DataSection cached blob changed on repeated read');
+}
+$bulkData->add('tail', 'bulk_data_tail');
+$bulkDataExpected .= 'tail';
+if ($bulkDataBlob !== substr($bulkDataExpected, 0, -4)
+    || $bulkData->blob() !== $bulkDataExpected
+    || $bulkData->size() !== strlen($bulkDataExpected)) {
+    throw new RuntimeException('DataSection blob cache was not invalidated after add');
+}
 
 // Group-1 immediate instructions use ModRM.reg as an opcode extension.
 // Verify REX.R stays clear for every register, including R8-R15.
