@@ -14334,6 +14334,22 @@ echo 'repeat=ok';
 SRC
 , 'missing=ok|extra=ok|null=ok|sparse=ok|namedmissing=ok|namedextra=ok|namednull=ok|colon=ok|mixed=ok|unused=ok|repeat=ok', 0],
 
+    'pdo_default_errmode_is_exception' => [<<<'SRC'
+<?php
+$db = new PDO('sqlite::memory:');
+$db->exec('CREATE TABLE items (id INTEGER)');
+try {
+    $db->exec('CREATE TABLE items (id INTEGER)');
+    echo 'default=miss|';
+} catch (PDOException $e) {
+    echo 'default=throw|';
+}
+$silent = new PDO('sqlite::memory:', '', '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT]);
+$silent->exec('CREATE TABLE items (id INTEGER)');
+echo 'silent=' . ($silent->exec('CREATE TABLE items (id INTEGER)') === false ? 'false' : 'miss');
+SRC
+, 'default=throw|silent=false', 0],
+
     'pdo_unsupported_driver_constructor_throws' => [<<<'SRC'
 <?php
 try {

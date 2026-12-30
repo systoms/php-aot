@@ -521,7 +521,7 @@ class PDO {
     function __construct($dsn, $username = '', $password = '', $options = []) {
         $this->dsn = $dsn;
         $this->attrs = [
-            0 => true, 1 => 0, 2 => 0, 3 => 0, 4 => 2,
+            0 => true, 1 => 0, 2 => 0, 3 => 2, 4 => 2,
         ];
         if (is_array($options)) {
             foreach ($options as $k => $v) $this->attrs[intval($k)] = $v;
