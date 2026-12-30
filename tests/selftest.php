@@ -12572,6 +12572,21 @@ echo $ch->receive(), '|', $ch->receive();
 SRC
 , 'buffered|preserved', 0],
 
+    'async_channel_adopted_sender_ack_does_not_drop_accepted_value' => [<<<'SRC'
+<?php
+$ch = new Channel(1);
+$ch->send('buffered');
+$send = $ch->sendAsync('preserved');
+$gate = new Future();
+$send->resolve($gate);
+$first = $ch->receive();
+$second = $ch->receive();
+$gate->resolve(true);
+echo $first, '|', $second, '|',
+     $send->isFulfilled() && $send->getResult() === true ? 'sent' : 'pending';
+SRC
+, 'buffered|preserved|sent', 0],
+
     'async_channel_zero_capacity_waiting_senders_resume_in_fifo_order' => [<<<'SRC'
 <?php
 $ch = new Channel(0);

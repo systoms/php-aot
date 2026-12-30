@@ -341,9 +341,10 @@ class Channel {
                     // Settling the acknowledgement Future externally does not
                     // retract a value that has already been accepted by the channel.
                     $this->buffer[] = $entry[1];
-                    if ($entry[0]->isPending() && !$entry[0]->resolve(true)) {
-                        array_pop($this->buffer);
-                    }
+                    // Once a sender's value is accepted into the buffer, an
+                    // externally adopted acknowledgement Future must not roll it back.
+                    // Its settlement is independent from delivery of the queued value.
+                    if ($entry[0]->isPending()) $entry[0]->resolve(true);
                     break;
                 }
             }
