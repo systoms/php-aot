@@ -12,6 +12,7 @@ use Aot\Backend\ELF;
 use Aot\Compiler\Compiler;
 use Aot\Compiler\DataSection;
 use Aot\Compiler\Runtime;
+use Aot\Compiler\Stdlib;
 use PhpParser\ParserFactory;
 
 // Parse execution options before running one-time suite invariants. Sharded
@@ -150,6 +151,19 @@ if (!$selftestShardExplicit) {
 }
 
 if ($selftestShard === 0) {
+// Lazy stdlib extraction must return the exact indexed function chunk, including
+// functions near the end of the embedded source, and cache the parsed node.
+$stdlibEarly = Stdlib::getFunction('is_null');
+$stdlibLate = Stdlib::getFunction('stream_socket_client');
+if (!($stdlibEarly instanceof \PhpParser\Node\Stmt\Function_)
+    || $stdlibEarly->name->toString() !== 'is_null'
+    || !($stdlibLate instanceof \PhpParser\Node\Stmt\Function_)
+    || strtolower($stdlibLate->name->toString()) !== 'stream_socket_client'
+    || Stdlib::getFunction('stream_socket_client') !== $stdlibLate
+    || Stdlib::getFunction('__aot_missing_test_function') !== null) {
+    throw new RuntimeException('Stdlib lazy function index lookup mismatch');
+}
+
 // DataSection::blob() must preserve every packed entry in insertion order.
 $bulkData = new DataSection();
 $bulkDataExpected = '';
@@ -1304,6 +1318,209 @@ echo $sum, '|', $a[0] + $a[1], '|', max($a), '|', min($a), '|';
 $s = sprintf('%.2f', 1 / 3);
 echo $s;
 SRC, "1.5|7|4|3|1.5|0.33", 0],
+    'array_literal_static_scalar_items' => [<<<'SRC'
+<?php
+$a = [1, 2, 3.5, 'x', true, false, null];
+$copy = $a;
+$copy[0] = 9;
+$b = ['k' => 1, 0 => 'a', 1 => 'b', 'k' => 2];
+$c = [[1, 2], ['x', 3]];
+echo count($a), '|', $a[0], '|', $a[2], '|', $a[3], '|',
+    $a[4] ? 'T' : 'F', '|', $a[5] ? 'T' : 'F', '|',
+    $a[6] === null ? 'N' : 'X', "\n";
+echo $b['k'], '|', $b[0], '|', $b[1], '|', $copy[0], "\n";
+echo $c[0][1], '|', $c[1][0], "\n";
+function make_array_literal_owner() { return [4, 'r', [5, 6]]; }
+$d = make_array_literal_owner();
+$e = $d;
+$e[2][0] = 8;
+echo $d[0], '|', $d[2][0], '|', $e[2][0], "\n";
+SRC, "7|1|3.5|x|T|F|N\n2|a|b|9\n2|x\n4|5|8\n", 0],
+    'temp_cleanup_empty_and_owned_values' => [<<<'SRC'
+<?php
+$sum = 0;
+for ($i = 0; $i < 32; $i++) {
+    $sum += $i;
+}
+$a = [1, 2];
+$b = $a;
+$b[0] = 9;
+$s = str_repeat('x', 3);
+echo $sum, '|', $a[0], '|', $b[0], '|', $s, "\n";
+SRC, "496|1|9|xxx\n", 0],
+    'array_literal_releases_key_and_unpack_temporaries' => [<<<'SRC'
+<?php
+$items = [
+    str_repeat('k', 1) => 1,
+    str_repeat('k', 2) => 2,
+    str_repeat('k', 3) => 3,
+    str_repeat('k', 4) => 4,
+    str_repeat('k', 5) => 5,
+    str_repeat('k', 6) => 6,
+    str_repeat('k', 7) => 7,
+    str_repeat('k', 8) => 8,
+    str_repeat('k', 9) => 9,
+    str_repeat('k', 10) => 10,
+    str_repeat('k', 11) => 11,
+    str_repeat('k', 12) => 12,
+    str_repeat('k', 13) => 13,
+    str_repeat('k', 14) => 14,
+    str_repeat('k', 15) => 15,
+    str_repeat('k', 16) => 16,
+    str_repeat('k', 17) => 17,
+    str_repeat('k', 18) => 18,
+    str_repeat('k', 19) => 19,
+    str_repeat('k', 20) => 20,
+    str_repeat('k', 21) => 21,
+    str_repeat('k', 22) => 22,
+    str_repeat('k', 23) => 23,
+    str_repeat('k', 24) => 24,
+    str_repeat('k', 25) => 25,
+    str_repeat('k', 26) => 26,
+    str_repeat('k', 27) => 27,
+    str_repeat('k', 28) => 28,
+    str_repeat('k', 29) => 29,
+    str_repeat('k', 30) => 30,
+    str_repeat('k', 31) => 31,
+    str_repeat('k', 32) => 32,
+    str_repeat('k', 33) => 33,
+    str_repeat('k', 34) => 34,
+    str_repeat('k', 35) => 35,
+    str_repeat('k', 36) => 36,
+    str_repeat('k', 37) => 37,
+    str_repeat('k', 38) => 38,
+    str_repeat('k', 39) => 39,
+    str_repeat('k', 40) => 40,
+    str_repeat('k', 41) => 41,
+    str_repeat('k', 42) => 42,
+    str_repeat('k', 43) => 43,
+    str_repeat('k', 44) => 44,
+    str_repeat('k', 45) => 45,
+    str_repeat('k', 46) => 46,
+    str_repeat('k', 47) => 47,
+    str_repeat('k', 48) => 48,
+    str_repeat('k', 49) => 49,
+    str_repeat('k', 50) => 50,
+    str_repeat('k', 51) => 51,
+    str_repeat('k', 52) => 52,
+    str_repeat('k', 53) => 53,
+    str_repeat('k', 54) => 54,
+    str_repeat('k', 55) => 55,
+    str_repeat('k', 56) => 56,
+    str_repeat('k', 57) => 57,
+    str_repeat('k', 58) => 58,
+    str_repeat('k', 59) => 59,
+    str_repeat('k', 60) => 60,
+    str_repeat('k', 61) => 61,
+    str_repeat('k', 62) => 62,
+    str_repeat('k', 63) => 63,
+    str_repeat('k', 64) => 64,
+    str_repeat('k', 65) => 65,
+    str_repeat('k', 66) => 66,
+    str_repeat('k', 67) => 67,
+    str_repeat('k', 68) => 68,
+    str_repeat('k', 69) => 69,
+    str_repeat('k', 70) => 70,
+    str_repeat('k', 71) => 71,
+    str_repeat('k', 72) => 72,
+    str_repeat('k', 73) => 73,
+    str_repeat('k', 74) => 74,
+    str_repeat('k', 75) => 75,
+    str_repeat('k', 76) => 76,
+    str_repeat('k', 77) => 77,
+    str_repeat('k', 78) => 78,
+    str_repeat('k', 79) => 79,
+    str_repeat('k', 80) => 80,
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+    ...str_split('z'),
+];
+echo count($items), '|', $items['k'], '|', $items[str_repeat('k', 80)], '|', $items[0], "\n";
+SRC, "160|1|80|z\n", 0],
+    'expression_common_scalar_dispatch' => [<<<'SRC'
+<?php
+$value = 41;
+echo $value + 1, '|', 7, '|', 1.5, '|', 'x', '|',
+    (true ? 'T' : 'F'), (false ? 'T' : 'F'), (null === null ? 'N' : 'X'), '|',
+    (__LINE__ > 0 ? 'L' : 'X'), '|', (__FILE__ !== '' ? 'F' : 'X'), "\n";
+SRC, "42|7|1.5|x|TFN|L|F\n", 0],
     'float_serialize' => [<<<'SRC'
 <?php
 echo serialize(1.5), '|', serialize(1e20), '|', serialize(-0.0), '|', serialize(INF), '|', serialize(-INF), '|', serialize(NAN), "\n";
@@ -1389,10 +1606,26 @@ SRC, "boom|7|L|F\nprev|0|#0 {main}\nError:err\n", 0],
 var_dump(is_callable(function(){}), is_callable('strlen'), is_callable('STRLEN'), is_callable('no_such_fn_xyz'));
 $f = 'trim';
 var_dump(is_callable($f));
+$dynamic = 'StRlEn';
+echo $dynamic('abcd'), '|', $dynamic('x'), "\n";
+var_dump(is_callable($dynamic));
 echo implode(',', array_map('strlen', ['a', 'bb', 'ccc'])), '|', implode(',', array_map('trim', [' a ', ' b'])), '|';
 echo call_user_func('strtoupper', 'abc'), '|', call_user_func('count', [1,2,3]), '|';
 $a = ['b', 'a', 'c']; usort($a, 'strcmp'); echo implode('', $a), "\n";
-SRC, "bool(true)\nbool(true)\nbool(true)\nbool(false)\nbool(true)\n1,2,3|a,b|ABC|3|abc\n", 0],
+function callable_dispatch_one($value) { return 'one:' . $value; }
+function callable_dispatch_two($left, $right = 'default') { return 'two:' . $left . ':' . $right; }
+function callable_dispatch_many($prefix, ...$values) { return $prefix . ':' . count($values); }
+function callable_dispatch_ref(&$value) { $value .= '!'; return $value; }
+$name = strtoupper('CALLABLE_DISPATCH_ONE');
+echo $name('x'), '|';
+$name = strtoupper('CALLABLE_DISPATCH_TWO');
+echo $name('y'), '|';
+$name = strtoupper('CALLABLE_DISPATCH_MANY');
+echo $name('z', 1, 2), '|';
+$name = strtoupper('CALLABLE_DISPATCH_REF');
+$refValue = 'r';
+echo $name($refValue), '|', $refValue, "\n";
+SRC, "bool(true)\nbool(true)\nbool(true)\nbool(false)\nbool(true)\n4|1\nbool(true)\n1,2,3|a,b|ABC|3|abc\none:x|two:y:default|z:2|r!|r!\n", 0],
     'file_lines' => [<<<'SRC'
 <?php
 $p = 'tests/fixtures/_selftest_lines.tmp';
@@ -1898,13 +2131,13 @@ unlink($f);
 SRC, "<?php\n function f(\$a) { \$x = 1; return \$a + \$x; } echo f(2); \n---\n<code><span style=\"color: #000000\">\n<span style=\"color: #0000BB\">&lt;?php<br /></span><span style=\"color: #FF8000\">//&nbsp;comment<br />/*&nbsp;block&nbsp;*/<br /></span><span style=\"color: #007700\">function&nbsp;</span><span style=\"color: #0000BB\">f</span><span style=\"color: #007700\">(</span><span style=\"color: #0000BB\">\$a</span><span style=\"color: #007700\">)&nbsp;{<br />&nbsp;&nbsp;&nbsp;&nbsp;</span><span style=\"color: #0000BB\">\$x&nbsp;</span><span style=\"color: #007700\">=&nbsp;</span><span style=\"color: #0000BB\">1</span><span style=\"color: #007700\">;&nbsp;&nbsp;&nbsp;</span><span style=\"color: #FF8000\">//&nbsp;tail<br />&nbsp;&nbsp;&nbsp;&nbsp;</span><span style=\"color: #007700\">return&nbsp;</span><span style=\"color: #0000BB\">\$a&nbsp;</span><span style=\"color: #007700\">+&nbsp;</span><span style=\"color: #0000BB\">\$x</span><span style=\"color: #007700\">;&nbsp;&nbsp;</span><span style=\"color: #FF8000\">//&nbsp;ret<br /></span><span style=\"color: #007700\">}<br />echo&nbsp;</span><span style=\"color: #0000BB\">f</span><span style=\"color: #007700\">(</span><span style=\"color: #0000BB\">2</span><span style=\"color: #007700\">);<br /></span>\n</span>\n</code>\n---\n<code><span style=\"color: #000000\">\n<span style=\"color: #0000BB\">&lt;?php&nbsp;</span><span style=\"color: #007700\">echo&nbsp;</span><span style=\"color: #DD0000\">'hi'&nbsp;</span><span style=\"color: #007700\">.&nbsp;</span><span style=\"color: #DD0000\">\"x\"</span><span style=\"color: #007700\">;&nbsp;</span><span style=\"color: #FF8000\">//&nbsp;c<br /></span><span style=\"color: #0000BB\">?&gt;</span>tail</span>\n</code>\nHF\n", 0],
     'fsockopen_refused' => [<<<'SRC'
 <?php
-$f = @fsockopen('127.0.0.1', 1, $no, $ns, 1);
+$f = @fsockopen('127.0.0.1', 1, $no, $ns, 0.05);
 var_dump($f, is_int($no), $ns !== '');
-$g = @stream_socket_client('tcp://127.0.0.1:1', $no2, $ns2, 1);
+$g = @stream_socket_client('tcp://127.0.0.1:1', $no2, $ns2, 0.05);
 var_dump($g, is_int($no2), $ns2 !== '');
-$b = @fsockopen('', 0, $e3, $s3);
+$b = @fsockopen('', 0, $e3, $s3, 0.05);
 var_dump($b, is_int($e3), is_string($s3));
-$p = @pfsockopen('', 0, $e4, $s4);
+$p = @pfsockopen('', 0, $e4, $s4, 0.05);
 var_dump($p, is_int($e4), is_string($s4));
 SRC, "bool(false)\nbool(true)\nbool(true)\nbool(false)\nbool(true)\nbool(true)\nbool(false)\nbool(true)\nbool(true)\nbool(false)\nbool(true)\nbool(true)\n", 0],
     'get_defined_vars_fn' => [<<<'SRC'

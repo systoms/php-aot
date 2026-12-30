@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - fix/comprehensive-aot-correctness-2026-12-19
+      - perf/php86-ci-optimization
     paths-ignore:
       - '**/*.md'
   pull_request:
@@ -34,7 +35,7 @@ jobs:
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.4'
+          php-version: '8.6'
           tools: composer:v2
           coverage: none
       - name: Install dependencies
@@ -46,8 +47,6 @@ jobs:
         timeout-minutes: 15
         env:
           AOT_GDB_ON_CRASH: '1'
-          AOT_COMPILE_TIMINGS: '1'
-          AOT_METHOD_TIMINGS: '1'
         run: bash tests/linux_full.sh
 
   linux-selftest:
@@ -67,7 +66,7 @@ jobs:
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.4'
+          php-version: '8.6'
           tools: composer:v2
           coverage: none
       - name: Install dependencies

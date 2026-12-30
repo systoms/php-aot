@@ -332,6 +332,8 @@ if (getenv('AOT_METHOD_TIMINGS') === '1') {
     $routinePhaseName = '';
     $routinePhaseProfile = [];
     $routinePhaseCounts = [];
+    $routinePhaseMethodProfile = [];
+    $routinePhaseMethodCounts = [];
     $closureStarted = 0.0;
     $closureIndex = -1;
     $closureProfile = [];
@@ -340,25 +342,61 @@ if (getenv('AOT_METHOD_TIMINGS') === '1') {
     $initProfile = [];
     $statementStack = [];
     $statementProfile = [];
+    $statementExclusiveProfile = [];
     $statementCounts = [];
+    $expressionStack = [];
+    $expressionProfile = [];
+    $expressionExclusiveProfile = [];
+    $expressionCounts = [];
+    $dynamicDispatchProfile = [];
     $compiler->traceCb = function ($event) use (
         &$methodStarted, &$methodName, &$methodProfile,
         &$routinePhaseStarted, &$routinePhaseName, &$routinePhaseProfile, &$routinePhaseCounts,
+        &$routinePhaseMethodProfile, &$routinePhaseMethodCounts,
         &$closureStarted, &$closureIndex, &$closureProfile,
         &$initStarted, &$initName, &$initProfile,
-        &$statementStack, &$statementProfile, &$statementCounts
+        &$statementStack, &$statementProfile, &$statementExclusiveProfile, &$statementCounts,
+        &$expressionStack, &$expressionProfile, &$expressionExclusiveProfile, &$expressionCounts,
+        &$dynamicDispatchProfile
     ) {
         $now = microtime(true);
-        // Statement events are nested, so keep a stack and aggregate inclusive
-        // time by AST node class without disturbing the existing phase profiler.
+        if (strncmp($event, 'DY:', 3) === 0) {
+            $parts = explode(':', $event, 3);
+            $key = ($parts[1] ?? 'unknown') . ':' . ($parts[2] ?? '0');
+            $dynamicDispatchProfile[$key] = ($dynamicDispatchProfile[$key] ?? 0) + 1;
+        }
+        // Nested statement/expression stacks separate inclusive cost from the
+        // time spent in the node itself, excluding descendants of the same kind.
         if (strncmp($event, 'ST+', 3) === 0) {
-            $statementStack[] = [substr($event, 3), $now];
+            $statementStack[] = [substr($event, 3), $now, 0.0];
         } elseif ($event === 'ST-' && $statementStack !== []) {
-            [$statementClass, $statementStart] = array_pop($statementStack);
+            $frame = array_pop($statementStack);
+            $statementClass = $frame[0];
+            $elapsed = $now - $frame[1];
+            $exclusive = max(0.0, $elapsed - $frame[2]);
             if (!isset($statementProfile[$statementClass])) $statementProfile[$statementClass] = 0.0;
+            if (!isset($statementExclusiveProfile[$statementClass])) $statementExclusiveProfile[$statementClass] = 0.0;
             if (!isset($statementCounts[$statementClass])) $statementCounts[$statementClass] = 0;
-            $statementProfile[$statementClass] += $now - $statementStart;
+            $statementProfile[$statementClass] += $elapsed;
+            $statementExclusiveProfile[$statementClass] += $exclusive;
             $statementCounts[$statementClass]++;
+            $parentIndex = count($statementStack) - 1;
+            if ($parentIndex >= 0) $statementStack[$parentIndex][2] += $elapsed;
+        } elseif (strncmp($event, 'EX+', 3) === 0) {
+            $expressionStack[] = [substr($event, 3), $now, 0.0];
+        } elseif (strncmp($event, 'EX-', 3) === 0 && $expressionStack !== []) {
+            $frame = array_pop($expressionStack);
+            $expressionClass = $frame[0];
+            $elapsed = $now - $frame[1];
+            $exclusive = max(0.0, $elapsed - $frame[2]);
+            if (!isset($expressionProfile[$expressionClass])) $expressionProfile[$expressionClass] = 0.0;
+            if (!isset($expressionExclusiveProfile[$expressionClass])) $expressionExclusiveProfile[$expressionClass] = 0.0;
+            if (!isset($expressionCounts[$expressionClass])) $expressionCounts[$expressionClass] = 0;
+            $expressionProfile[$expressionClass] += $elapsed;
+            $expressionExclusiveProfile[$expressionClass] += $exclusive;
+            $expressionCounts[$expressionClass]++;
+            $parentIndex = count($expressionStack) - 1;
+            if ($parentIndex >= 0) $expressionStack[$parentIndex][2] += $elapsed;
         }
         if (strncmp($event, 'M+', 2) === 0) {
             $methodName = substr($event, 2);
@@ -369,8 +407,15 @@ if (getenv('AOT_METHOD_TIMINGS') === '1') {
             if ($routinePhaseName !== '' && $routinePhaseStarted > 0.0) {
                 if (!isset($routinePhaseProfile[$routinePhaseName])) $routinePhaseProfile[$routinePhaseName] = 0.0;
                 if (!isset($routinePhaseCounts[$routinePhaseName])) $routinePhaseCounts[$routinePhaseName] = 0;
-                $routinePhaseProfile[$routinePhaseName] += $now - $routinePhaseStarted;
+                $elapsed = $now - $routinePhaseStarted;
+                $routinePhaseProfile[$routinePhaseName] += $elapsed;
                 $routinePhaseCounts[$routinePhaseName]++;
+                if (!isset($routinePhaseMethodProfile[$routinePhaseName])) $routinePhaseMethodProfile[$routinePhaseName] = [];
+                if (!isset($routinePhaseMethodCounts[$routinePhaseName])) $routinePhaseMethodCounts[$routinePhaseName] = [];
+                $routinePhaseMethodProfile[$routinePhaseName][$methodName] =
+                    ($routinePhaseMethodProfile[$routinePhaseName][$methodName] ?? 0.0) + $elapsed;
+                $routinePhaseMethodCounts[$routinePhaseName][$methodName] =
+                    ($routinePhaseMethodCounts[$routinePhaseName][$methodName] ?? 0) + 1;
             }
             $routinePhaseName = $event;
             $routinePhaseStarted = $now;
@@ -378,8 +423,15 @@ if (getenv('AOT_METHOD_TIMINGS') === '1') {
             if ($routinePhaseName !== '' && $routinePhaseStarted > 0.0) {
                 if (!isset($routinePhaseProfile[$routinePhaseName])) $routinePhaseProfile[$routinePhaseName] = 0.0;
                 if (!isset($routinePhaseCounts[$routinePhaseName])) $routinePhaseCounts[$routinePhaseName] = 0;
-                $routinePhaseProfile[$routinePhaseName] += $now - $routinePhaseStarted;
+                $elapsed = $now - $routinePhaseStarted;
+                $routinePhaseProfile[$routinePhaseName] += $elapsed;
                 $routinePhaseCounts[$routinePhaseName]++;
+                if (!isset($routinePhaseMethodProfile[$routinePhaseName])) $routinePhaseMethodProfile[$routinePhaseName] = [];
+                if (!isset($routinePhaseMethodCounts[$routinePhaseName])) $routinePhaseMethodCounts[$routinePhaseName] = [];
+                $routinePhaseMethodProfile[$routinePhaseName][$methodName] =
+                    ($routinePhaseMethodProfile[$routinePhaseName][$methodName] ?? 0.0) + $elapsed;
+                $routinePhaseMethodCounts[$routinePhaseName][$methodName] =
+                    ($routinePhaseMethodCounts[$routinePhaseName][$methodName] ?? 0) + 1;
             }
             $routinePhaseStarted = 0.0;
             $routinePhaseName = '';
@@ -419,10 +471,46 @@ try {
                 ($statementCounts[$name] ?? 0) . ';';
             if (++$shown >= 30) break;
         }
+        arsort($statementExclusiveProfile, SORT_NUMERIC);
+        $shown = 0;
+        foreach ($statementExclusiveProfile as $name => $seconds) {
+            echo 'AOT_STATEMENT_TIMING_EXCLUSIVE:' . $seconds . ':' . $name . ':' .
+                ($statementCounts[$name] ?? 0) . ';';
+            if (++$shown >= 30) break;
+        }
         echo 'AOT_STATEMENT_TIMING_COUNT:' . array_sum($statementCounts) . ';';
+        arsort($expressionProfile, SORT_NUMERIC);
+        $shown = 0;
+        foreach ($expressionProfile as $name => $seconds) {
+            echo 'AOT_EXPRESSION_TIMING_INCLUSIVE:' . $seconds . ':' . $name . ':' .
+                ($expressionCounts[$name] ?? 0) . ';';
+            if (++$shown >= 30) break;
+        }
+        arsort($expressionExclusiveProfile, SORT_NUMERIC);
+        $shown = 0;
+        foreach ($expressionExclusiveProfile as $name => $seconds) {
+            echo 'AOT_EXPRESSION_TIMING_EXCLUSIVE:' . $seconds . ':' . $name . ':' .
+                ($expressionCounts[$name] ?? 0) . ';';
+            if (++$shown >= 30) break;
+        }
+        echo 'AOT_EXPRESSION_TIMING_COUNT:' . array_sum($expressionCounts) . ';';
+        foreach ($dynamicDispatchProfile as $key => $count) {
+            echo 'AOT_DYNAMIC_DISPATCH_PROFILE:' . $count . ':' . $key . ';';
+        }
         foreach ($routinePhaseProfile as $name => $seconds) {
             echo 'AOT_ROUTINE_PHASE_TIMING:' . $seconds . ':' . $name . ':' .
                 ($routinePhaseCounts[$name] ?? 0) . ';';
+        }
+        // Identify the individual routines dominating body lowering and GC metadata.
+        foreach (['R4', 'R6'] as $phaseName) {
+            $phaseProfile = $routinePhaseMethodProfile[$phaseName] ?? [];
+            arsort($phaseProfile, SORT_NUMERIC);
+            $shown = 0;
+            foreach ($phaseProfile as $name => $seconds) {
+                echo 'AOT_ROUTINE_PHASE_METHOD_TIMING:' . $phaseName . ':' . $seconds . ':' . $name . ':' .
+                    ($routinePhaseMethodCounts[$phaseName][$name] ?? 0) . ';';
+                if (++$shown >= 20) break;
+            }
         }
         arsort($closureProfile, SORT_NUMERIC);
         $shown = 0;

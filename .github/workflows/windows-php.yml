@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - fix/comprehensive-aot-correctness-2026-12-19
+      - perf/php86-ci-optimization
     paths-ignore:
       - '**/*.md'
   pull_request:
@@ -18,7 +19,7 @@ permissions:
 
 jobs:
   selftest:
-    name: Self-test (PHP 8.4)
+    name: Self-test (PHP 8.6)
     runs-on: windows-latest
     steps:
       # This repository advertises SHA-256 Git objects, while the Windows
@@ -42,7 +43,7 @@ jobs:
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.4'
+          php-version: '8.6'
           tools: composer:v2
           coverage: none
       - name: Install dependencies
@@ -57,8 +58,6 @@ jobs:
       - name: Benchmark compiler fixtures (single sample)
         run: php tests/bench_compile.php 1 tests/fixtures/hello.php tests/fixtures/advanced.php tests/fixtures/closure.php tests/fixtures/oop.php tests/fixtures/features.php
       - name: Run self-tests (16 parallel shards)
-        env:
-          AOT_SELFTEST_TIMINGS: '1'
         shell: pwsh
         run: |
           $php = (Get-Command php).Source

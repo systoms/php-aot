@@ -3,7 +3,7 @@
   "description": "Self-hosted AOT compiler written in pure PHP: PHP source -> platform-independent bytecode binary -> pure-PHP VM",
   "type": "project",
   "require": {
-    "php": ">=7.4",
+    "php": ">=8.6",
     "nikic/php-parser": "^5.0"
   },
   "autoload": {

@@ -25,6 +25,8 @@ final class Stdlib
     private static $offsets = [];
     /** @var int[] sorted definition offsets */
     private static $starts = [];
+    /** @var array<int,int|null> definition offset => next definition offset */
+    private static $ends = [];
     /** @var array<string,Stmt\Function_|null> lazily parsed function nodes */
     private static $nodes = [];
     /** @var \PhpParser\Parser\Php8|null */
@@ -49,6 +51,12 @@ final class Stdlib
             self::$starts[] = $offset;
         }
         sort(self::$starts);
+        $count = count(self::$starts);
+        for ($i = 0; $i < $count; $i++) {
+            self::$ends[self::$starts[$i]] = ($i + 1 < $count)
+                ? self::$starts[$i + 1]
+                : null;
+        }
         self::$known = $known;
     }
 
@@ -79,10 +87,7 @@ final class Stdlib
         self::buildIndex();
         if (!isset(self::$offsets[$lower])) return self::$nodes[$lower] = null;
         $start = self::$offsets[$lower];
-        $end = null;
-        foreach (self::$starts as $offset) {
-            if ($offset > $start) { $end = $offset; break; }
-        }
+        $end = self::$ends[$start] ?? null;
         $chunk = $end === null
             ? substr(self::SOURCE, $start)
             : substr(self::SOURCE, $start, $end - $start);
