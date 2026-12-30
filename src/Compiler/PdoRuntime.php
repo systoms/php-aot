@@ -319,6 +319,8 @@ class PDOStatement {
     public $sql = '';
     public $db = null;
     public $params = [];
+    public $boundParams = [];
+    public $boundParamTypes = [];
     public $rows = [];
     public $rowValues = [];
     public $pos = 0;
@@ -344,8 +346,46 @@ class PDOStatement {
         return true;
     }
 
+    function normalizeBoundParameter($param) {
+        if (is_int($param)) {
+            if ($param < 1) return null;
+            return $param - 1;
+        }
+        if (!is_string($param) || $param === '') return null;
+        if ($param[0] === ':') $param = substr($param, 1);
+        if ($param === '') return null;
+        return $param;
+    }
+
+    function bindValue($param, $value, $type = 2) {
+        $key = $this->normalizeBoundParameter($param);
+        if ($key === null) return false;
+        $this->boundParams[$key] = $value;
+        $this->boundParamTypes[$key] = intval($type);
+        return true;
+    }
+
+    function bindParam($param, &$variable, $type = 2, $length = 0, $driverOptions = null) {
+        $key = $this->normalizeBoundParameter($param);
+        if ($key === null) return false;
+        $this->boundParams[$key] =& $variable;
+        $this->boundParamTypes[$key] = intval($type);
+        return true;
+    }
+
     function execute($params = []) {
-        $this->params = $params;
+        if (count($params) === 0 && count($this->boundParams) > 0) {
+            $this->params = [];
+            foreach ($this->boundParams as $key => $value) {
+                $type = isset($this->boundParamTypes[$key]) ? $this->boundParamTypes[$key] : 2;
+                if ($type === 0) $value = null;
+                elseif ($type === 1) $value = intval($value);
+                elseif ($type === 5) $value = $value ? 1 : 0;
+                $this->params[$key] = $value;
+            }
+        } else {
+            $this->params = $params;
+        }
         $this->pos = 0;
         $this->rows = [];
         $this->rowValues = [];
@@ -480,6 +520,12 @@ class PDO {
     const ERRMODE_SILENT = 0;
     const ERRMODE_WARNING = 1;
     const ERRMODE_EXCEPTION = 2;
+    const PARAM_NULL = 0;
+    const PARAM_INT = 1;
+    const PARAM_STR = 2;
+    const PARAM_LOB = 3;
+    const PARAM_STMT = 4;
+    const PARAM_BOOL = 5;
     const FETCH_DEFAULT = 0;
     const FETCH_LAZY = 1;
     const FETCH_ASSOC = 2;

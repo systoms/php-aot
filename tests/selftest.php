@@ -14334,6 +14334,26 @@ echo 'repeat=ok';
 SRC
 , 'missing=ok|extra=ok|null=ok|sparse=ok|namedmissing=ok|namedextra=ok|namednull=ok|colon=ok|mixed=ok|unused=ok|repeat=ok', 0],
 
+    'pdo_statement_parameter_binding' => [<<<'SRC'
+<?php
+$db = new PDO('sqlite::memory:');
+$db->exec('CREATE TABLE items (id INTEGER, value TEXT)');
+$stmt = $db->prepare('INSERT INTO items (id, value) VALUES (:id, :value)');
+$id = 1;
+$value = 'first';
+$stmt->bindParam(':id', $id, PDO::PARAM_INT);
+$stmt->bindParam('value', $value);
+$value = 'late';
+$stmt->execute();
+$copy = 'fixed';
+$select = $db->prepare('SELECT value FROM items WHERE id = ?');
+$select->bindValue(1, 1, PDO::PARAM_INT);
+$copy = 'changed';
+$select->execute();
+echo $select->fetchColumn();
+SRC
+, 'late', 0],
+
     'pdo_default_errmode_is_exception' => [<<<'SRC'
 <?php
 $db = new PDO('sqlite::memory:');
