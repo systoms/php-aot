@@ -338,13 +338,28 @@ if (getenv('AOT_METHOD_TIMINGS') === '1') {
     $initStarted = 0.0;
     $initName = '';
     $initProfile = [];
+    $statementStack = [];
+    $statementProfile = [];
+    $statementCounts = [];
     $compiler->traceCb = function ($event) use (
         &$methodStarted, &$methodName, &$methodProfile,
         &$routinePhaseStarted, &$routinePhaseName, &$routinePhaseProfile, &$routinePhaseCounts,
         &$closureStarted, &$closureIndex, &$closureProfile,
-        &$initStarted, &$initName, &$initProfile
+        &$initStarted, &$initName, &$initProfile,
+        &$statementStack, &$statementProfile, &$statementCounts
     ) {
         $now = microtime(true);
+        // Statement events are nested, so keep a stack and aggregate inclusive
+        // time by AST node class without disturbing the existing phase profiler.
+        if (strncmp($event, 'ST+', 3) === 0) {
+            $statementStack[] = [substr($event, 3), $now];
+        } elseif ($event === 'ST-' && $statementStack !== []) {
+            [$statementClass, $statementStart] = array_pop($statementStack);
+            if (!isset($statementProfile[$statementClass])) $statementProfile[$statementClass] = 0.0;
+            if (!isset($statementCounts[$statementClass])) $statementCounts[$statementClass] = 0;
+            $statementProfile[$statementClass] += $now - $statementStart;
+            $statementCounts[$statementClass]++;
+        }
         if (strncmp($event, 'M+', 2) === 0) {
             $methodName = substr($event, 2);
             $methodStarted = $now;
@@ -397,6 +412,14 @@ try {
             if (++$shown >= 25) break;
         }
         echo 'AOT_METHOD_TIMING_COUNT:' . count($methodProfile) . ';';
+        arsort($statementProfile, SORT_NUMERIC);
+        $shown = 0;
+        foreach ($statementProfile as $name => $seconds) {
+            echo 'AOT_STATEMENT_TIMING_INCLUSIVE:' . $seconds . ':' . $name . ':' .
+                ($statementCounts[$name] ?? 0) . ';';
+            if (++$shown >= 30) break;
+        }
+        echo 'AOT_STATEMENT_TIMING_COUNT:' . array_sum($statementCounts) . ';';
         foreach ($routinePhaseProfile as $name => $seconds) {
             echo 'AOT_ROUTINE_PHASE_TIMING:' . $seconds . ':' . $name . ':' .
                 ($routinePhaseCounts[$name] ?? 0) . ';';
