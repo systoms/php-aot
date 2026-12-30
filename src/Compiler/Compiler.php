@@ -4893,20 +4893,23 @@ final class Compiler
             $asm->jmp($fallLabel);
         }
 
+        // Reuse the completed closure frame ownership snapshot for both exits
+        // and GC metadata instead of rebuilding it at each emission site.
+        $releaseSlots = $scope->releaseSlots();
         $asm->label($fallLabel);
         $asm->movImm(X64::RAX, Value::NULL_);
         $asm->label($retLabel);
         // Remove the frame handler/descriptor and release parameter/capture/local owners.
         $this->emitFrameHandlerPop();
         $this->emitGcFramePop($scope);
-        $this->emitFrameSlotReleases($scope);
+        $this->emitFrameSlotReleases($scope, $releaseSlots);
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
 
         $asm->label($frameExceptionLabel);
         $this->emitGcFramePop($scope);
-        $this->emitFrameSlotReleases($scope);
+        $this->emitFrameSlotReleases($scope, $releaseSlots);
         // rt_throw takes the pending exception in RCX; reload it because
         // rt_release used RCX while dropping the frame's local owners.
         $asm->leaRip(X64::R10, '__aot_exc');
@@ -4924,7 +4927,7 @@ final class Compiler
         $this->currentTempBaseSlot = $oldTempBaseSlot;
         $this->tempMarkDepth = $oldTempMarkDepth;
         $this->gotoLabels = $oldGoto;
-        $this->emitGcFrameMeta($scope, $gcMetaLabel);
+        $this->emitGcFrameMeta($scope, $gcMetaLabel, $releaseSlots);
         $this->currentReturnsByRef = $oldReturnsRef;
         $this->scope = $oldScope;
         $this->inGeneratorBody = $oldGenBody;
