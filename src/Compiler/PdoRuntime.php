@@ -325,6 +325,7 @@ class PDOStatement {
     public $affected = 0;
     public $columns = [];
     public $fetchMode = 2;
+    public $fetchColumn = 0;
     public $errorCodeValue = '00000';
     public $errorInfoValue = ['00000', null, null];
     public $lastInsert = 0;
@@ -335,8 +336,11 @@ class PDOStatement {
         $this->fetchMode = $db->defaultFetchMode();
     }
 
-    function setFetchMode($mode) {
+    function setFetchMode($mode, $argument = null) {
         $this->fetchMode = intval($mode);
+        if (($this->fetchMode & 15) === 7 && $argument !== null) {
+            $this->fetchColumn = intval($argument);
+        }
         return true;
     }
 
@@ -354,7 +358,7 @@ class PDOStatement {
     function formatRow($row, $values, $mode, $columns = null) {
         if ($mode === 0) $mode = $this->fetchMode & 15;
         if ($mode === 3) return array_values($values);
-        if ($mode === 7) return isset($values[0]) ? $values[0] : null;
+        if ($mode === 7) return array_key_exists($this->fetchColumn, $values) ? $values[$this->fetchColumn] : null;
         if ($columns === null) $columns = $this->columns;
         $named = [];
         $i = 0;
@@ -405,7 +409,9 @@ class PDOStatement {
             }
             return $out;
         }
-        $columnIndex = $argument === null ? (($baseMode === 7 && ($flags & 32) !== 0) ? 1 : 0) : intval($argument);
+        $columnIndex = $argument === null
+            ? (($mode === -1 && $baseMode === 7) ? $this->fetchColumn : (($baseMode === 7 && ($flags & 32) !== 0) ? 1 : 0))
+            : intval($argument);
         if ($baseMode === 7 && ($columnIndex < 0 || $columnIndex >= count($this->columns))) {
             throw new ValueError('Column index out of range');
         }
