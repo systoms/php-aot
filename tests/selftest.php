@@ -14510,7 +14510,13 @@ $create = new PDO('sqlite:' . $path);
 $create->beginTransaction();
 $create->exec('CREATE TABLE fresh (id INTEGER)');
 $create->rollBack();
-echo 'create=' . ($create->query('SELECT * FROM fresh') === false ? 'gone' : 'present');
+$missing = false;
+try {
+    $create->query('SELECT * FROM fresh');
+} catch (PDOException $e) {
+    $missing = true;
+}
+echo 'create=' . ($missing ? 'gone' : 'present');
 @unlink($path . '.items.json');
 @unlink($path . '.fresh.json');
 SRC
