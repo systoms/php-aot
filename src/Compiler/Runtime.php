@@ -7165,6 +7165,8 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);              // shadow, keep aligned
         $asm->call('rt_alloc');
         $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_new_string_alloc_fail');
         $asm->movToBp(-24, X64::RAX);            // obj
 
         $asm->movImm(X64::R10, Value::TYPE_STRING);
@@ -7194,6 +7196,14 @@ final class Runtime
         $asm->movMem0FromR(X64::R11, X64::R10);
 
         $asm->movRFromBp(X64::RAX, -24);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+
+        // Allocation failure is represented by NULL_ so callers can bail out
+        // without dereferencing an invalid heap pointer.
+        $asm->label('rt_new_string_alloc_fail');
+        $asm->zero(X64::RAX);
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
@@ -9828,6 +9838,9 @@ final class Runtime
         $asm->call('rt_to_string');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-72, X64::RAX);
+        // Coercion can fail if rt_new_string cannot allocate its result.
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_sos_noop_after_convert');
         $asm->movRFromMem32(X64::R10, X64::RAX, 8);
         $asm->testRR(X64::R10, X64::R10);
         $asm->je('rt_sos_noop_after_convert');

@@ -2248,7 +2248,7 @@ SRC, "b|f|a|'N'|TFT\naXcdef\n[aXcdef    Z]11\nabZ\nabZ|AbZ\na511ef\na511ef\naXc\
     'string_offset_allocation_failure_is_safe' => [<<<'SRC'
 <?php
 $s = 'x';
-$s[4611686018427387903] = 'z';
+$s[4611686018427387903] = 1.5;
 echo $s, "\\n";
 SRC, "x\\n", 0],
     'round_modes' => [<<<'SRC'
