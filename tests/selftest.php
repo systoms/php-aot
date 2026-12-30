@@ -14299,7 +14299,25 @@ echo 'auto=' . $auto->lastInsertId() . '|';
 echo 'drivers=' . implode(',', PDO::getAvailableDrivers());
 @unlink(__DIR__ . '/_pdo_selftest.db.items.json');
 SRC
-, 'id=3|sel=2:apple,plum|upd=1|qty=7|quote=\'O\'\'Brien\'|tx=T:2|rb=3|del=1|final=2|mem=42|drivers=sqlite', 0],
+, 'id=3|sel=2:apple,plum|upd=1|qty=7|quote=\'O\'\'Brien\'|tx=T:2|rb=3|del=1|final=2|null=NULL|default=9|mem=42|auto=1|drivers=sqlite', 0],
+
+    'pdo_unsupported_driver_constructor_throws' => [<<<'SRC'
+<?php
+try {
+    new PDO('mysql:host=localhost;dbname=missing');
+    echo 'default=miss';
+} catch (PDOException $e) {
+    echo 'default=throw';
+}
+echo '|';
+try {
+    new PDO('mysql:host=localhost;dbname=missing', '', '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT]);
+    echo 'silent=miss';
+} catch (PDOException $e) {
+    echo 'silent=throw';
+}
+SRC
+, 'default=throw|silent=throw', 0],
 
     'websocket_rejects_invalid_frames' => [<<<'SRC'
 <?php

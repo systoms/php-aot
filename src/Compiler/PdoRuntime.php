@@ -527,8 +527,8 @@ class PDO {
             foreach ($options as $k => $v) $this->attrs[intval($k)] = $v;
         }
         if (strncmp($dsn, 'sqlite:', 7) !== 0) {
-            $this->fail('unsupported driver', 'Driver not found');
-            return;
+            // PDO construction failures throw regardless of ATTR_ERRMODE.
+            throw new PDOException('could not find driver');
         }
         $target = substr($dsn, 7);
         if ($target === ':memory:') {
