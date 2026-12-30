@@ -7649,9 +7649,11 @@ final class Runtime
         $asm->movToBp(-16, X64::RAX);
         $asm->movRFromMem32(X64::RAX, X64::RAX, 8);
         $asm->movToBp(-24, X64::RAX);
+        // rt_to_string creates an unowned temporary for scalar coercion;
+        // rt_release intentionally ignores zero-ref strings, so free it here.
         $asm->movRFromBp(X64::RCX, -16);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
+        $asm->call('rt_free');
         $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::RAX, -24);
         $asm->jmp('rt_strlen_tag');

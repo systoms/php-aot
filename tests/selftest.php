@@ -13841,6 +13841,15 @@ echo "|".$s;
 SRC
 , 'a8b1c|v42|val42|xabababababababababababababababababababab|abababababababababababababababababababab|40|same|', 0],
 
+    'strlen_scalar_coercion_temporary_cleanup' => [<<<'SRC'
+<?php
+$integer = 12345;
+$negative = -78;
+$float = 1.5;
+echo strlen($integer), '|', strlen($negative), '|', strlen($float), '|';
+echo strlen(true), '|', strlen(false), '|', strlen(null);
+SRC, '5|3|3|1|0|0', 0],
+
     'try_handler_and_generator_barrier_reclamation' => [<<<'SRC'
 <?php
 function f($i) {
