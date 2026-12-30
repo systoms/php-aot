@@ -9724,7 +9724,30 @@ final class Runtime
         $asm->label('rt_dim_get_string');
         $asm->movRR(X64::R10, X64::RDX);
         $asm->andImm(X64::R10, 1);
+        $asm->jne('rt_dim_get_string_key_ready');
+        // PHP accepts numeric string offsets such as $s['1'] and $s['-1'].
+        // Convert only actual string values; other non-integer types keep the
+        // existing empty-offset behavior.
+        $asm->movRR(X64::R10, X64::RDX);
+        $asm->andImm(X64::R10, 0xF);
+        $asm->jne('rt_dim_get_empty');
+        $asm->testRR(X64::RDX, X64::RDX);
         $asm->je('rt_dim_get_empty');
+        $asm->movRFromMem0(X64::R10, X64::RDX);
+        $asm->cmpImm(X64::R10, Value::TYPE_STRING);
+        $asm->jne('rt_dim_get_empty');
+        $asm->push(X64::R12);
+        $asm->movRR(X64::R12, X64::RCX);
+        $asm->movRR(X64::RCX, X64::RDX);
+        $asm->call('rt_str_to_int');
+        $asm->movRR(X64::RCX, X64::R12);
+        $asm->pop(X64::R12);
+        $asm->testRR(X64::RDX, X64::RDX);
+        $asm->je('rt_dim_get_empty');
+        $asm->shlImm(X64::RAX, 1);
+        $asm->orImm(X64::RAX, 1);
+        $asm->movRR(X64::RDX, X64::RAX);
+        $asm->label('rt_dim_get_string_key_ready');
         $asm->movRR(X64::R10, X64::RDX);
         $asm->sarImm(X64::R10, 1);
         $asm->movRFromMem32(X64::R11, X64::RCX, 8);
@@ -9767,7 +9790,28 @@ final class Runtime
         $asm->jne('rt_dim_get');
         $asm->movRR(X64::R10, X64::RDX);
         $asm->andImm(X64::R10, 1);
+        $asm->jne('rt_dim_get_q_key_ready');
+        // Keep ?? / isset consistent with ordinary string offset reads.
+        $asm->movRR(X64::R10, X64::RDX);
+        $asm->andImm(X64::R10, 0xF);
+        $asm->jne('rt_dim_get_q_null');
+        $asm->testRR(X64::RDX, X64::RDX);
         $asm->je('rt_dim_get_q_null');
+        $asm->movRFromMem0(X64::R10, X64::RDX);
+        $asm->cmpImm(X64::R10, Value::TYPE_STRING);
+        $asm->jne('rt_dim_get_q_null');
+        $asm->push(X64::R12);
+        $asm->movRR(X64::R12, X64::RCX);
+        $asm->movRR(X64::RCX, X64::RDX);
+        $asm->call('rt_str_to_int');
+        $asm->movRR(X64::RCX, X64::R12);
+        $asm->pop(X64::R12);
+        $asm->testRR(X64::RDX, X64::RDX);
+        $asm->je('rt_dim_get_q_null');
+        $asm->shlImm(X64::RAX, 1);
+        $asm->orImm(X64::RAX, 1);
+        $asm->movRR(X64::RDX, X64::RAX);
+        $asm->label('rt_dim_get_q_key_ready');
         $asm->movRR(X64::R10, X64::RDX);
         $asm->sarImm(X64::R10, 1);
         $asm->movRFromMem32(X64::R11, X64::RCX, 8);

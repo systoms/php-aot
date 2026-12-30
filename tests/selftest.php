@@ -2245,6 +2245,12 @@ $s11 = 'x';
 for ($i = 0; $i < 128; $i++) $s11[-2] = 1.5;
 echo $s11, "\n";
 SRC, "b|f|a|'N'|TFT\naXcdef\n[aXcdef    Z]11\nabZ\nabZ|AbZ\na511ef\na511ef\naXc\nHello  !|8\nWorld\nabc  Q\n'x'|'x'|'no'|'no'\nx\n", 0],
+    'string_offset_numeric_string_reads' => [<<<'SRC'
+<?php
+$s = 'abcdef';
+echo $s['1'], '|', $s['-1'], '|', isset($s['1']) ? 'T' : 'F', '|',
+    isset($s['99']) ? 'T' : 'F', '|', var_export($s['99'] ?? 'N', true), "\\n";
+SRC, "b|f|T|F|'N'\\n", 0],
     'string_offset_allocation_failure_is_safe' => [<<<'SRC'
 <?php
 $s = 'x';
