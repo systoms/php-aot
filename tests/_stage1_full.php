@@ -332,6 +332,8 @@ if (getenv('AOT_METHOD_TIMINGS') === '1') {
     $routinePhaseName = '';
     $routinePhaseProfile = [];
     $routinePhaseCounts = [];
+    $routinePhaseMethodProfile = [];
+    $routinePhaseMethodCounts = [];
     $closureStarted = 0.0;
     $closureIndex = -1;
     $closureProfile = [];
@@ -404,8 +406,15 @@ if (getenv('AOT_METHOD_TIMINGS') === '1') {
             if ($routinePhaseName !== '' && $routinePhaseStarted > 0.0) {
                 if (!isset($routinePhaseProfile[$routinePhaseName])) $routinePhaseProfile[$routinePhaseName] = 0.0;
                 if (!isset($routinePhaseCounts[$routinePhaseName])) $routinePhaseCounts[$routinePhaseName] = 0;
-                $routinePhaseProfile[$routinePhaseName] += $now - $routinePhaseStarted;
+                $elapsed = $now - $routinePhaseStarted;
+                $routinePhaseProfile[$routinePhaseName] += $elapsed;
                 $routinePhaseCounts[$routinePhaseName]++;
+                if (!isset($routinePhaseMethodProfile[$routinePhaseName])) $routinePhaseMethodProfile[$routinePhaseName] = [];
+                if (!isset($routinePhaseMethodCounts[$routinePhaseName])) $routinePhaseMethodCounts[$routinePhaseName] = [];
+                $routinePhaseMethodProfile[$routinePhaseName][$methodName] =
+                    ($routinePhaseMethodProfile[$routinePhaseName][$methodName] ?? 0.0) + $elapsed;
+                $routinePhaseMethodCounts[$routinePhaseName][$methodName] =
+                    ($routinePhaseMethodCounts[$routinePhaseName][$methodName] ?? 0) + 1;
             }
             $routinePhaseName = $event;
             $routinePhaseStarted = $now;
@@ -413,8 +422,15 @@ if (getenv('AOT_METHOD_TIMINGS') === '1') {
             if ($routinePhaseName !== '' && $routinePhaseStarted > 0.0) {
                 if (!isset($routinePhaseProfile[$routinePhaseName])) $routinePhaseProfile[$routinePhaseName] = 0.0;
                 if (!isset($routinePhaseCounts[$routinePhaseName])) $routinePhaseCounts[$routinePhaseName] = 0;
-                $routinePhaseProfile[$routinePhaseName] += $now - $routinePhaseStarted;
+                $elapsed = $now - $routinePhaseStarted;
+                $routinePhaseProfile[$routinePhaseName] += $elapsed;
                 $routinePhaseCounts[$routinePhaseName]++;
+                if (!isset($routinePhaseMethodProfile[$routinePhaseName])) $routinePhaseMethodProfile[$routinePhaseName] = [];
+                if (!isset($routinePhaseMethodCounts[$routinePhaseName])) $routinePhaseMethodCounts[$routinePhaseName] = [];
+                $routinePhaseMethodProfile[$routinePhaseName][$methodName] =
+                    ($routinePhaseMethodProfile[$routinePhaseName][$methodName] ?? 0.0) + $elapsed;
+                $routinePhaseMethodCounts[$routinePhaseName][$methodName] =
+                    ($routinePhaseMethodCounts[$routinePhaseName][$methodName] ?? 0) + 1;
             }
             $routinePhaseStarted = 0.0;
             $routinePhaseName = '';
@@ -483,6 +499,17 @@ try {
         foreach ($routinePhaseProfile as $name => $seconds) {
             echo 'AOT_ROUTINE_PHASE_TIMING:' . $seconds . ':' . $name . ':' .
                 ($routinePhaseCounts[$name] ?? 0) . ';';
+        }
+        // Identify the individual routines dominating body lowering and GC metadata.
+        foreach (['R4', 'R6'] as $phaseName) {
+            $phaseProfile = $routinePhaseMethodProfile[$phaseName] ?? [];
+            arsort($phaseProfile, SORT_NUMERIC);
+            $shown = 0;
+            foreach ($phaseProfile as $name => $seconds) {
+                echo 'AOT_ROUTINE_PHASE_METHOD_TIMING:' . $phaseName . ':' . $seconds . ':' . $name . ':' .
+                    ($routinePhaseMethodCounts[$phaseName][$name] ?? 0) . ';';
+                if (++$shown >= 20) break;
+            }
         }
         arsort($closureProfile, SORT_NUMERIC);
         $shown = 0;
