@@ -12497,6 +12497,8 @@ $token = new CancellationToken();
 $task = $loop->spawn(function() use ($ch) {
     yield $ch;
 }, $token);
+// Ensure the receive waiter is registered before the cancellation timer starts.
+$loop->tick();
 $loop->addTimer(1, function() use ($token) { $token->cancel(); });
 $loop->run();
 // Queue the first value only after cancellation: it must not be consumed
