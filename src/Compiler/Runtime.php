@@ -7239,11 +7239,15 @@ final class Runtime
         $asm->call('rt_to_string');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-8, X64::RAX);             // a as tagged string
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_concat_fail_first');
         $asm->movRFromBp(X64::RCX, -64);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_to_string');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-16, X64::RAX);            // b as tagged string
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_concat_fail_second');
 
         $asm->movRFromBp(X64::R10, -8);
         $asm->movRFromMem32(X64::R10, X64::R10, 8);
@@ -7252,13 +7256,14 @@ final class Runtime
         $asm->movToBp(-24, X64::R10);            // lenA
         $asm->movToBp(-32, X64::R11);            // lenB
 
-        $asm->movRR(X64::R12, X64::R10);
-        $asm->addRR(X64::R12, X64::R11);
-        $asm->movRR(X64::RCX, X64::R12);
+        $asm->movRR(X64::RCX, X64::R10);
+        $asm->addRR(X64::RCX, X64::R11);
         $asm->addImm(X64::RCX, 25);              // +16 header +1 NUL +8 refs
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc');
         $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_concat_fail_alloc');
         $asm->movToBp(-40, X64::RAX);            // obj
 
         $asm->movImm(X64::R10, Value::TYPE_STRING);
@@ -7325,6 +7330,41 @@ final class Runtime
         $asm->addImm(X64::RSP, 32);
         $asm->label('rt_concat_no_rel_b');
         $asm->movRFromBp(X64::RAX, -40);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+
+        // A failed coercion or allocation must not dereference a null block.
+        // Release any owned temporary conversions before returning NULL_.
+        $asm->label('rt_concat_fail_first');
+        $asm->jmp('rt_concat_fail_return');
+        $asm->label('rt_concat_fail_second');
+        $asm->movRFromBp(X64::R10, -72);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne('rt_concat_fail_return');
+        $asm->movRFromBp(X64::RCX, -8);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_free');
+        $asm->addImm(X64::RSP, 32);
+        $asm->jmp('rt_concat_fail_return');
+        $asm->label('rt_concat_fail_alloc');
+        $asm->movRFromBp(X64::R10, -80);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne('rt_concat_fail_alloc_a');
+        $asm->movRFromBp(X64::RCX, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_free');
+        $asm->addImm(X64::RSP, 32);
+        $asm->label('rt_concat_fail_alloc_a');
+        $asm->movRFromBp(X64::R10, -72);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne('rt_concat_fail_return');
+        $asm->movRFromBp(X64::RCX, -8);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_free');
+        $asm->addImm(X64::RSP, 32);
+        $asm->label('rt_concat_fail_return');
+        $asm->movImm(X64::RAX, Value::NULL_);
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
