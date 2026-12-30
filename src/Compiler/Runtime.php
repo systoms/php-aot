@@ -12758,10 +12758,30 @@ final class Runtime
         $asm->jmp('rt_dim_isset_false');
 
         $asm->label('rt_dim_isset_string');
-        // Key must be a tagged integer.
         $asm->movRR(X64::R10, X64::RDX);
         $asm->andImm(X64::R10, 1);
+        $asm->jne('rt_dim_isset_string_key_ready');
+        // Numeric string keys must behave like integer offsets for isset().
+        $asm->movRR(X64::R10, X64::RDX);
+        $asm->andImm(X64::R10, 0xF);
+        $asm->jne('rt_dim_isset_false');
+        $asm->testRR(X64::RDX, X64::RDX);
         $asm->je('rt_dim_isset_false');
+        $asm->movRFromMem0(X64::R10, X64::RDX);
+        $asm->cmpImm(X64::R10, Value::TYPE_STRING);
+        $asm->jne('rt_dim_isset_false');
+        $asm->push(X64::R12);
+        $asm->movRR(X64::R12, X64::RCX);
+        $asm->movRR(X64::RCX, X64::RDX);
+        $asm->call('rt_str_to_int');
+        $asm->movRR(X64::RCX, X64::R12);
+        $asm->pop(X64::R12);
+        $asm->testRR(X64::RDX, X64::RDX);
+        $asm->je('rt_dim_isset_false');
+        $asm->shlImm(X64::RAX, 1);
+        $asm->orImm(X64::RAX, 1);
+        $asm->movRR(X64::RDX, X64::RAX);
+        $asm->label('rt_dim_isset_string_key_ready');
         $asm->movRR(X64::R10, X64::RDX);
         $asm->sarImm(X64::R10, 1);
         $asm->movRFromMem32(X64::R11, X64::RCX, 8);   // len
