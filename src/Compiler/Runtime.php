@@ -6937,23 +6937,6 @@ final class Runtime
             $asm->movRFromMem32(X64::RDX, X64::RCX, 8);   // len
             $asm->lea(X64::RCX, X64::RCX, 16);            // bytes
             $asm->subImm(X64::RSP, 40); $asm->call('rt_os_put'); $asm->addImm(X64::RSP, 40);
-
-            // Printing consumes the value. Reclaim only unowned dynamic
-            // strings (refs == 0); borrowed and static strings have owners.
-            // rt_os_put copies the bytes before returning, so the source can
-            // be released after the output call.
-            $asm->movRFromBp(X64::R10, -8);                // tagged string
-            $asm->movRFromMem32(X64::R11, X64::R10, 8);   // len
-            $asm->lea(X64::R11, X64::R10, X64::R11);
-            $asm->addImm(X64::R11, 17);                   // refs field
-            $asm->movRFromMem0(X64::R11, X64::R11);
-            $asm->testRR(X64::R11, X64::R11);
-            $asm->jne('lrt_str_done');
-            $asm->movRR(X64::RCX, X64::R10);
-            $asm->subImm(X64::RSP, 40);
-            $asm->call('rt_free');
-            $asm->addImm(X64::RSP, 40);
-            $asm->label('lrt_str_done');
             $asm->jmp('lrt_done');
             $asm->label('lrt_int');
             $asm->movRFromBp(X64::RAX, -8);

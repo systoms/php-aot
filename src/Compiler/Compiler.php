@@ -5996,6 +5996,10 @@ final class Compiler
                 $asm->subImm(X64::RSP, 32);
                 $asm->call('rt_new_string');
                 $asm->addImm(X64::RSP, 32);
+                // Inline HTML creates an unowned string; register one
+                // temporary owner so the statement watermark releases it.
+                $this->emitShareRax();
+                $this->emitTempAdoptRax();
                 $asm->movRR(X64::RCX, X64::RAX);
                 $asm->subImm(X64::RSP, 32);
                 $asm->call('rt_print');
