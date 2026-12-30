@@ -59,6 +59,22 @@ class Mutex {
         return true;
     }
     function isLocked() { return $this->locked; }
+    // Release every recursive level while a condition-variable waiter is asleep.
+    // Return false when the caller does not own the mutex.
+    function _releaseForConditionWait() {
+        if (!$this->locked || $this->owner !== __aot_thread_id()) return false;
+        $depth = $this->depth;
+        $this->depth = 0;
+        $this->locked = false;
+        $this->owner = 0;
+        return $depth;
+    }
+    // Restore the exact recursive depth after the condition wait completes.
+    function _reacquireAfterConditionWait($depth) {
+        if ($depth <= 0) return false;
+        for ($i = 0; $i < $depth; $i++) $this->lock();
+        return true;
+    }
     function synchronized($callback) {
         $this->lock();
         try {
@@ -114,8 +130,15 @@ class ConditionVariable {
         $id = $this->nextWaiter;
         $this->nextWaiter = $this->nextWaiter + 1;
         $this->waiters[$id] = ['read' => $readFd, 'write' => $writeFd, 'notified' => false];
-        $wasLocked = $mutex->isLocked();
-        if ($wasLocked) $mutex->unlock();
+        // Register before releasing the mutex so a notifier cannot race past
+        // waiter registration. A wait is valid only for a mutex owned by us.
+        $depth = $mutex->_releaseForConditionWait();
+        if ($depth === false) {
+            unset($this->waiters[$id]);
+            __aot_fd_close($readFd);
+            __aot_fd_close($writeFd);
+            return false;
+        }
 
         // The absolute monotonic deadline bounds timeout drift. Yield the runtime token
         // after each slice so a notifying worker can run while this waiter is
@@ -140,7 +163,7 @@ class ConditionVariable {
         unset($this->waiters[$id]);
         __aot_fd_close($readFd);
         __aot_fd_close($writeFd);
-        if ($wasLocked) $mutex->lock();
+        $mutex->_reacquireAfterConditionWait($depth);
         return $notified;
     }
 }

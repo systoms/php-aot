@@ -13320,6 +13320,31 @@ echo $notified ? 'notified' : 'timeout', '|', $locked ? 'locked' : 'unlocked';
 SRC
     , 'timeout|locked', 0],
 
+    'condition_variable_recursive_mutex_releases_and_restores_depth' => [<<<'SRC'
+<?php
+$cv = new ConditionVariable();
+$mutex = new Mutex();
+$mutex->lock();
+$mutex->lock();
+$worker = new Thread(function() use ($cv, $mutex) {
+    $mutex->lock();
+    $cv->notifyOne();
+    $mutex->unlock();
+    return 'worker';
+});
+$worker->start();
+$notified = $cv->wait($mutex, 1000);
+$afterWait = $mutex->isLocked() ? 'locked' : 'unlocked';
+$mutex->unlock();
+$afterFirstUnlock = $mutex->isLocked() ? 'locked' : 'unlocked';
+$mutex->unlock();
+$afterSecondUnlock = $mutex->isLocked() ? 'locked' : 'unlocked';
+$workerResult = $worker->join();
+echo ($notified ? 'notified' : 'timeout'), '|', $afterWait, '|',
+    $afterFirstUnlock, '|', $afterSecondUnlock, '|', $workerResult;
+SRC
+    , 'notified|locked|locked|unlocked|worker', 0],
+
     'condition_variable_notify_one_wakes_one_waiter' => [<<<'SRC'
 <?php
 $cv = new ConditionVariable();
