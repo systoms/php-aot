@@ -11539,6 +11539,7 @@ $t = $loop->spawn(function () use (&$log) {
     return "done";
 });
 $t->onComplete(function($task) use (&$log) { $log[] = "complete:" . $task->getResult(); });
+$loop->tick(); // Let the task enter its delay before the short timers are armed.
 $loop->addTimer(3, function() use (&$log) { $log[] = "t3"; });
 $loop->addTimer(3, function() use (&$log) { $log[] = "t3b"; });
 $loop->run();
@@ -11546,6 +11547,7 @@ echo implode(",", $log), "|now=", $loop->now() >= 5 ? "ok" : "early", "|";
 $loop2 = new EventLoop();
 $deferred = new Future();
 $t2 = $loop2->spawn(function() use ($deferred) { $v = yield $deferred; return $v * 2; });
+$loop2->tick();
 $loop2->addTimer(10, function() use ($deferred) { $deferred->resolve(21); });
 $loop2->run();
 echo "await=", $t2->getResult(), "|";
@@ -11566,6 +11568,7 @@ $tc = $loop3->spawn(function() use (&$events) {
         $events[] = "finally";
     }
 }, $token);
+$loop3->tick();
 $loop3->addTimer(5, function() use ($token, &$events) { $events[] = "cancel"; $token->cancel(); });
 $loop3->run();
 echo implode(",", $events), "|state=", $tc->getStateName(), "|";
