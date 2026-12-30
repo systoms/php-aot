@@ -293,6 +293,25 @@ function _aot_sql_like($text, $pattern) {
     return $pi === strlen($pattern);
 }
 
+// PDO row objects use a declared proxy class because the compiler does not
+// yet support PHP's general (object) cast or dynamic stdClass properties.
+class PDOFetchObject {
+    private $row = [];
+
+    function __construct($row) {
+        $this->row = $row;
+    }
+
+    function __get($name) {
+        if (array_key_exists($name, $this->row)) return $this->row[$name];
+        return null;
+    }
+
+    function __isset($name) {
+        return isset($this->row[$name]);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // PDOStatement
 // ---------------------------------------------------------------------------
@@ -346,7 +365,7 @@ class PDOStatement {
             $vals = array_values($row);
             return isset($vals[0]) ? $vals[0] : null;
         }
-        if ($m === 5) return (object)$row;
+        if ($m === 5) return new PDOFetchObject($row);
         return $row;
     }
 
