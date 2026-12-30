@@ -4109,6 +4109,19 @@ $slot = 'x';
 $slot[0] = INF;
 echo $joined, '|', $appended, '|', $slot;
 SRC, "[0,-0,INF,-INF,NAN]|0,-0,INF,-INF,NAN,|I", 0],
+    'static_float_append_does_not_mutate_borrowed_refcount' => [<<<'SRC'
+<?php
+$values = [0.0, -0.0, INF, -INF, NAN];
+$out = '';
+foreach ($values as $value) {
+    $value .= 'x';
+    $out .= $value . ',';
+}
+$refValue = INF;
+$ref =& $refValue;
+$ref .= 'r';
+echo $out, '|', $refValue;
+SRC, "0x,-0x,INFx,-INFx,NANx,|INFr", 0],
     'object_property_concat_assign_preserves_shared_alias' => ['<?php class ObjectConcatCowBox { public $text = "a"; } $box = new ObjectConcatCowBox(); $alias = $box->text; $box->text .= "b"; echo $alias . "|" . $box->text;', 'a|ab', 0],
     'dynamic_name_object_property_concat_assign_preserves_shared_alias' => ['<?php class DynamicObjectConcatCowBox { public $text = "a"; } $box = new DynamicObjectConcatCowBox(); $alias = $box->text; $name = "text"; $box->{$name} .= "b"; echo $alias . "|" . $box->text;', 'a|ab', 0],
     'object_property_concat_assign_self_append' => ['<?php class ObjectConcatSelfBox { public $text = "xy"; } $box = new ObjectConcatSelfBox(); $box->text .= $box->text; echo $box->text;', 'xyxy', 0],

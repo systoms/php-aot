@@ -287,6 +287,7 @@ final class Runtime
         self::emitToBool($asm);
         self::emitToString($asm, $data);
         self::emitIsStringLike($asm);
+        self::emitIsHeapString($asm);
         self::emitTryPush($asm);
         self::emitTryPop($asm);
         self::emitThrow($asm);
@@ -586,6 +587,45 @@ final class Runtime
         $asm->label('rt_isl_yes');
         $asm->movImm(X64::RAX, 1);
         $asm->label('rt_isl_done');
+        $asm->ret();
+    }
+
+
+    /**
+     * rt_is_heap_string(RCX=tagged value) -> RAX=1 only for an existing
+     * string object (including one held by a reference box). Unlike
+     * rt_is_string_like, this deliberately excludes floats whose string
+     * coercion is a borrowed static spelling: those objects have no mutable
+     * string ownership/refcount to transfer during .=.
+     */
+    private static function emitIsHeapString(X64 $asm): void
+    {
+        $asm->label('rt_is_heap_string');
+        $asm->zero(X64::RAX);
+        $asm->testRR(X64::RCX, X64::RCX);
+        $asm->je('rt_ihs_done');
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->andImm(X64::R10, 0xF);
+        $asm->jne('rt_ihs_done');
+        $asm->cmpImm(X64::RCX, 16);
+        $asm->jb('rt_ihs_done');
+        $asm->movRFromMem0(X64::R10, X64::RCX);
+        $asm->cmpImm(X64::R10, Value::TYPE_REF);
+        $asm->jne('rt_ihs_check_type');
+        $asm->movRFromMem32(X64::RCX, X64::RCX, Value::REF_VALUE_OFFSET);
+        $asm->testRR(X64::RCX, X64::RCX);
+        $asm->je('rt_ihs_done');
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->andImm(X64::R10, 0xF);
+        $asm->jne('rt_ihs_done');
+        $asm->cmpImm(X64::RCX, 16);
+        $asm->jb('rt_ihs_done');
+        $asm->movRFromMem0(X64::R10, X64::RCX);
+        $asm->label('rt_ihs_check_type');
+        $asm->cmpImm(X64::R10, Value::TYPE_STRING);
+        $asm->jne('rt_ihs_done');
+        $asm->movImm(X64::RAX, 1);
+        $asm->label('rt_ihs_done');
         $asm->ret();
     }
 
@@ -7313,6 +7353,14 @@ final class Runtime
         $asm->call('rt_is_string_like');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-88, X64::RAX);
+        // Only an original heap string owns a mutable append refcount.
+        // Static float spellings are borrowed strings, but their saturated
+        // static refcount must never be decremented by the copy path.
+        $asm->movRFromBp(X64::RCX, -56);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_is_heap_string');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-96, X64::RAX);
 
         // Coerce both operands to tagged strings (no-op if already strings).
         $asm->movRFromBp(X64::RCX, -56);
@@ -7340,6 +7388,11 @@ final class Runtime
         $asm->addRR(X64::R10, X64::R11);
         $asm->addImm(X64::R10, 17);
         $asm->movRFromMem0(X64::RAX, X64::R10);
+        $asm->movRFromBp(X64::R10, -96);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne('rt_append2_old_refcount_ready');
+        $asm->zero(X64::RAX);                   // coerced/static values have no owned refcount
+        $asm->label('rt_append2_old_refcount_ready');
         $asm->movToBp(-72, X64::RAX);            // oldRefs
         $asm->cmpImm(X64::RAX, 1);
         $asm->jne('rt_append2_copy');
