@@ -3588,8 +3588,14 @@ final class Compiler
     private function emitGcFrameMeta(Scope $scope, string $metaLabel): void
     {
         $blob = '';
-        foreach ($scope->gcRootSlots() as $slot) {
-            $blob .= pack('q', $slot);
+        $slots = $scope->gcRootSlots();
+        // Appending each packed qword to the full metadata string repeatedly
+        // recopies an ever-growing buffer in the self-host runtime. Pack small
+        // batches instead; the byte layout and sorted slot order stay identical.
+        $slotCount = count($slots);
+        for ($i = 0; $i < $slotCount; $i += 256) {
+            $chunk = array_slice($slots, $i, 256);
+            $blob .= pack('q*', ...$chunk);
         }
         $blob .= pack('q', 0);
         $this->data->add($blob, $metaLabel);
