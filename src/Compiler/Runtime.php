@@ -361,6 +361,8 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_oom');
         $asm->movToBp(-32, X64::RAX);           // node
         // Mark bump-allocated try handler nodes (header aux = 2) so pop and
         // throw can free them while leaving stack frame handlers untouched.
@@ -874,6 +876,8 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_oom');
         $asm->movToBp(-16, X64::RAX);           // obj
 
         $asm->movImm(X64::R10, Value::TYPE_OBJECT);
@@ -1021,6 +1025,8 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_oom');
         $asm->movToBp(-16, X64::RAX);           // box ptr
         $asm->movImm(X64::R10, Value::TYPE_REF);
         $asm->movMem0FromR(X64::RAX, X64::R10);
@@ -1075,6 +1081,8 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_oom');
         $asm->movImm(X64::R10, Value::TYPE_REF);
         $asm->movMem0FromR(X64::RAX, X64::R10);
         // In-place promotion transfers the slot's value owner into the box.
@@ -3904,6 +3912,8 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_oom');
         $asm->movToBp(-24, X64::RAX);             // new header
 
         $asm->movRFromBp(X64::R10, -8);
@@ -3932,6 +3942,8 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc');
         $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_oom');
         $asm->movToBp(-32, X64::RAX);             // new entries
 
         // Copy count entries (16 bytes each).
@@ -4197,6 +4209,8 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_oom');
         $asm->movToBp(-16, X64::RAX);           // obj
 
         $asm->movImm(X64::R10, Value::TYPE_CLOSURE);
@@ -5676,6 +5690,16 @@ final class Runtime
             $asm->pop(X64::R9);
             $asm->ret();
         }
+
+        // OOM cannot be recovered from safely: terminate before a caller dereferences NULL.
+        $asm->label('rt_oom');
+        $asm->movImm(X64::RCX, 254);
+        // OOM can be reached from frames with different temporary stack depths.
+        // Align explicitly before entering the platform exit helper.
+        $asm->andImm(X64::RSP, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_os_exit');
+        $asm->int3();
 
         // ---- rt_os_exit(RCX=exit status 0..255) ----
         if (self::$target === 'elf') {
@@ -7951,6 +7975,8 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc_bump');
         $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_oom');
         $asm->movToBp(-24, X64::RAX);            // header
         $asm->addImm(X64::RAX, 64);
         $asm->movToBp(-32, X64::RAX);            // inline entries
@@ -8511,6 +8537,8 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc');
         $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_oom');
         $asm->movToBp(-72, X64::RAX);                  // new entries
         $asm->movRFromBp(X64::RCX, -64);
         $asm->shlImm(X64::RCX, 3);                     // old bytes (cap/2 * 16)
@@ -8908,6 +8936,8 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc');
         $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_oom');
         $asm->movToBp(-72, X64::RAX);                  // new entries
         $asm->movRFromBp(X64::RCX, -40);
         $asm->shlImm(X64::RCX, 3);                     // old bytes (cap/2 * 16)
@@ -10421,6 +10451,8 @@ final class Runtime
         $asm->label('rt_cmdline_len_done');
         $asm->movRFromBp(X64::RCX, -24); $asm->addImm(X64::RCX, 1);
         $asm->subImm(X64::RSP, 32); $asm->call('rt_alloc'); $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_oom');
         $asm->movToBp(-40, X64::RAX);                   // buffer
         $asm->zero(X64::R10); $asm->movToBp(-32, X64::R10);   // i = 0
         $asm->zero(X64::R10); $asm->movToBp(-48, X64::R10);   // pos = 0
@@ -10532,6 +10564,8 @@ final class Runtime
         $asm->movRFromBp(X64::RDI, -16); $asm->zero(X64::RSI); $asm->zero(X64::RDX); $asm->movImm(X64::RAX, 8); $asm->syscall();
         $asm->movRFromBp(X64::RCX, -24); $asm->addImm(X64::RCX, 1);
         $asm->subImm(X64::RSP, 32); $asm->call('rt_alloc'); $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_oom');
         $asm->movToBp(-32, X64::RAX);
         $asm->movRFromBp(X64::RDI, -16); $asm->movRR(X64::RSI, X64::RAX); $asm->movRFromBp(X64::RDX, -24); $asm->movImm(X64::RAX, 0); $asm->syscall();
         $asm->movRFromBp(X64::RDI, -16); $asm->movImm(X64::RAX, 3); $asm->syscall();
@@ -10661,6 +10695,8 @@ final class Runtime
         $asm->addImm(X64::R10, 1);
         $asm->movRR(X64::RCX, X64::R10);
         $asm->subImm(X64::RSP, 32); $asm->call('rt_alloc'); $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_oom');
         $asm->movToBp(-16, X64::RAX);                    // src buffer
         $asm->movRFromBp(X64::R10, -64);                 // cwd obj
         $asm->movRFromMem32(X64::R11, X64::R10, 8);      // cwdlen
@@ -10710,6 +10746,8 @@ final class Runtime
         $asm->addImm(X64::R10, 1);
         $asm->movRR(X64::RCX, X64::R10);
         $asm->subImm(X64::RSP, 32); $asm->call('rt_alloc'); $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_oom');
         $asm->movToBp(-32, X64::RAX);                    // out
         $asm->movByteImm(X64::RAX, 0, 0x2F);             // out[0] = '/'
         $asm->movImm(X64::R10, 1);
@@ -12255,6 +12293,8 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc');
         $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_oom');
         $asm->movToBp(-32, X64::RAX);                // buffer
         // ReadFile(hFile, buf, size, &bytesRead, NULL)
         $asm->movRFromBp(X64::RCX, -16);

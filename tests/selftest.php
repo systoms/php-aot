@@ -970,6 +970,44 @@ function runBumpAllocatorRuntimeProbe(string $dir): void
 }
 
 /**
+ * Verify the Runtime's non-returning OOM path reaches the platform exit helper.
+ */
+function runOomRuntimeProbe(string $dir): void
+{
+    $asm = new X64();
+    $data = new DataSection();
+    $data->add(str_repeat("\0", 8), '__aot_class_table');
+    $data->add(str_repeat("\0", 8), '__aot_class_props');
+    $data->add(str_repeat("\0", 4097 * 8), '__probe_chunk_ptrs');
+    Runtime::emit($asm, $data, 'pe');
+
+    $asm->label('_start');
+    $asm->subImm(X64::RSP, 40);
+    $asm->call('rt_oom');
+    $asm->byte(0xCC);
+
+    $imports = Runtime::imports('pe');
+    $code = $asm->code();
+    $layout = PE::layout($imports, strlen($code));
+    $overrides = $layout['iatRvas'];
+    $dataBase = $layout['rdataRva'] + $layout['userDataOffset'];
+    foreach ($data->offsets() as $label => $offset) {
+        $overrides[$label] = $dataBase + $offset;
+    }
+    $asm->link(0x1000, $overrides);
+    $binary = PE::build($asm->code(), $imports, $data->blob(), $layout['iatRvas'], $asm->labels()['_start']);
+    $exe = $dir . '/oom_runtime_probe.exe';
+    if (file_put_contents($exe, $binary) !== strlen($binary)) {
+        throw new RuntimeException('could not write OOM runtime probe executable');
+    }
+    $result = runExe($exe, 'pe');
+    @unlink($exe);
+    if ($result['code'] !== 254) {
+        throw new RuntimeException('OOM runtime probe expected exit code 254, got ' . $result['code']);
+    }
+}
+
+/**
  * Execute the ELF OS allocator realloc path directly. This distinguishes
  * capacity-preserving in-place shrink from allocate-copy growth and verifies
  * that the old payload survives a move across size classes.
@@ -14622,6 +14660,9 @@ if ($selftestShard === 0 && $selftestTarget === 'pe') {
     try {
         runBumpAllocatorRuntimeProbe($dir);
         echo "PASS  bump_allocator_standalone_release\n";
+        $pass++;
+        runOomRuntimeProbe($dir);
+        echo "PASS  runtime_oom_exit_path\n";
         $pass++;
     } catch (\Throwable $e) {
         echo "FAIL  bump_allocator_standalone_release: " . $e->getMessage() . "\n";
