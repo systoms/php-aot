@@ -9755,7 +9755,9 @@ final class Runtime
         $asm->addRR(X64::R10, X64::R11);
         $asm->label('rt_sos_idx_nonneg');
         $asm->testRR(X64::R10, X64::R10);
-        $asm->jl('rt_sos_noop');
+        // Offset validation happens after value coercion; release a fresh
+        // conversion string before returning the unchanged original value.
+        $asm->jl('rt_sos_noop_after_convert');
         $asm->movToBp(-32, X64::R10);
 
         // newLen = max(origLen, idx + 1)

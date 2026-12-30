@@ -2214,7 +2214,12 @@ echo $s9, "\n";
 $s10 = 'xy';
 echo var_export($s10[0] ?? 'no', true), '|', var_export($s10[-2] ?? 'no', true),
     '|', var_export($s10[2] ?? 'no', true), '|', var_export($s10[-3] ?? 'no', true), "\n";
-SRC, "b|f|a|'N'|TFT\naXcdef\n[aXcdef    Z]11\nabZ\nabZ|AbZ\na511ef\na511ef\naXc\nHello  !|8\nWorld\nabc  Q\n'x'|'x'|'no'|'no'\n", 0],
+// Negative offsets beyond the beginning return unchanged after value coercion.
+// Repeated float conversions exercise the temporary-string cleanup path.
+$s11 = 'x';
+for ($i = 0; $i < 128; $i++) $s11[-2] = 1.5;
+echo $s11, "\n";
+SRC, "b|f|a|'N'|TFT\naXcdef\n[aXcdef    Z]11\nabZ\nabZ|AbZ\na511ef\na511ef\naXc\nHello  !|8\nWorld\nabc  Q\n'x'|'x'|'no'|'no'\nx\n", 0],
     'round_modes' => [<<<'SRC'
 <?php
 $vals = [2.5, 1.5, -2.5, -1.5, 3.5, -3.5, 2.45, 2.55, 0.5, -0.5, 0.4, -0.4, 10.5, 11.5, -10.5, 1234.5678, 2.675];
