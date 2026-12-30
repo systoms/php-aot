@@ -5,7 +5,6 @@ on:
     branches:
       - main
       - fix/comprehensive-aot-correctness-2026-12-19
-      - perf/php86-ci-optimization
     paths-ignore:
       - '**/*.md'
   pull_request:
@@ -35,7 +34,7 @@ jobs:
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.6'
+          php-version: '8.4'
           tools: composer:v2
           coverage: none
       - name: Install dependencies
@@ -68,7 +67,7 @@ jobs:
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.6'
+          php-version: '8.4'
           tools: composer:v2
           coverage: none
       - name: Install dependencies

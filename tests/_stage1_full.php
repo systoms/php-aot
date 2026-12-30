@@ -340,25 +340,53 @@ if (getenv('AOT_METHOD_TIMINGS') === '1') {
     $initProfile = [];
     $statementStack = [];
     $statementProfile = [];
+    $statementExclusiveProfile = [];
     $statementCounts = [];
+    $expressionStack = [];
+    $expressionProfile = [];
+    $expressionExclusiveProfile = [];
+    $expressionCounts = [];
     $compiler->traceCb = function ($event) use (
         &$methodStarted, &$methodName, &$methodProfile,
         &$routinePhaseStarted, &$routinePhaseName, &$routinePhaseProfile, &$routinePhaseCounts,
         &$closureStarted, &$closureIndex, &$closureProfile,
         &$initStarted, &$initName, &$initProfile,
-        &$statementStack, &$statementProfile, &$statementCounts
+        &$statementStack, &$statementProfile, &$statementExclusiveProfile, &$statementCounts,
+        &$expressionStack, &$expressionProfile, &$expressionExclusiveProfile, &$expressionCounts
     ) {
         $now = microtime(true);
-        // Statement events are nested, so keep a stack and aggregate inclusive
-        // time by AST node class without disturbing the existing phase profiler.
+        // Nested statement/expression stacks separate inclusive cost from the
+        // time spent in the node itself, excluding descendants of the same kind.
         if (strncmp($event, 'ST+', 3) === 0) {
-            $statementStack[] = [substr($event, 3), $now];
+            $statementStack[] = [substr($event, 3), $now, 0.0];
         } elseif ($event === 'ST-' && $statementStack !== []) {
-            [$statementClass, $statementStart] = array_pop($statementStack);
+            $frame = array_pop($statementStack);
+            $statementClass = $frame[0];
+            $elapsed = $now - $frame[1];
+            $exclusive = max(0.0, $elapsed - $frame[2]);
             if (!isset($statementProfile[$statementClass])) $statementProfile[$statementClass] = 0.0;
+            if (!isset($statementExclusiveProfile[$statementClass])) $statementExclusiveProfile[$statementClass] = 0.0;
             if (!isset($statementCounts[$statementClass])) $statementCounts[$statementClass] = 0;
-            $statementProfile[$statementClass] += $now - $statementStart;
+            $statementProfile[$statementClass] += $elapsed;
+            $statementExclusiveProfile[$statementClass] += $exclusive;
             $statementCounts[$statementClass]++;
+            $parentIndex = count($statementStack) - 1;
+            if ($parentIndex >= 0) $statementStack[$parentIndex][2] += $elapsed;
+        } elseif (strncmp($event, 'EX+', 3) === 0) {
+            $expressionStack[] = [substr($event, 3), $now, 0.0];
+        } elseif (strncmp($event, 'EX-', 3) === 0 && $expressionStack !== []) {
+            $frame = array_pop($expressionStack);
+            $expressionClass = $frame[0];
+            $elapsed = $now - $frame[1];
+            $exclusive = max(0.0, $elapsed - $frame[2]);
+            if (!isset($expressionProfile[$expressionClass])) $expressionProfile[$expressionClass] = 0.0;
+            if (!isset($expressionExclusiveProfile[$expressionClass])) $expressionExclusiveProfile[$expressionClass] = 0.0;
+            if (!isset($expressionCounts[$expressionClass])) $expressionCounts[$expressionClass] = 0;
+            $expressionProfile[$expressionClass] += $elapsed;
+            $expressionExclusiveProfile[$expressionClass] += $exclusive;
+            $expressionCounts[$expressionClass]++;
+            $parentIndex = count($expressionStack) - 1;
+            if ($parentIndex >= 0) $expressionStack[$parentIndex][2] += $elapsed;
         }
         if (strncmp($event, 'M+', 2) === 0) {
             $methodName = substr($event, 2);
@@ -419,7 +447,29 @@ try {
                 ($statementCounts[$name] ?? 0) . ';';
             if (++$shown >= 30) break;
         }
+        arsort($statementExclusiveProfile, SORT_NUMERIC);
+        $shown = 0;
+        foreach ($statementExclusiveProfile as $name => $seconds) {
+            echo 'AOT_STATEMENT_TIMING_EXCLUSIVE:' . $seconds . ':' . $name . ':' .
+                ($statementCounts[$name] ?? 0) . ';';
+            if (++$shown >= 30) break;
+        }
         echo 'AOT_STATEMENT_TIMING_COUNT:' . array_sum($statementCounts) . ';';
+        arsort($expressionProfile, SORT_NUMERIC);
+        $shown = 0;
+        foreach ($expressionProfile as $name => $seconds) {
+            echo 'AOT_EXPRESSION_TIMING_INCLUSIVE:' . $seconds . ':' . $name . ':' .
+                ($expressionCounts[$name] ?? 0) . ';';
+            if (++$shown >= 30) break;
+        }
+        arsort($expressionExclusiveProfile, SORT_NUMERIC);
+        $shown = 0;
+        foreach ($expressionExclusiveProfile as $name => $seconds) {
+            echo 'AOT_EXPRESSION_TIMING_EXCLUSIVE:' . $seconds . ':' . $name . ':' .
+                ($expressionCounts[$name] ?? 0) . ';';
+            if (++$shown >= 30) break;
+        }
+        echo 'AOT_EXPRESSION_TIMING_COUNT:' . array_sum($expressionCounts) . ';';
         foreach ($routinePhaseProfile as $name => $seconds) {
             echo 'AOT_ROUTINE_PHASE_TIMING:' . $seconds . ':' . $name . ':' .
                 ($routinePhaseCounts[$name] ?? 0) . ';';

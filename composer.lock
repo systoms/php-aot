@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "e7aee2a6c1f9db275b07752526a75aab",
+    "content-hash": "b45cad578101abeaf701053aa2b15219",
     "packages": [
         {
             "name": "nikic/php-parser",
@@ -23,7 +23,7 @@
             "require": {
                 "ext-json": "*",
                 "ext-tokenizer": "*",
-                "php": ">=8.6"
+                "php": ">=7.4"
             },
             "require-dev": {
                 "ircmaxell/php-yacc": "^0.0.7",
