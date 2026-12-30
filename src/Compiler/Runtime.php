@@ -524,11 +524,10 @@ final class Runtime
     // decimal conversion via a stack buffer; other types map to fixed labels.
     // ---------------------------------------------------------------------
     /**
-     * rt_is_string_like(RCX=tagged value) -> RAX=1 if converting the value to
-     * a string would be a no-op (a string, or a reference box whose payload
-     * is a string), else 0. Used by concat/append coercion cleanup to decide
-     * whether rt_to_string returned an existing borrowed string or allocated
-     * a fresh unowned cell.
+     * rt_is_string_like(RCX=tagged value) -> RAX=1 if rt_to_string returns a
+     * borrowed string object (an existing string or a static float spelling),
+     * else 0. Used by concat/append coercion cleanup to avoid freeing borrowed
+     * objects and to release freshly allocated conversion strings.
      */
     private static function emitIsStringLike(X64 $asm): void
     {
@@ -548,6 +547,8 @@ final class Runtime
         $asm->movRFromMem0(X64::R10, X64::RCX);
         $asm->cmpImm(X64::R10, Value::TYPE_STRING);
         $asm->je('rt_isl_yes');
+        $asm->cmpImm(X64::R10, Value::TYPE_FLOAT);
+        $asm->je('rt_isl_check_float');
         $asm->cmpImm(X64::R10, Value::TYPE_REF);
         $asm->jne('rt_isl_done');
         $asm->movRFromMem32(X64::RCX, X64::RCX, Value::REF_VALUE_OFFSET);
@@ -564,7 +565,24 @@ final class Runtime
         $asm->jne('rt_isl_done');
         $asm->movRFromMem0(X64::R10, X64::RCX);
         $asm->cmpImm(X64::R10, Value::TYPE_STRING);
+        $asm->je('rt_isl_yes');
+        $asm->cmpImm(X64::R10, Value::TYPE_FLOAT);
         $asm->jne('rt_isl_done');
+
+        // Float formatting returns borrowed static objects for signed zero,
+        // infinities and NaN. Other float values produce owned heap strings.
+        $asm->label('rt_isl_check_float');
+        $asm->movRFromMem32(X64::R11, X64::RCX, Value::FLOAT_BITS_OFFSET);
+        $asm->movRR(X64::R9, X64::R11);
+        $asm->shlImm(X64::R9, 1);
+        $asm->testRR(X64::R9, X64::R9);
+        $asm->je('rt_isl_yes');                 // +0.0 or -0.0
+        $asm->movRR(X64::R9, X64::R11);
+        $asm->shrImm(X64::R9, 52);
+        $asm->andImm(X64::R9, 0x7FF);
+        $asm->cmpImm(X64::R9, 0x7FF);
+        $asm->je('rt_isl_yes');                 // +/-INF or NAN
+
         $asm->label('rt_isl_yes');
         $asm->movImm(X64::RAX, 1);
         $asm->label('rt_isl_done');

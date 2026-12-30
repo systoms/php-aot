@@ -4099,6 +4099,16 @@ SRC
     'coalesce'   => ["<?php echo (null??42); echo (7??42);", "427", 0],
     'assignop'   => ["<?php \$v=10; \$v+=5; echo \$v; \$v-=3; echo \$v; \$v*=2; echo \$v; \$v%=7; echo \$v;", "1512243", 0],
     'concatassign' => ["<?php \$s=\"a\"; \$s.=\"b\"; \$s.=\"c\"; echo \$s;", "abc", 0],
+    'static_float_string_coercion_is_borrowed' => [<<<'SRC'
+<?php
+$values = [0.0, -0.0, INF, -INF, NAN];
+$joined = '[' . 0.0 . ',' . -0.0 . ',' . INF . ',' . -INF . ',' . NAN . ']';
+$appended = '';
+foreach ($values as $value) $appended .= $value . ',';
+$slot = 'x';
+$slot[0] = INF;
+echo $joined, '|', $appended, '|', $slot;
+SRC, "[0,-0,INF,-INF,NAN]|0,-0,INF,-INF,NAN,|I", 0],
     'object_property_concat_assign_preserves_shared_alias' => ['<?php class ObjectConcatCowBox { public $text = "a"; } $box = new ObjectConcatCowBox(); $alias = $box->text; $box->text .= "b"; echo $alias . "|" . $box->text;', 'a|ab', 0],
     'dynamic_name_object_property_concat_assign_preserves_shared_alias' => ['<?php class DynamicObjectConcatCowBox { public $text = "a"; } $box = new DynamicObjectConcatCowBox(); $alias = $box->text; $name = "text"; $box->{$name} .= "b"; echo $alias . "|" . $box->text;', 'a|ab', 0],
     'object_property_concat_assign_self_append' => ['<?php class ObjectConcatSelfBox { public $text = "xy"; } $box = new ObjectConcatSelfBox(); $box->text .= $box->text; echo $box->text;', 'xyxy', 0],
