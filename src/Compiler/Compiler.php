@@ -7279,10 +7279,10 @@ final class Compiler
             return;
         }
 
-        // php-parser v5 emits Scalar\Int_; LNumber is only a class_alias in
-        // host PHP. Native stage1 lowers class_alias to a no-op, so checking
-        // both explicitly is required for self-hosting.
-        if ($node instanceof Scalar\LNumber || $node instanceof Scalar\Int_) {
+        // php-parser v5 emits Scalar\Int_ for integer literals. Check it
+        // first because it is the common concrete AST class; retain the
+        // explicit LNumber fallback for host/parser compatibility.
+        if ($node instanceof Scalar\Int_ || $node instanceof Scalar\LNumber) {
             $asm->movImm(X64::RAX, Value::encodeInt($node->value));
             return;
         }
