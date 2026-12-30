@@ -6885,10 +6885,29 @@ final class Runtime
             $asm->movRFromMem32(X64::R10, X64::RCX, Value::FLOAT_BITS_OFFSET);
             $asm->movqXmmFromR(X64::XMM0, X64::R10);
             $asm->subImm(X64::RSP, 40); $asm->call('rt_float_format'); $asm->addImm(X64::RSP, 40);
+            $asm->movToBp(-16, X64::RAX);             // formatted string
             $asm->movRR(X64::RCX, X64::RAX);
             $asm->movRFromMem32(X64::RDX, X64::RCX, 8);
             $asm->lea(X64::RCX, X64::RCX, 16);
             $asm->subImm(X64::RSP, 40); $asm->call('rt_os_put'); $asm->addImm(X64::RSP, 40);
+
+            // Finite non-zero formatting allocates a temporary string.
+            // Signed zero, INF and NAN are static data-section strings.
+            $asm->movRFromBp(X64::R10, -8);
+            $asm->movRFromMem32(X64::R10, X64::R10, Value::FLOAT_BITS_OFFSET);
+            $asm->movRR(X64::R11, X64::R10);
+            $asm->shlImm(X64::R11, 1);
+            $asm->testRR(X64::R11, X64::R11);
+            $asm->je('lrt_flt_done');
+            $asm->shrImm(X64::R10, 52);
+            $asm->andImm(X64::R10, 0x7FF);
+            $asm->cmpImm(X64::R10, 0x7FF);
+            $asm->je('lrt_flt_done');
+            $asm->movRFromBp(X64::RCX, -16);
+            $asm->subImm(X64::RSP, 40);
+            $asm->call('rt_free');
+            $asm->addImm(X64::RSP, 40);
+            $asm->label('lrt_flt_done');
             $asm->jmp('lrt_done');
             $asm->label('lrt_null');
             $asm->leaRip(X64::RCX, 's_null'); $asm->movImm(X64::RDX, 4);
