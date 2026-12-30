@@ -1395,7 +1395,20 @@ var_dump(is_callable($dynamic));
 echo implode(',', array_map('strlen', ['a', 'bb', 'ccc'])), '|', implode(',', array_map('trim', [' a ', ' b'])), '|';
 echo call_user_func('strtoupper', 'abc'), '|', call_user_func('count', [1,2,3]), '|';
 $a = ['b', 'a', 'c']; usort($a, 'strcmp'); echo implode('', $a), "\n";
-SRC, "bool(true)\nbool(true)\nbool(true)\nbool(false)\nbool(true)\n4|1\nbool(true)\n1,2,3|a,b|ABC|3|abc\n", 0],
+function callable_dispatch_one($value) { return 'one:' . $value; }
+function callable_dispatch_two($left, $right = 'default') { return 'two:' . $left . ':' . $right; }
+function callable_dispatch_many($prefix, ...$values) { return $prefix . ':' . count($values); }
+function callable_dispatch_ref(&$value) { $value .= '!'; return $value; }
+$name = strtoupper('CALLABLE_DISPATCH_ONE');
+echo $name('x'), '|';
+$name = strtoupper('CALLABLE_DISPATCH_TWO');
+echo $name('y'), '|';
+$name = strtoupper('CALLABLE_DISPATCH_MANY');
+echo $name('z', 1, 2), '|';
+$name = strtoupper('CALLABLE_DISPATCH_REF');
+$refValue = 'r';
+echo $name($refValue), '|', $refValue, "\n";
+SRC, "bool(true)\nbool(true)\nbool(true)\nbool(false)\nbool(true)\n4|1\nbool(true)\n1,2,3|a,b|ABC|3|abc\none:x|two:y:default|z:2|r!|r!\n", 0],
     'file_lines' => [<<<'SRC'
 <?php
 $p = 'tests/fixtures/_selftest_lines.tmp';

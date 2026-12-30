@@ -11540,7 +11540,48 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
             $notString = $this->scope->label('dyncall_not_string');
             $asm->cmpImm(X64::RAX, Value::encodeInt(3)); // TYPE_STRING
             $asm->jne($notString);
+            $genericDispatch = null;
+            $dispatchTargetSlot = null;
+            $dispatchMetaSlot = null;
             if (isset($this->functions['strtolower'])) {
+                // For positional calls, functions with no typed/by-reference
+                // parameters and no reference return share one runtime apply
+                // path. The target and ABI metadata are selected by name first,
+                // then arguments are evaluated exactly once. Typed, by-ref,
+                // named and unpacked calls retain the direct lowering path.
+                $genericCandidates = [];
+                $hasNamedArgs = false;
+                foreach ($node->args as $arg) {
+                    if ($arg instanceof Node\Arg && $arg->name !== null) {
+                        $hasNamedArgs = true;
+                        break;
+                    }
+                }
+                if (!$hasNamedArgs && !$this->hasSpreadArgs($node->args)) {
+                    foreach ($this->dynamicCallableFunctions as $fnName => $fnLabel) {
+                        if ($fnLabel === 'builtin' || !isset($this->functions[$fnName])
+                            || !isset($this->functionParamCounts[$fnName])
+                            || !empty($this->functionParamByRef[$fnName])
+                            || !empty($this->functionReturnsByRef[$fnName])) {
+                            continue;
+                        }
+                        $hasTypedParam = false;
+                        foreach ($this->functionParamTypes[$fnName] ?? [] as $paramType) {
+                            if ($paramType !== null) {
+                                $hasTypedParam = true;
+                                break;
+                            }
+                        }
+                        if (!$hasTypedParam) $genericCandidates[$fnName] = true;
+                    }
+                }
+                if (!empty($genericCandidates)) {
+                    $dispatchSlots = $this->allocTemps(2);
+                    $dispatchTargetSlot = $dispatchSlots[0];
+                    $dispatchMetaSlot = $dispatchSlots[1];
+                    $genericDispatch = $this->scope->label('dyncall_apply');
+                }
+
                 $lowerSlot = $this->allocTemps(1)[0];
                 $asm->movRFromBp(X64::RCX, $slot);
                 $asm->subImm(X64::RSP, 32);
@@ -11564,13 +11605,45 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
                     $asm->addImm(X64::RSP, 32);
                     $asm->testRR(X64::RAX, X64::RAX);
                     $asm->je($nextFn);
-                    $this->compileFuncCall(new Expr\FuncCall(new Node\Name($fnName), $node->args), $wantRef);
-                    $asm->jmp($done);
+                    if (isset($genericCandidates[$fnName])) {
+                        $asm->leaRip(X64::R10, $fnLabel);
+                        $asm->movToBp($dispatchTargetSlot, X64::R10);
+                        $meta = $this->functionParamCounts[$fnName]
+                            | (!empty($this->functionVariadic[$fnName]) ? (1 << 20) : 0);
+                        $asm->movImm(X64::R10, $meta);
+                        $asm->movToBp($dispatchMetaSlot, X64::R10);
+                        $asm->jmp($genericDispatch);
+                    } else {
+                        $this->compileFuncCall(new Expr\FuncCall(new Node\Name($fnName), $node->args), $wantRef);
+                        $asm->jmp($done);
+                    }
                     $asm->label($nextFn);
                 }
                 $this->freeTemps(1);
             }
             $asm->jmp($degrade);
+            if ($genericDispatch !== null) {
+                $asm->label($genericDispatch);
+                $genericFixups = [];
+                $genericFixBase = 0;
+                $arrSlot = $this->buildArgsArray(
+                    $node->args, null, null, $genericFixups, $genericFixBase
+                );
+                $asm->movRFromBp(X64::RCX, $dispatchTargetSlot);
+                $asm->movRFromBp(X64::RDX, $arrSlot);
+                $asm->movRFromBp(X64::R8, $dispatchMetaSlot);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_apply_fn');
+                $asm->addImm(X64::RSP, 32);
+                if (!empty($genericFixups)) {
+                    $this->emitByRefFixups($genericFixups, $genericFixBase);
+                }
+                $this->freeTemps(1);
+                $this->freeTemps(2);
+                if ($wantRef) $this->emitCallResultPrepare(true);
+                $this->emitTempAdoptRax();
+                $asm->jmp($done);
+            }
             $asm->label($notString);
             $asm->cmpImm(X64::RAX, Value::encodeInt(6));   // TYPE_CLOSURE per rt_type_of
             $asm->jne($degrade);
