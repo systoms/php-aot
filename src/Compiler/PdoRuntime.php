@@ -709,14 +709,9 @@ class PDO {
             if (count($params) !== $positionalCount) {
                 return $this->fail('HY093', 'Invalid number of positional parameters');
             }
-            for ($i = 0; $i < $positionalCount; $i++) {
-                if (!array_key_exists($i, $params)) {
-                    return $this->fail('HY093', 'Positional parameters must use consecutive zero-based indexes');
-                }
-            }
             foreach ($params as $key => $value) {
-                if (!is_int($key) || $key < 0 || $key >= $positionalCount) {
-                    return $this->fail('HY093', 'Invalid positional parameter key');
+                if (!is_int($key)) {
+                    return $this->fail('HY093', 'Positional parameters must use integer keys');
                 }
             }
             $positionalParams = array_values($params);

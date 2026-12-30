@@ -14316,6 +14316,8 @@ try { $pos->execute([1]); echo 'missing=miss|'; } catch (PDOException $e) { echo
 try { $pos->execute([1, 2, 3]); echo 'extra=miss|'; } catch (PDOException $e) { echo 'extra=ok|'; }
 $pos->execute([null, 2]);
 echo 'null=ok|';
+$pos->execute([5 => 1, 9 => 2]);
+echo 'sparse=ok|';
 $named = $db->prepare('INSERT INTO items (a, b) VALUES (:value, :other)');
 try { $named->execute(['value' => 1]); echo 'namedmissing=miss|'; } catch (PDOException $e) { echo 'namedmissing=ok|'; }
 try { $named->execute(['value' => 1, 'other' => 2, 'unused' => 3]); echo 'namedextra=miss|'; } catch (PDOException $e) { echo 'namedextra=ok|'; }
@@ -14330,7 +14332,7 @@ $repeat = $db->prepare('INSERT INTO items (a, b) VALUES (:same, :same)');
 $repeat->execute(['same' => 7]);
 echo 'repeat=ok';
 SRC
-, 'missing=ok|extra=ok|null=ok|namedmissing=ok|namedextra=ok|namednull=ok|colon=ok|mixed=ok|unused=ok|repeat=ok', 0],
+, 'missing=ok|extra=ok|null=ok|sparse=ok|namedmissing=ok|namedextra=ok|namednull=ok|colon=ok|mixed=ok|unused=ok|repeat=ok', 0],
 
     'pdo_unsupported_driver_constructor_throws' => [<<<'SRC'
 <?php
