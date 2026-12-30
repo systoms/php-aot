@@ -469,12 +469,23 @@ class PDO {
         return $this->path . '.' . $name . '.json';
     }
 
+    function snapshotTable($name) {
+        if (!$this->txActive || $this->memory) return;
+        $key = strtolower($name);
+        if (array_key_exists($key, $this->txSnapshot)) return;
+        $f = $this->tablePath($name);
+        $raw = file_exists($f) ? file_get_contents($f) : false;
+        $this->txSnapshot[$key] = ['name' => $name, 'raw' => $raw];
+    }
+
     function loadTable($name) {
         $key = strtolower($name);
         if ($this->memory) {
             if (isset($this->tables[$key])) return $this->tables[$key];
             return false;
         }
+        // Snapshot lazily so tables first accessed after BEGIN are covered.
+        $this->snapshotTable($name);
         $f = $this->tablePath($name);
         if (!file_exists($f)) return false;
         $raw = file_get_contents($f);
@@ -487,6 +498,8 @@ class PDO {
 
     function saveTable($name, $data) {
         $key = strtolower($name);
+        // Also records tables created inside a transaction as absent beforehand.
+        $this->snapshotTable($name);
         $this->tables[$key] = $data;
         if ($this->memory) return true;
         $f = $this->tablePath($name);
@@ -515,12 +528,10 @@ class PDO {
         if ($this->memory) {
             $this->txSnapshot = $this->tables;
         } else {
-            $copy = [];
-            foreach ($this->tables as $k => $t) {
-                $f = $this->tablePath($t['name']);
-                $copy[$k] = file_exists($f) ? file_get_contents($f) : false;
+            $this->txSnapshot = [];
+            foreach ($this->tables as $t) {
+                if (isset($t['name'])) $this->snapshotTable($t['name']);
             }
-            $this->txSnapshot = $copy;
         }
         $this->txActive = true;
         return true;
@@ -540,21 +551,19 @@ class PDO {
         if ($this->memory) {
             $this->tables = $this->txSnapshot;
         } else {
-            foreach ($this->txSnapshot as $k => $raw) {
-                $name = isset($this->tables[$k]) ? $this->tables[$k]['name'] : '';
-                if ($name === '') continue;
+            foreach ($this->txSnapshot as $k => $snapshot) {
+                $name = $snapshot['name'];
+                $raw = $snapshot['raw'];
                 $f = $this->tablePath($name);
                 if ($raw === false) {
-                    // File did not exist at transaction start
-                    if (file_exists($f)) {
-                        $dir = dirname($f);
-                        // No unlink primitive: truncate to empty marker
-                        file_put_contents($f, '');
-                    }
+                    // No unlink primitive: an empty marker represents absence.
+                    if (file_exists($f)) file_put_contents($f, '');
                     unset($this->tables[$k]);
                 } else {
                     file_put_contents($f, $raw);
-                    $this->tables[$k] = json_decode($raw, true);
+                    $restored = json_decode($raw, true);
+                    if (is_array($restored)) $this->tables[$k] = $restored;
+                    else unset($this->tables[$k]);
                 }
             }
         }

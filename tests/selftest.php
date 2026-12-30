@@ -14221,6 +14221,41 @@ echo 'drivers=' . implode(',', PDO::getAvailableDrivers());
 SRC
 , 'id=3|sel=2:apple,plum|upd=1|qty=7|quote=\'O\'\'Brien\'|tx=T:2|rb=3|del=1|final=2|mem=42|drivers=sqlite', 0],
 
+    'pdo_sqlite_transaction_file_edges' => [<<<'SRC'
+<?php
+$path = __DIR__ . '/_pdo_tx_edges.db';
+$db = new PDO('sqlite:' . $path);
+$db->exec('DROP TABLE IF EXISTS items');
+$db->exec('DROP TABLE IF EXISTS fresh');
+$db->exec('CREATE TABLE items (id INTEGER, value TEXT)');
+$db->exec("INSERT INTO items (id, value) VALUES (1, 'before')");
+
+// The table is not cached by this connection when the transaction begins.
+$late = new PDO('sqlite:' . $path);
+$late->beginTransaction();
+$late->exec("UPDATE items SET value = 'during' WHERE id = 1");
+$late->rollBack();
+echo 'lazy=' . $late->query('SELECT value FROM items')->fetchColumn() . '|';
+
+// A dropped table must be restored even though DROP removes its cache entry.
+$drop = new PDO('sqlite:' . $path);
+$drop->query('SELECT * FROM items');
+$drop->beginTransaction();
+$drop->exec('DROP TABLE items');
+$drop->rollBack();
+echo 'drop=' . $drop->query('SELECT value FROM items')->fetchColumn() . '|';
+
+// A table created during a transaction must not survive rollback.
+$create = new PDO('sqlite:' . $path);
+$create->beginTransaction();
+$create->exec('CREATE TABLE fresh (id INTEGER)');
+$create->rollBack();
+echo 'create=' . ($create->query('SELECT * FROM fresh') === false ? 'gone' : 'present');
+@unlink($path . '.items.json');
+@unlink($path . '.fresh.json');
+SRC
+, 'lazy=before|drop=before|create=gone', 0],
+
     'basename_suffix' => [<<<'SRC'
 <?php
 echo basename('/a/b.php', '.php'), '|';
