@@ -7256,6 +7256,18 @@ final class Compiler
                 ? strtolower($node->name->toString())
                 : '{dynamic}';
             $expressionClass .= ':' . $callee;
+        } elseif ($node instanceof Expr\New_) {
+            // Split constructor lowering by source class without resolving it;
+            // resolving names here would add diagnostic-only compiler work.
+            $className = $node->class instanceof Node\Name
+                ? strtolower($node->class->toString())
+                : '{dynamic}';
+            $expressionClass .= ':' . $className;
+        } elseif ($node instanceof Expr\MethodCall || $node instanceof Expr\StaticCall) {
+            $method = $node->name instanceof Node\Identifier
+                ? strtolower($node->name->toString())
+                : '{dynamic}';
+            $expressionClass .= ':' . $method;
         }
         ($this->traceCb)('EX+:' . $expressionClass);
         try {
