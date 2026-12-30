@@ -10195,6 +10195,10 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_new_string');
         $asm->addImm(X64::RSP, 32);
+        // Allocation failure returns NULL_; do not write the char-cache
+        // metadata through that null result.
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_str_slice_done');
         $asm->lea(X64::R10, X64::RAX, 18);               // refs at 17+len(1)
         $asm->movImm(X64::R11, 0x20000000);
         $asm->movMem0FromR(X64::R10, X64::R11);
