@@ -14221,6 +14221,22 @@ echo 'drivers=' . implode(',', PDO::getAvailableDrivers());
 SRC
 , 'id=3|sel=2:apple,plum|upd=1|qty=7|quote=\'O\'\'Brien\'|tx=T:2|rb=3|del=1|final=2|mem=42|drivers=sqlite', 0],
 
+    'pdo_fetch_object_mode' => [<<<'SRC'
+<?php
+$db = new PDO('sqlite::memory:');
+$db->exec('CREATE TABLE people (id INTEGER, name TEXT)');
+$db->exec("INSERT INTO people (id, name) VALUES (7, 'Ada')");
+$stmt = $db->query('SELECT id, name FROM people');
+$row = $stmt->fetch(PDO::FETCH_OBJ);
+echo gettype($row), ':', $row->id, ':', $row->name, '|';
+$all = $db->query('SELECT id, name FROM people')->fetchAll(PDO::FETCH_OBJ);
+echo count($all), ':', gettype($all[0]), ':', $all[0]->name, '|';
+$db->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_OBJ);
+$default = $db->query('SELECT id, name FROM people')->fetch();
+echo gettype($default), ':', $default->id, ':', $default->name;
+SRC
+, 'object:7:Ada|1:object:Ada|object:7:Ada', 0],
+
     'pdo_sqlite_transaction_file_edges' => [<<<'SRC'
 <?php
 $path = __DIR__ . '/_pdo_tx_edges.db';

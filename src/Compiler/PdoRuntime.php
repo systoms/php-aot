@@ -346,6 +346,7 @@ class PDOStatement {
             $vals = array_values($row);
             return isset($vals[0]) ? $vals[0] : null;
         }
+        if ($m === 5) return (object)$row;
         return $row;
     }
 
