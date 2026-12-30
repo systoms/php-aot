@@ -14306,6 +14306,32 @@ echo 'drivers=' . implode(',', PDO::getAvailableDrivers());
 SRC
 , 'id=3|sel=2:apple,plum|upd=1|qty=7|quote=\'O\'\'Brien\'|tx=T:2|rb=3|del=1|final=2|null=NULL|default=9|mem=42|auto=1|drivers=sqlite', 0],
 
+    'pdo_execute_parameter_validation' => [<<<'SRC'
+<?php
+$db = new PDO('sqlite::memory:');
+$db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$db->exec('CREATE TABLE items (a INTEGER, b INTEGER)');
+$pos = $db->prepare('INSERT INTO items (a, b) VALUES (?, ?)');
+try { $pos->execute([1]); echo 'missing=miss|'; } catch (PDOException $e) { echo 'missing=ok|'; }
+try { $pos->execute([1, 2, 3]); echo 'extra=miss|'; } catch (PDOException $e) { echo 'extra=ok|'; }
+$pos->execute([null, 2]);
+echo 'null=ok|';
+$named = $db->prepare('INSERT INTO items (a, b) VALUES (:value, :other)');
+try { $named->execute(['value' => 1]); echo 'namedmissing=miss|'; } catch (PDOException $e) { echo 'namedmissing=ok|'; }
+try { $named->execute(['value' => 1, 'other' => 2, 'unused' => 3]); echo 'namedextra=miss|'; } catch (PDOException $e) { echo 'namedextra=ok|'; }
+$named->execute(['value' => null, 'other' => 2]);
+$named->execute([':value' => 3, ':other' => 4]);
+echo 'namednull=ok|colon=ok|';
+$mixed = $db->prepare('INSERT INTO items (a, b) VALUES (?, :value)');
+try { $mixed->execute([1, 'value' => 2]); echo 'mixed=miss|'; } catch (PDOException $e) { echo 'mixed=ok|'; }
+$unused = $db->prepare('INSERT INTO items (a, b) VALUES (1, 2)');
+try { $unused->execute([1]); echo 'unused=miss|'; } catch (PDOException $e) { echo 'unused=ok|'; }
+$repeat = $db->prepare('INSERT INTO items (a, b) VALUES (:same, :same)');
+$repeat->execute(['same' => 7]);
+echo 'repeat=ok';
+SRC
+, 'missing=ok|extra=ok|null=ok|namedmissing=ok|namedextra=ok|namednull=ok|colon=ok|mixed=ok|unused=ok|repeat=ok', 0],
+
     'pdo_unsupported_driver_constructor_throws' => [<<<'SRC'
 <?php
 try {

@@ -684,19 +684,70 @@ class PDO {
     function runStatement($stmt) {
         $tokens = _aot_sql_tokens($stmt->sql);
         $n = count($tokens);
+        $params = $stmt->params;
+        if ($params === null) $params = [];
+        if (!is_array($params)) return $this->fail('HY093', 'Invalid parameter array');
+        $hasPositional = false;
+        $hasNamed = false;
+        $positionalCount = 0;
+        $namedPlaceholders = [];
+        foreach ($tokens as $token) {
+            if ($token['t'] !== 'param') continue;
+            if ($token['v'] === '?') {
+                $hasPositional = true;
+                $positionalCount = $positionalCount + 1;
+            } else {
+                $hasNamed = true;
+                $namedPlaceholders[$token['v']] = true;
+            }
+        }
+        if ($hasPositional && $hasNamed) {
+            return $this->fail('HY093', 'Cannot mix named and positional parameters');
+        }
+        $positionalParams = [];
+        if ($hasPositional) {
+            if (count($params) !== $positionalCount) {
+                return $this->fail('HY093', 'Invalid number of positional parameters');
+            }
+            for ($i = 0; $i < $positionalCount; $i++) {
+                if (!array_key_exists($i, $params)) {
+                    return $this->fail('HY093', 'Positional parameters must use consecutive zero-based indexes');
+                }
+            }
+            foreach ($params as $key => $value) {
+                if (!is_int($key) || $key < 0 || $key >= $positionalCount) {
+                    return $this->fail('HY093', 'Invalid positional parameter key');
+                }
+            }
+            $positionalParams = array_values($params);
+        } elseif ($hasNamed) {
+            $providedNames = [];
+            foreach ($params as $key => $value) {
+                if (!is_string($key)) return $this->fail('HY093', 'Named parameters require string keys');
+                $name = (strlen($key) > 0 && $key[0] === ':') ? substr($key, 1) : $key;
+                if ($name === '' || array_key_exists($name, $providedNames)) {
+                    return $this->fail('HY093', 'Duplicate or invalid named parameter');
+                }
+                $providedNames[$name] = true;
+            }
+            foreach ($namedPlaceholders as $name => $unused) {
+                if (!array_key_exists($name, $providedNames)) {
+                    return $this->fail('HY093', 'Missing named parameter: ' . $name);
+                }
+            }
+            foreach ($providedNames as $name => $unused) {
+                if (!array_key_exists($name, $namedPlaceholders)) {
+                    return $this->fail('HY093', 'Extra named parameter: ' . $name);
+                }
+            }
+        } elseif (count($params) !== 0) {
+            return $this->fail('HY093', 'Statement does not contain parameters');
+        }
         if ($n === 0) return true;
         $pos = 0;
         $verb = strtoupper($tokens[0]['v']);
         $pos = 1;
-        $params = $stmt->params;
         $pidx = 0;
-        $listParams = [];
-        if (is_array($params)) {
-            foreach ($params as $k => $v) {
-                if (is_int($k)) $listParams[$k] = $v;
-            }
-        }
-        $positionalParams = array_values($listParams);
 
         if ($verb === 'CREATE') {
             if (_aot_sql_is_word($tokens, $pos, 'TABLE')) $pos = $pos + 1;
