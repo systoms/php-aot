@@ -9678,6 +9678,14 @@ final class Runtime
         $asm->sarImm(X64::R10, 1);
         $asm->movToBp(-32, X64::R10);
 
+        // Remember whether coercion borrows an existing string or creates
+        // a temporary. rt_to_string returns both forms with the same ABI.
+        $asm->movRFromBp(X64::RCX, -24);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_is_string_like');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-80, X64::RAX);
+
         // String form of the value; only its first byte is used.
         $asm->movRFromBp(X64::RCX, -24);
         $asm->subImm(X64::RSP, 32);
@@ -9686,7 +9694,7 @@ final class Runtime
         $asm->movToBp(-72, X64::RAX);
         $asm->movRFromMem32(X64::R10, X64::RAX, 8);
         $asm->testRR(X64::R10, X64::R10);
-        $asm->je('rt_sos_noop');
+        $asm->je('rt_sos_noop_after_convert');
         $asm->movzxByteFromMem(X64::R10, X64::RAX, 16);
         $asm->movToBp(-56, X64::R10);
 
@@ -9766,13 +9774,41 @@ final class Runtime
         $asm->addRR(X64::R11, X64::R10);
         $asm->zero(X64::R10);
         $asm->movMem0FromR(X64::R11, X64::R10);
+
+        // Release only strings created by rt_to_string. Existing strings,
+        // including strings unboxed from reference boxes, remain borrowed.
+        $asm->movRFromBp(X64::R10, -80);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne('rt_sos_result_ready');
+        $asm->movRFromBp(X64::RCX, -72);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_free');
+        $asm->addImm(X64::RSP, 32);
+        $asm->label('rt_sos_result_ready');
         $asm->movRFromBp(X64::RAX, -64);
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
 
-        // Invalid key / empty value / negative-after-adjust: unchanged string.
+        // Invalid key / negative-after-adjust: unchanged string. This path
+        // precedes coercion and therefore has no temporary to release.
         $asm->label('rt_sos_noop');
+        $asm->movRFromBp(X64::RAX, -8);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+
+        // Empty converted value: return unchanged string after releasing any
+        // temporary created by rt_to_string.
+        $asm->label('rt_sos_noop_after_convert');
+        $asm->movRFromBp(X64::R10, -80);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne('rt_sos_noop_after_convert_done');
+        $asm->movRFromBp(X64::RCX, -72);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_free');
+        $asm->addImm(X64::RSP, 32);
+        $asm->label('rt_sos_noop_after_convert_done');
         $asm->movRFromBp(X64::RAX, -8);
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);

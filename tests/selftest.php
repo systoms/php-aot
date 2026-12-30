@@ -2175,6 +2175,9 @@ $s6[1] = 5;
 $s6[2] = 1.9;
 $s6[3] = true;
 echo $s6, "\n";
+// Empty coercion is a no-op too; exercise the early return after conversion.
+$s6[4] = '';
+echo $s6, "\n";
 $s7 = 'abc';
 $s7['1'] = 'X';
 echo $s7, "\n";
@@ -2193,7 +2196,7 @@ echo $s9, "\n";
 $s10 = 'xy';
 echo var_export($s10[0] ?? 'no', true), '|', var_export($s10[-2] ?? 'no', true),
     '|', var_export($s10[2] ?? 'no', true), '|', var_export($s10[-3] ?? 'no', true), "\n";
-SRC, "b|f|a|'N'|TFT\naXcdef\n[aXcdef    Z]11\nabZ\nabZ|AbZ\na511ef\naXc\nHello  !|8\nWorld\nabc  Q\n'x'|'x'|'no'|'no'\n", 0],
+SRC, "b|f|a|'N'|TFT\naXcdef\n[aXcdef    Z]11\nabZ\nabZ|AbZ\na511ef\na511ef\naXc\nHello  !|8\nWorld\nabc  Q\n'x'|'x'|'no'|'no'\n", 0],
     'round_modes' => [<<<'SRC'
 <?php
 $vals = [2.5, 1.5, -2.5, -1.5, 3.5, -3.5, 2.45, 2.55, 0.5, -0.5, 0.4, -0.4, 10.5, 11.5, -10.5, 1234.5678, 2.675];
