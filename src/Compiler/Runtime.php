@@ -7418,11 +7418,15 @@ final class Runtime
         $asm->call('rt_to_string');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-8, X64::RAX);             // old string obj
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_append2_fail_first');
         $asm->movRFromBp(X64::RCX, -64);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_to_string');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-16, X64::RAX);            // rhs string obj
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_append2_fail_second');
 
         // lenA = [old+8], lenB = [rhs+8].
         $asm->movRFromBp(X64::R10, -8);
@@ -7512,6 +7516,8 @@ final class Runtime
         $asm->call('rt_concat');
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-48, X64::RAX);            // new string (refs == 0)
+        $asm->cmpImm(X64::RAX, Value::NULL_);
+        $asm->je('rt_append2_fail_concat');
         $asm->movRFromBp(X64::R10, -72);         // oldRefs
         $asm->cmpImm(X64::R10, 0);
         $asm->jle('rt_append2_copy_setrefs');
@@ -7555,6 +7561,44 @@ final class Runtime
         $asm->addImm(X64::RSP, 32);
         $asm->label('rt_append2_no_rel_b');
         $asm->movRFromBp(X64::RAX, -48);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+
+        // On coercion/concatenation failure, keep the original left operand
+        // intact and release only temporary strings created by this helper.
+        $asm->label('rt_append2_fail_first');
+        $asm->movRFromBp(X64::RAX, -56);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+        $asm->label('rt_append2_fail_second');
+        $asm->movRFromBp(X64::R10, -80);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne('rt_append2_fail_return');
+        $asm->movRFromBp(X64::RCX, -8);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_free');
+        $asm->addImm(X64::RSP, 32);
+        $asm->jmp('rt_append2_fail_return');
+        $asm->label('rt_append2_fail_concat');
+        $asm->movRFromBp(X64::R10, -80);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne('rt_append2_fail_concat_b');
+        $asm->movRFromBp(X64::RCX, -8);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_free');
+        $asm->addImm(X64::RSP, 32);
+        $asm->label('rt_append2_fail_concat_b');
+        $asm->movRFromBp(X64::R10, -88);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne('rt_append2_fail_return');
+        $asm->movRFromBp(X64::RCX, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_free');
+        $asm->addImm(X64::RSP, 32);
+        $asm->label('rt_append2_fail_return');
+        $asm->movRFromBp(X64::RAX, -56);
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
