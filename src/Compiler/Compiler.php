@@ -7294,6 +7294,17 @@ final class Compiler
             return;
         }
 
+        // Variable expressions are the second most common node after
+        // integers in the self-hosted compiler. Check them before the less
+        // frequent float and string literal cases.
+        if ($node instanceof Expr\Variable) {
+            $vn = $this->varNameOf($node);
+            if ($vn !== null) {
+                $this->emitLoadVarIntoRax($vn);
+                return;
+            }
+        }
+
         if ($node instanceof Scalar\Float_) {
             // Pre-built immutable static float object (saturated refcount).
             $asm->leaRip(X64::RAX, $this->staticFloatLabel((float) $node->value));
@@ -7304,16 +7315,6 @@ final class Compiler
             // Pre-built static string object: no heap copy per evaluation.
             $asm->leaRip(X64::RAX, $this->staticStringLabel($node->value));
             return;
-        }
-
-        // Variables are much more common than magic constants and ordinary
-        // constant fetches in the self-hosted compiler's expression stream.
-        if ($node instanceof Expr\Variable) {
-            $vn = $this->varNameOf($node);
-            if ($vn !== null) {
-                $this->emitLoadVarIntoRax($vn);
-                return;
-            }
         }
 
         if ($node instanceof Scalar\MagicConst) {
