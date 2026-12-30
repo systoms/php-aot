@@ -8504,8 +8504,13 @@ final class Runtime
     private static function emitArrayLen(X64 $asm): void
     {
         $asm->label('rt_array_len');
-        // Non-array values (including immediates) count as zero rather than
-        // dereferencing an invalid pointer.
+        // Tagged integers must be rejected before the pointer lower-bound
+        // check: negative integers are sign-extended and otherwise look like
+        // high addresses, which would make the type probe dereference them.
+        $asm->movRR(X64::RAX, X64::RCX);
+        $asm->andImm(X64::RAX, 1);
+        $asm->jne('rt_array_len_zero');
+        // Non-array heap values count as zero in this internal helper.
         $asm->movImm(X64::RAX, 16);
         $asm->cmpRR(X64::RCX, X64::RAX);
         $asm->jb('rt_array_len_zero');
