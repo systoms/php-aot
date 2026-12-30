@@ -352,6 +352,7 @@ if (getenv('AOT_METHOD_TIMINGS') === '1') {
     $compiler->traceCb = function ($event) use (
         &$methodStarted, &$methodName, &$methodProfile,
         &$routinePhaseStarted, &$routinePhaseName, &$routinePhaseProfile, &$routinePhaseCounts,
+        &$routinePhaseMethodProfile, &$routinePhaseMethodCounts,
         &$closureStarted, &$closureIndex, &$closureProfile,
         &$initStarted, &$initName, &$initProfile,
         &$statementStack, &$statementProfile, &$statementExclusiveProfile, &$statementCounts,
