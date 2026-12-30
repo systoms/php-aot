@@ -55,7 +55,7 @@ x86-64 机器码  ←── Aot\Backend\X64（逐字节发射指令）
 
 ### 环境与安装
 
-- 宿主机：PHP 7.4+（CLI）、Composer。
+- 宿主机：PHP 8.6+（CLI）、Composer。
 - 唯一第三方依赖：`nikic/php-parser`。
 
 ```bash
