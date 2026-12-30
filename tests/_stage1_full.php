@@ -346,15 +346,22 @@ if (getenv('AOT_METHOD_TIMINGS') === '1') {
     $expressionProfile = [];
     $expressionExclusiveProfile = [];
     $expressionCounts = [];
+    $dynamicDispatchProfile = [];
     $compiler->traceCb = function ($event) use (
         &$methodStarted, &$methodName, &$methodProfile,
         &$routinePhaseStarted, &$routinePhaseName, &$routinePhaseProfile, &$routinePhaseCounts,
         &$closureStarted, &$closureIndex, &$closureProfile,
         &$initStarted, &$initName, &$initProfile,
         &$statementStack, &$statementProfile, &$statementExclusiveProfile, &$statementCounts,
-        &$expressionStack, &$expressionProfile, &$expressionExclusiveProfile, &$expressionCounts
+        &$expressionStack, &$expressionProfile, &$expressionExclusiveProfile, &$expressionCounts,
+        &$dynamicDispatchProfile
     ) {
         $now = microtime(true);
+        if (strncmp($event, 'DY:', 3) === 0) {
+            $parts = explode(':', $event, 3);
+            $key = ($parts[1] ?? 'unknown') . ':' . ($parts[2] ?? '0');
+            $dynamicDispatchProfile[$key] = ($dynamicDispatchProfile[$key] ?? 0) + 1;
+        }
         // Nested statement/expression stacks separate inclusive cost from the
         // time spent in the node itself, excluding descendants of the same kind.
         if (strncmp($event, 'ST+', 3) === 0) {
@@ -470,6 +477,9 @@ try {
             if (++$shown >= 30) break;
         }
         echo 'AOT_EXPRESSION_TIMING_COUNT:' . array_sum($expressionCounts) . ';';
+        foreach ($dynamicDispatchProfile as $key => $count) {
+            echo 'AOT_DYNAMIC_DISPATCH_PROFILE:' . $count . ':' . $key . ';';
+        }
         foreach ($routinePhaseProfile as $name => $seconds) {
             echo 'AOT_ROUTINE_PHASE_TIMING:' . $seconds . ':' . $name . ':' .
                 ($routinePhaseCounts[$name] ?? 0) . ';';
