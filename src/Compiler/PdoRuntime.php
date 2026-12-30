@@ -320,6 +320,7 @@ class PDOStatement {
     public $db = null;
     public $params = [];
     public $rows = [];
+    public $rowValues = [];
     public $pos = 0;
     public $affected = 0;
     public $columns = [];
@@ -343,37 +344,91 @@ class PDOStatement {
         $this->params = $params;
         $this->pos = 0;
         $this->rows = [];
+        $this->rowValues = [];
         $this->affected = 0;
         $this->errorCodeValue = '00000';
         $this->errorInfoValue = ['00000', null, null];
         return $this->db->runStatement($this);
     }
 
-    function fetch($mode = -1, $orientation = 0, $offset = 0) {
-        $m = $mode === -1 ? $this->fetchMode : intval($mode);
-        if ($this->pos >= count($this->rows)) return false;
-        $row = $this->rows[$this->pos];
-        $this->pos = $this->pos + 1;
-        if ($m === 3) return array_values($row);
-        if ($m === 4) {
-            $both = $row;
-            $i = 0;
-            foreach ($row as $v) { $both[$i] = $v; $i = $i + 1; }
+    function formatRow($row, $values, $mode, $columns = null) {
+        if ($mode === 0) $mode = $this->fetchMode & 15;
+        if ($mode === 3) return array_values($values);
+        if ($mode === 7) return isset($values[0]) ? $values[0] : null;
+        if ($columns === null) $columns = $this->columns;
+        $named = [];
+        $i = 0;
+        foreach ($columns as $column) {
+            if (!array_key_exists($i, $values)) { $i = $i + 1; continue; }
+            $value = $values[$i];
+            if ($mode === 11 && array_key_exists($column, $named)) {
+                if (!is_array($named[$column])) $named[$column] = [$named[$column]];
+                $named[$column][] = $value;
+            } else {
+                $named[$column] = $value;
+            }
+            $i = $i + 1;
+        }
+        if ($mode === 4) {
+            $both = $named;
+            for ($i = 0; $i < count($values); $i = $i + 1) $both[$i] = $values[$i];
             return $both;
         }
-        if ($m === 7) {
-            $vals = array_values($row);
-            return isset($vals[0]) ? $vals[0] : null;
-        }
-        if ($m === 5) return new PDOFetchObject($row);
-        return $row;
+        if ($mode === 5) return new PDOFetchObject($named);
+        return $named;
+    }
+
+    function fetch($mode = -1, $orientation = 0, $offset = 0) {
+        $m = $mode === -1 ? $this->fetchMode : intval($mode);
+        $m = $m & 15;
+        if ($m === 0) $m = $this->fetchMode & 15;
+        if ($this->pos >= count($this->rows)) return false;
+        $index = $this->pos;
+        $row = $this->rows[$index];
+        $values = isset($this->rowValues[$index]) ? $this->rowValues[$index] : array_values($row);
+        $this->pos = $this->pos + 1;
+        return $this->formatRow($row, $values, $m);
     }
 
     function fetchAll($mode = -1) {
         $m = $mode === -1 ? $this->fetchMode : intval($mode);
+        $flags = $m & 96;
+        $baseMode = $m & 15;
+        if ($baseMode === 0) $baseMode = $this->fetchMode & 15;
         $out = [];
+        if ($baseMode === 12) {
+            if (count($this->columns) !== 2) return false;
+            while (true) {
+                $values = $this->fetch(3);
+                if ($values === false) break;
+                $out[$values[0]] = $values[1];
+            }
+            return $out;
+        }
+        if (($flags & 96) !== 0) {
+            while (true) {
+                $values = $this->fetch(3);
+                if ($values === false) break;
+                if (count($values) === 0) continue;
+                $key = $values[0];
+                $restValues = array_slice($values, 1);
+                $restColumns = array_slice($this->columns, 1);
+                $restRow = [];
+                foreach ($restColumns as $i => $column) {
+                    if (isset($restValues[$i])) $restRow[$column] = $restValues[$i];
+                }
+                $formatted = $this->formatRow($restRow, $restValues, $baseMode, $restColumns);
+                if (($flags & 64) !== 0) {
+                    $out[$key] = $formatted;
+                } else {
+                    if (!isset($out[$key])) $out[$key] = [];
+                    $out[$key][] = $formatted;
+                }
+            }
+            return $out;
+        }
         while (true) {
-            $row = $this->fetch($m);
+            $row = $this->fetch($baseMode);
             if ($row === false) break;
             $out[] = $row;
         }
@@ -405,11 +460,18 @@ class PDO {
     const FETCH_NUM = 3;
     const FETCH_BOTH = 4;
     const FETCH_OBJ = 5;
+    const FETCH_BOUND = 6;
     const FETCH_COLUMN = 7;
-    const FETCH_GROUP = 11;
-    const FETCH_UNIQUE = 12;
-    const FETCH_KEY_PAIR = 13;
-    const FETCH_NAMED = 17;
+    const FETCH_CLASS = 8;
+    const FETCH_INTO = 9;
+    const FETCH_FUNC = 10;
+    const FETCH_NAMED = 11;
+    const FETCH_KEY_PAIR = 12;
+    const FETCH_GROUP = 32;
+    const FETCH_UNIQUE = 64;
+    const FETCH_CLASSTYPE = 128;
+    const FETCH_PROPS_LATE = 256;
+    const FETCH_SERIALIZE = 512;
     const ATTR_AUTOCOMMIT = 0;
     const ATTR_CASE = 1;
     const ATTR_TIMEOUT = 2;
@@ -921,22 +983,31 @@ class PDO {
                 }
             }
             $out = [];
+            $rowValues = [];
             $idx = 0;
             foreach ($matched as $row) {
                 if ($offset > 0 && $idx < $offset) { $idx = $idx + 1; continue; }
                 if ($limit >= 0 && count($out) >= $limit) break;
+                $values = [];
                 if ($allCols && count($projection) === 0) {
                     $out[] = $row;
+                    foreach ($table['columns'] as $col => $def) {
+                        $values[] = isset($row[$col]) ? $row[$col] : null;
+                    }
                 } else {
                     $proj = [];
                     foreach ($projection as $p) {
-                        $proj[$p[1]] = isset($row[$p[0]]) ? $row[$p[0]] : null;
+                        $value = isset($row[$p[0]]) ? $row[$p[0]] : null;
+                        $proj[$p[1]] = $value;
+                        $values[] = $value;
                     }
                     $out[] = $proj;
                 }
+                $rowValues[] = $values;
                 $idx = $idx + 1;
             }
             $stmt->rows = $out;
+            $stmt->rowValues = $rowValues;
             $stmt->affected = count($out);
             $cols = [];
             foreach ($table['columns'] as $col => $def) {

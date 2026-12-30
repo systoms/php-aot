@@ -14257,6 +14257,27 @@ echo ($rsv === false ? 'T' : 'F'), ($serverUnmasked === false ? 'T' : 'F'),
 SRC
 , 'TTTTTTTT|zzab', 0],
 
+    'pdo_fetch_modes_and_flags' => [<<<'SRC'
+<?php
+$db = new PDO('sqlite::memory:');
+$db->exec('CREATE TABLE people (id INTEGER, team TEXT, name TEXT)');
+$db->exec("INSERT INTO people (id, team, name) VALUES (1, 'red', 'Ada')");
+$db->exec("INSERT INTO people (id, team, name) VALUES (2, 'red', 'Lin')");
+$db->exec("INSERT INTO people (id, team, name) VALUES (3, 'blue', 'Sam')");
+$named = $db->query('SELECT name AS label, team AS label FROM people')->fetch(PDO::FETCH_NAMED);
+echo 'constants=', PDO::FETCH_NAMED, ':', PDO::FETCH_KEY_PAIR, ':', PDO::FETCH_GROUP, ':', PDO::FETCH_UNIQUE, '|';
+echo 'named=', implode(',', $named['label']), '|';
+$pairs = $db->query('SELECT name, team FROM people')->fetchAll(PDO::FETCH_KEY_PAIR);
+echo 'pairs=', $pairs['Ada'], ',', $pairs['Lin'], '|';
+$grouped = $db->query('SELECT team, id, name FROM people')->fetchAll(PDO::FETCH_GROUP | PDO::FETCH_ASSOC);
+echo 'group=', count($grouped['red']), ':', $grouped['red'][0]['name'], ':', $grouped['blue'][0]['name'], '|';
+$groupColumn = $db->query('SELECT team, name FROM people')->fetchAll(PDO::FETCH_GROUP | PDO::FETCH_COLUMN);
+echo 'groupcol=', implode(',', $groupColumn['red']), ':', $groupColumn['blue'][0], '|';
+$unique = $db->query('SELECT id, name, team FROM people')->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
+echo 'unique=', $unique[2]['name'], ':', $unique[3]['team'];
+SRC
+, 'constants=11:12:32:64|named=Ada,red|pairs=red,red|group=2:Ada:Sam|groupcol=Ada,Lin:Sam|unique=Lin:blue', 0],
+
     'pdo_fetch_object_mode' => [<<<'SRC'
 <?php
 $db = new PDO('sqlite::memory:');
