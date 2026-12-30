@@ -12,6 +12,7 @@ use Aot\Backend\ELF;
 use Aot\Compiler\Compiler;
 use Aot\Compiler\DataSection;
 use Aot\Compiler\Runtime;
+use Aot\Compiler\Stdlib;
 use PhpParser\ParserFactory;
 
 // Parse execution options before running one-time suite invariants. Sharded
