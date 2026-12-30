@@ -7244,8 +7244,8 @@ final class Compiler
         $expressionClass = get_class($node);
         // Split function-call samples by resolved source-level name so the
         // dominant call-lowering paths can be identified without guessing.
-        if ($node instanceof Expr\\FuncCall) {
-            $callee = $node->name instanceof Node\\Name
+        if ($node instanceof Expr\FuncCall) {
+            $callee = $node->name instanceof Node\Name
                 ? strtolower($node->name->toString())
                 : '{dynamic}';
             $expressionClass .= ':' . $callee;
