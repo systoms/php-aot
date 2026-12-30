@@ -1408,25 +1408,35 @@ function _aot_ws_frame($opcode, $payload = '', $mask = false) {
     return $head . $out;
 }
 
-function _aot_ws_read_frame($sock, $timeoutMs = 5000) {
+function _aot_ws_read_frame($sock, $timeoutMs = 5000, $expectMasked = null) {
     $b = $sock->readExactly(2);
     if ($b === false) return false;
     $b0 = ord($b[0]);
     $b1 = ord($b[1]);
+    // RSV bits require a negotiated extension; this runtime negotiates none.
+    if (($b0 & 0x70) !== 0) return false;
     $fin = ($b0 & 0x80) !== 0;
     $opcode = $b0 & 0x0F;
+    if ($opcode !== 0 && $opcode !== 1 && $opcode !== 2 &&
+        $opcode !== 8 && $opcode !== 9 && $opcode !== 10) return false;
     $masked = ($b1 & 0x80) !== 0;
+    if ($expectMasked !== null && $masked !== $expectMasked) return false;
     $len = $b1 & 0x7F;
+    // Control frames must be final and fit in the inline length encoding.
+    if ($opcode >= 8 && (!$fin || $len > 125)) return false;
     if ($len === 126) {
         $ext = $sock->readExactly(2);
         if ($ext === false) return false;
         $len = ord($ext[0]) * 256 + ord($ext[1]);
+        if ($len < 126) return false;
     } elseif ($len === 127) {
         $ext = $sock->readExactly(8);
-        if ($ext === false) return false;
+        if ($ext === false || (ord($ext[0]) & 0x80) !== 0) return false;
         $len = 0;
         for ($i = 0; $i < 8; $i = $i + 1) $len = $len * 256 + ord($ext[$i]);
+        if ($len < 65536) return false;
     }
+    if ($opcode === 8 && $len === 1) return false;
     $maskKey = '';
     if ($masked) {
         $maskKey = $sock->readExactly(4);
@@ -1476,8 +1486,9 @@ class WebSocketConnection {
     function recv($timeoutMs = 5000) {
         $op = 0;
         $buf = '';
+        $fragmented = false;
         while (true) {
-            $frame = _aot_ws_read_frame($this->socket, $timeoutMs);
+            $frame = _aot_ws_read_frame($this->socket, $timeoutMs, $this->role === 'server');
             if ($frame === false) return false;
             $code = $frame['opcode'];
             if ($code === 9) {
@@ -1489,14 +1500,17 @@ class WebSocketConnection {
                 return ['type' => 'close', 'code' => 1000, 'data' => $frame['payload']];
             }
             if ($code === 0) {
+                if (!$fragmented) return false;
                 $buf .= $frame['payload'];
                 if ($frame['fin']) return ['type' => $op === 2 ? 'binary' : 'text', 'data' => $buf];
                 continue;
             }
             if ($code === 1 || $code === 2) {
+                if ($fragmented) return false;
                 $op = $code;
                 $buf = $frame['payload'];
                 if ($frame['fin']) return ['type' => $op === 2 ? 'binary' : 'text', 'data' => $buf];
+                $fragmented = true;
                 continue;
             }
             return false;

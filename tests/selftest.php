@@ -14221,6 +14221,33 @@ echo 'drivers=' . implode(',', PDO::getAvailableDrivers());
 SRC
 , 'id=3|sel=2:apple,plum|upd=1|qty=7|quote=\'O\'\'Brien\'|tx=T:2|rb=3|del=1|final=2|mem=42|drivers=sqlite', 0],
 
+    'websocket_rejects_invalid_frames' => [<<<'SRC'
+<?php
+class WsFrameTestSocket {
+    public $data = '';
+    function __construct($data) { $this->data = $data; }
+    function readExactly($length) {
+        if (strlen($this->data) < $length) return false;
+        $out = substr($this->data, 0, $length);
+        $this->data = substr($this->data, $length);
+        return $out;
+    }
+}
+$rsv = _aot_ws_read_frame(new WsFrameTestSocket(chr(0xC1) . chr(0)), 5000, true);
+$serverUnmasked = _aot_ws_read_frame(new WsFrameTestSocket(chr(0x81) . chr(1) . 'z'), 5000, true);
+$clientMasked = _aot_ws_read_frame(new WsFrameTestSocket(chr(0x81) . chr(0x81) . chr(0) . chr(0) . chr(0) . chr(0) . 'z'), 5000, false);
+$fragmentedPing = _aot_ws_read_frame(new WsFrameTestSocket(chr(0x09) . chr(0)), 5000, true);
+$badOpcode = _aot_ws_read_frame(new WsFrameTestSocket(chr(0x83) . chr(0)), 5000, true);
+$badClose = _aot_ws_read_frame(new WsFrameTestSocket(chr(0x88) . chr(1) . 'x'), 5000, true);
+$validServer = _aot_ws_read_frame(new WsFrameTestSocket(chr(0x81) . chr(0x81) . chr(0) . chr(0) . chr(0) . chr(0) . 'z'), 5000, true);
+$validClient = _aot_ws_read_frame(new WsFrameTestSocket(chr(0x81) . chr(1) . 'z'), 5000, false);
+echo ($rsv === false ? 'T' : 'F'), ($serverUnmasked === false ? 'T' : 'F'),
+    ($clientMasked === false ? 'T' : 'F'), ($fragmentedPing === false ? 'T' : 'F'),
+    ($badOpcode === false ? 'T' : 'F'), ($badClose === false ? 'T' : 'F'), '|',
+    $validServer['payload'], $validClient['payload'];
+SRC
+, 'TTTTTT|zz', 0],
+
     'pdo_fetch_object_mode' => [<<<'SRC'
 <?php
 $db = new PDO('sqlite::memory:');
