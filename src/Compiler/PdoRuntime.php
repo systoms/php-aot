@@ -390,7 +390,7 @@ class PDOStatement {
         return $this->formatRow($row, $values, $m);
     }
 
-    function fetchAll($mode = -1) {
+    function fetchAll($mode = -1, $argument = null, $constructorArgs = null) {
         $m = $mode === -1 ? $this->fetchMode : intval($mode);
         $flags = $m & 96;
         $baseMode = $m & 15;
@@ -405,25 +405,41 @@ class PDOStatement {
             }
             return $out;
         }
+        $columnIndex = $argument === null ? (($baseMode === 7 && ($flags & 32) !== 0) ? 1 : 0) : intval($argument);
+        if ($baseMode === 7 && ($columnIndex < 0 || $columnIndex >= count($this->columns))) {
+            throw new ValueError('Column index out of range');
+        }
         if (($flags & 96) !== 0) {
             while (true) {
                 $values = $this->fetch(3);
                 if ($values === false) break;
                 if (count($values) === 0) continue;
                 $key = $values[0];
-                $restValues = array_slice($values, 1);
-                $restColumns = array_slice($this->columns, 1);
-                $restRow = [];
-                foreach ($restColumns as $i => $column) {
-                    if (isset($restValues[$i])) $restRow[$column] = $restValues[$i];
+                if ($baseMode === 7) {
+                    $formatted = $values[$columnIndex];
+                } else {
+                    $restValues = array_slice($values, 1);
+                    $restColumns = array_slice($this->columns, 1);
+                    $restRow = [];
+                    foreach ($restColumns as $i => $column) {
+                        if (array_key_exists($i, $restValues)) $restRow[$column] = $restValues[$i];
+                    }
+                    $formatted = $this->formatRow($restRow, $restValues, $baseMode, $restColumns);
                 }
-                $formatted = $this->formatRow($restRow, $restValues, $baseMode, $restColumns);
                 if (($flags & 64) !== 0) {
                     $out[$key] = $formatted;
                 } else {
                     if (!isset($out[$key])) $out[$key] = [];
                     $out[$key][] = $formatted;
                 }
+            }
+            return $out;
+        }
+        if ($baseMode === 7) {
+            while (true) {
+                $values = $this->fetch(3);
+                if ($values === false) break;
+                $out[] = $values[$columnIndex];
             }
             return $out;
         }

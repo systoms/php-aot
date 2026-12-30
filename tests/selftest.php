@@ -14318,10 +14318,21 @@ $grouped = $db->query('SELECT team, id, name FROM people')->fetchAll(PDO::FETCH_
 echo 'group=', count($grouped['red']), ':', $grouped['red'][0]['name'], ':', $grouped['blue'][0]['name'], '|';
 $groupColumn = $db->query('SELECT team, name FROM people')->fetchAll(PDO::FETCH_GROUP | PDO::FETCH_COLUMN);
 echo 'groupcol=', implode(',', $groupColumn['red']), ':', $groupColumn['blue'][0], '|';
+$selectedColumn = $db->query('SELECT id, team, name FROM people')->fetchAll(PDO::FETCH_COLUMN, 2);
+echo 'column=', implode(',', $selectedColumn), '|';
+$selectedGroupedColumn = $db->query('SELECT team, id, name FROM people')->fetchAll(PDO::FETCH_GROUP | PDO::FETCH_COLUMN, 2);
+echo 'groupcolumn=', $selectedGroupedColumn['red'][0], ':', $selectedGroupedColumn['blue'][0], '|';
+try {
+    $db->query('SELECT id, name FROM people')->fetchAll(PDO::FETCH_COLUMN, 2);
+    echo 'range=miss';
+} catch (ValueError $e) {
+    echo 'range=ok';
+}
+echo '|';
 $unique = $db->query('SELECT id, name, team FROM people')->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
 echo 'unique=', $unique[2]['name'], ':', $unique[3]['team'];
 SRC
-, 'constants=11:12:32:64|named=Ada,red|pairs=red,red|group=2:Ada:Sam|groupcol=Ada,Lin:Sam|unique=Lin:blue', 0],
+, 'constants=11:12:32:64|named=Ada,red|pairs=red,red|group=2:Ada:Sam|groupcol=Ada,Lin:Sam|column=Ada,Lin,Sam|groupcolumn=Ada:Sam|range=ok|unique=Lin:blue', 0],
 
     'pdo_fetch_object_mode' => [<<<'SRC'
 <?php
