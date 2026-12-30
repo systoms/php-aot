@@ -11550,6 +11550,13 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
                 foreach ($this->dynamicCallableFunctions as $fnName => $fnLabel) {
                     $nextFn = $this->scope->label('dyncall_next_fn');
                     $literal = $this->data->addCString(strtolower($fnName), '__aot_dynfn_' . ($this->anonCounter++));
+                    // Reject different-length names before entering the bytewise
+                    // helper. This avoids a helper call for most non-matching
+                    // candidates while preserving the complete callable table.
+                    $asm->movRFromBp(X64::R10, $lowerSlot);
+                    $asm->movR32FromMem32(X64::R11, X64::R10, 8);
+                    $asm->cmpImm(X64::R11, strlen($fnName));
+                    $asm->jne($nextFn);
                     $asm->movRFromBp(X64::RCX, $lowerSlot);
                     $asm->leaRip(X64::RDX, $literal);
                     $asm->subImm(X64::RSP, 32);
@@ -11834,7 +11841,12 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
             $asm->cmpImm(X64::RAX, Value::encodeInt(3));
             $asm->jne($no);
             foreach ($this->dynamicCallableFunctions as $fnName => $fnLabel) {
+                $nextFn = $this->scope->label('iscall_next_fn');
                 $literal = $this->data->addCString($fnName, '__aot_iscall_' . ($this->anonCounter++));
+                $asm->movRFromBp(X64::R10, $tmp[0]);
+                $asm->movR32FromMem32(X64::R11, X64::R10, 8);
+                $asm->cmpImm(X64::R11, strlen($fnName));
+                $asm->jne($nextFn);
                 $asm->movRFromBp(X64::RCX, $tmp[0]);
                 $asm->leaRip(X64::RDX, $literal);
                 $asm->subImm(X64::RSP, 32);
@@ -11842,6 +11854,7 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
                 $asm->addImm(X64::RSP, 32);
                 $asm->testRR(X64::RAX, X64::RAX);
                 $asm->jne($yes);
+                $asm->label($nextFn);
             }
             $asm->jmp($no);
             $asm->label($yes);

@@ -1389,10 +1389,13 @@ SRC, "boom|7|L|F\nprev|0|#0 {main}\nError:err\n", 0],
 var_dump(is_callable(function(){}), is_callable('strlen'), is_callable('STRLEN'), is_callable('no_such_fn_xyz'));
 $f = 'trim';
 var_dump(is_callable($f));
+$dynamic = 'StRlEn';
+echo $dynamic('abcd'), '|', $dynamic('x'), "\n";
+var_dump(is_callable($dynamic));
 echo implode(',', array_map('strlen', ['a', 'bb', 'ccc'])), '|', implode(',', array_map('trim', [' a ', ' b'])), '|';
 echo call_user_func('strtoupper', 'abc'), '|', call_user_func('count', [1,2,3]), '|';
 $a = ['b', 'a', 'c']; usort($a, 'strcmp'); echo implode('', $a), "\n";
-SRC, "bool(true)\nbool(true)\nbool(true)\nbool(false)\nbool(true)\n1,2,3|a,b|ABC|3|abc\n", 0],
+SRC, "bool(true)\nbool(true)\nbool(true)\nbool(false)\nbool(true)\n4|1\nbool(true)\n1,2,3|a,b|ABC|3|abc\n", 0],
     'file_lines' => [<<<'SRC'
 <?php
 $p = 'tests/fixtures/_selftest_lines.tmp';
