@@ -1304,6 +1304,19 @@ echo $sum, '|', $a[0] + $a[1], '|', max($a), '|', min($a), '|';
 $s = sprintf('%.2f', 1 / 3);
 echo $s;
 SRC, "1.5|7|4|3|1.5|0.33", 0],
+    'array_literal_static_scalar_items' => [<<<'SRC'
+<?php
+$a = [1, 2, 3.5, 'x', true, false, null];
+$copy = $a;
+$copy[0] = 9;
+$b = ['k' => 1, 0 => 'a', 1 => 'b', 'k' => 2];
+$c = [[1, 2], ['x', 3]];
+echo count($a), '|', $a[0], '|', $a[2], '|', $a[3], '|',
+    $a[4] ? 'T' : 'F', '|', $a[5] ? 'T' : 'F', '|',
+    $a[6] === null ? 'N' : 'X', "\n";
+echo $b['k'], '|', $b[0], '|', $b[1], '|', $copy[0], "\n";
+echo $c[0][1], '|', $c[1][0], "\n";
+SRC, "7|1|3.5|x|T|F|N\n2|a|b|9\n2|x\n", 0],
     'float_serialize' => [<<<'SRC'
 <?php
 echo serialize(1.5), '|', serialize(1e20), '|', serialize(-0.0), '|', serialize(INF), '|', serialize(-INF), '|', serialize(NAN), "\n";

@@ -12261,7 +12261,18 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
             // A by-reference array item must store the shared TYPE_REF box,
             // not the variable's current value. Otherwise later writes through
             // either alias are invisible to the array (and COW copies).
-            $itemMark = $this->emitTempMark();
+            // Scalar literals are immediates or immortal static objects. They
+            // cannot add frame temporary owners, so skip the per-item watermark
+            // and cleanup calls used by expressions that may allocate temporaries.
+            $staticScalarValue = !$item->byRef && (
+                $item->value instanceof Scalar\LNumber
+                || $item->value instanceof Scalar\Int_
+                || $item->value instanceof Scalar\Float_
+                || $item->value instanceof Scalar\String_
+                || ($item->value instanceof Expr\ConstFetch
+                    && in_array(strtolower($item->value->name->toString()), ['true', 'false', 'null'], true))
+            );
+            $itemMark = $staticScalarValue ? null : $this->emitTempMark();
             $ownedBoxSlot = null;
             if (!empty($item->byRef)) {
                 $lv = $item->value;
@@ -12304,7 +12315,7 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
                 }
                 // The container acquired its own shared owner; release any
                 // temporary owner carried by the item expression.
-                $this->emitTempRestoreMark($itemMark);
+                if ($itemMark !== null) $this->emitTempRestoreMark($itemMark);
                 continue;
             }
             $asm->movRR(X64::R8, X64::RAX);
@@ -12321,7 +12332,7 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
                 $asm->addImm(X64::RSP, 32);
                 $this->freeTemps(1);
             }
-            $this->emitTempRestoreMark($itemMark);
+            if ($itemMark !== null) $this->emitTempRestoreMark($itemMark);
         }
         $this->arrayBuildDepth--;
         $asm->movRFromBp(X64::RAX, $arrSlot);
