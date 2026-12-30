@@ -9390,6 +9390,25 @@ final class Runtime
         $asm->jg('rt_sti_after');
         $asm->orImm(X64::R11, 2);
         $asm->subImm(X64::R10, 48);
+
+        // The result is re-tagged as a 63-bit integer by string-offset
+        // callers. Reject values outside that signed range before multiply
+        // and add, otherwise overflow can wrap a huge key into a valid offset.
+        $asm->movImm(X64::RAX, 0x0666666666666666); // floor(2^62 / 10)
+        $asm->cmpRR(X64::RCX, X64::RAX);
+        $asm->ja('rt_sti_overflow');
+        $asm->jne('rt_sti_accumulate');
+        $asm->movRR(X64::RAX, X64::R11);
+        $asm->andImm(X64::RAX, 1);
+        $asm->je('rt_sti_positive_limit');
+        $asm->cmpImm(X64::R10, 4); // negative limit is 2^62
+        $asm->ja('rt_sti_overflow');
+        $asm->jmp('rt_sti_accumulate');
+        $asm->label('rt_sti_positive_limit');
+        $asm->cmpImm(X64::R10, 3); // positive limit is 2^62 - 1
+        $asm->ja('rt_sti_overflow');
+
+        $asm->label('rt_sti_accumulate');
         $asm->movRR(X64::RAX, X64::RCX);
         $asm->shlImm(X64::RAX, 2);
         $asm->addRR(X64::RCX, X64::RAX);
@@ -9425,6 +9444,12 @@ final class Runtime
         $asm->je('rt_sti_ret');
         $asm->neg(X64::RAX);
         $asm->label('rt_sti_ret');
+        $asm->ret();
+
+        // Overflowed keys are not representable as tagged integers.
+        $asm->label('rt_sti_overflow');
+        $asm->zero(X64::RAX);
+        $asm->zero(X64::RDX);
         $asm->ret();
     }
 

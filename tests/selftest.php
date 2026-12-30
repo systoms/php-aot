@@ -2251,7 +2251,13 @@ $s = 'abcdef';
 echo $s['1'], '|', $s['-1'], '|', isset($s['1']) ? 'T' : 'F', '|',
     isset($s['-1']) ? 'T' : 'F', '|', isset($s['99']) ? 'T' : 'F', '|',
     var_export($s['99'] ?? 'N', true), "\n";
-SRC, "b|f|T|T|F|'N'\n", 0],
+$wrappedPositive = '18446744073709551617';
+$tagOverflowNegative = '-9223372036854775808';
+echo isset($s[$wrappedPositive]) ? 'T' : 'F', '|',
+    var_export($s[$wrappedPositive] ?? 'N', true), '|',
+    isset($s[$tagOverflowNegative]) ? 'T' : 'F', '|',
+    var_export($s[$tagOverflowNegative] ?? 'N', true), "\n";
+SRC, "b|f|T|T|F|'N'\nF|'N'|F|'N'\n", 0],
     'string_offset_allocation_failure_is_safe' => [<<<'SRC'
 <?php
 $s = 'x';
