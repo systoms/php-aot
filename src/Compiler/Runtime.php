@@ -7689,7 +7689,15 @@ final class Runtime
         $asm->movRR(X64::R11, X64::R10);
         $asm->andImm(X64::R11, 1);
         $asm->testRR(X64::R11, X64::R11);
-        $asm->jne('rt_strlen_free_temp');
+        $asm->je('rt_strlen_heap_source');
+        // Integer zero is converted to the static s_zero literal rather
+        // than an allocated string, so it must not reach rt_free.
+        $asm->movRR(X64::R11, X64::R10);
+        $asm->sarImm(X64::R11, 1);
+        $asm->testRR(X64::R11, X64::R11);
+        $asm->je('rt_strlen_temp_not_owned');
+        $asm->jmp('rt_strlen_free_temp');
+        $asm->label('rt_strlen_heap_source');
         $asm->movRFromMem0(X64::R11, X64::R10);
         $asm->cmpImm(X64::R11, Value::TYPE_FLOAT);
         $asm->jne('rt_strlen_free_temp');
