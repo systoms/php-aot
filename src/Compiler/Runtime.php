@@ -7655,7 +7655,12 @@ final class Runtime
         // rt_release intentionally ignores zero-ref strings, so free it here.
         // rt_float_format returns static strings for +/-0, INF and NAN, so
         // only free finite non-zero float conversions.
+        // Tagged integers are immediates, not heap pointers. Check the
+        // tag bit before reading a heap type; otherwise strlen(123) would
+        // dereference the integer payload as an address.
         $asm->movRFromBp(X64::R10, -8);
+        $asm->testImm(X64::R10, 1);
+        $asm->jne('rt_strlen_free_temp');
         $asm->movRFromMem0(X64::R11, X64::R10);
         $asm->cmpImm(X64::R11, Value::TYPE_FLOAT);
         $asm->jne('rt_strlen_free_temp');
