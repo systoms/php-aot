@@ -8004,7 +8004,7 @@ final class Runtime
             $asm->call('rt_alloc');
             $asm->addImm(X64::RSP, 32);
             $asm->testRR(X64::RAX, X64::RAX);
-            $asm->je('rt_dir_err');
+            $asm->je('rt_pack_alloc_fail_' . $label);
             $asm->movToBp(-16, X64::RAX);
             $asm->movImm(X64::R10, Value::TYPE_STRING);
             $asm->movMem0FromR(X64::RAX, X64::R10);
@@ -8027,6 +8027,10 @@ final class Runtime
             $asm->zero(X64::R10);
             $asm->movMem0FromR(X64::R11, X64::R10);
             $asm->movRFromBp(X64::RAX, -16);
+            $asm->jmp('rt_pack_done_' . $label);
+            $asm->label('rt_pack_alloc_fail_' . $label);
+            $asm->zero(X64::RAX);
+            $asm->label('rt_pack_done_' . $label);
             $asm->movRR(X64::RSP, X64::RBP);
             $asm->pop(X64::RBP);
             $asm->ret();
@@ -11810,6 +11814,8 @@ final class Runtime
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_alloc');
             $asm->addImm(X64::RSP, 32);
+            $asm->testRR(X64::RAX, X64::RAX);
+            $asm->je('rt_dir_err');
             $asm->movToBp(-16, X64::RAX);
             $asm->zero(X64::RAX);
             $asm->movToBp(-24, X64::RAX);
