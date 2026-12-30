@@ -5302,7 +5302,14 @@ final class Compiler
                     if ($this->traceCb !== null) ($this->traceCb)('ST-');
                 }
             }
-            $this->emitTempRestoreTo($baseSlot);
+            // A normal return already restores this statement's temporary
+            // watermark before jumping to the routine epilogue. Avoid emitting
+            // a second cleanup block after that unconditional jump. Reference
+            // returns retain the outer cleanup because an unsupported static
+            // property return can still fall through here.
+            if (!($stmt instanceof Stmt\Return_) || $this->currentReturnsByRef) {
+                $this->emitTempRestoreTo($baseSlot);
+            }
             $this->currentTempBaseSlot = $oldBase;
             $this->stmtTempDepth--;
         }
