@@ -150,6 +150,19 @@ if (!$selftestShardExplicit) {
 }
 
 if ($selftestShard === 0) {
+// Lazy stdlib extraction must return the exact indexed function chunk, including
+// functions near the end of the embedded source, and cache the parsed node.
+$stdlibEarly = Stdlib::getFunction('is_null');
+$stdlibLate = Stdlib::getFunction('stream_socket_client');
+if (!($stdlibEarly instanceof \PhpParser\Node\Stmt\Function_)
+    || $stdlibEarly->name->toString() !== 'is_null'
+    || !($stdlibLate instanceof \PhpParser\Node\Stmt\Function_)
+    || strtolower($stdlibLate->name->toString()) !== 'stream_socket_client'
+    || Stdlib::getFunction('stream_socket_client') !== $stdlibLate
+    || Stdlib::getFunction('__aot_missing_test_function') !== null) {
+    throw new RuntimeException('Stdlib lazy function index lookup mismatch');
+}
+
 // DataSection::blob() must preserve every packed entry in insertion order.
 $bulkData = new DataSection();
 $bulkDataExpected = '';
