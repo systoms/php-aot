@@ -7286,14 +7286,9 @@ final class Compiler
         // avoids timing calls and leaves normal compilation unchanged.
         if ($this->traceCb !== null) ($this->traceCb)('EX:' . get_class($node));
 
-        if ($node instanceof Scalar\MagicConst) {
-            $this->compileMagicConstant($node);
-            return;
-        }
-
-        // php-parser v5 emits Scalar\Int_ for integer literals. Check it
-        // first because it is the common concrete AST class; retain the
-        // explicit LNumber fallback for host/parser compatibility.
+        // Common scalar literals come before the rare magic-constant branch.
+        // Int_ is the concrete integer node emitted by php-parser v5; retain
+        // LNumber for compatibility with older parser ASTs.
         if ($node instanceof Scalar\Int_ || $node instanceof Scalar\LNumber) {
             $asm->movImm(X64::RAX, Value::encodeInt($node->value));
             return;
@@ -7308,6 +7303,21 @@ final class Compiler
         if ($node instanceof Scalar\String_) {
             // Pre-built static string object: no heap copy per evaluation.
             $asm->leaRip(X64::RAX, $this->staticStringLabel($node->value));
+            return;
+        }
+
+        // Variables are much more common than magic constants and ordinary
+        // constant fetches in the self-hosted compiler's expression stream.
+        if ($node instanceof Expr\Variable) {
+            $vn = $this->varNameOf($node);
+            if ($vn !== null) {
+                $this->emitLoadVarIntoRax($vn);
+                return;
+            }
+        }
+
+        if ($node instanceof Scalar\MagicConst) {
+            $this->compileMagicConstant($node);
             return;
         }
 
@@ -7343,14 +7353,6 @@ final class Compiler
             if ($this->emitBuiltinConstant($raw)) return;
             $asm->movImm(X64::RAX, Value::NULL_);
             return;
-        }
-
-        if ($node instanceof Expr\Variable) {
-            $vn = $this->varNameOf($node);
-            if ($vn !== null) {
-                $this->emitLoadVarIntoRax($vn);
-                return;
-            }
         }
 
         if ($node instanceof Expr\Assign) {

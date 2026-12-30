@@ -1322,6 +1322,13 @@ $e = $d;
 $e[2][0] = 8;
 echo $d[0], '|', $d[2][0], '|', $e[2][0], "\n";
 SRC, "7|1|3.5|x|T|F|N\n2|a|b|9\n2|x\n4|5|8\n", 0],
+    'expression_common_scalar_dispatch' => [<<<'SRC'
+<?php
+$value = 41;
+echo $value + 1, '|', 7, '|', 1.5, '|', 'x', '|',
+    (true ? 'T' : 'F'), (false ? 'T' : 'F'), (null === null ? 'N' : 'X'), '|',
+    (__LINE__ > 0 ? 'L' : 'X'), '|', (__FILE__ !== '' ? 'F' : 'X'), "\n";
+SRC, "42|7|1.5|x|TFN|L|F\n", 0],
     'float_serialize' => [<<<'SRC'
 <?php
 echo serialize(1.5), '|', serialize(1e20), '|', serialize(-0.0), '|', serialize(INF), '|', serialize(-INF), '|', serialize(NAN), "\n";
