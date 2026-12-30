@@ -1263,6 +1263,10 @@ for ($i = 0; $i < 128; $i++) echo (string) 1.5, '|';
 $out = ob_get_clean();
 echo strlen($out), '|', substr($out, 0, 8), '|', substr($out, -8);
 SRC, "512|1.5|1.5|", 0],
+    'string_cast_temporary_composition' => [<<<'SRC'
+<?php
+echo strlen((string) 1.5), '|', (string) 2.5 . 'x';
+SRC, "3|2.5x", 0],
     'float_arithmetic' => [<<<'SRC'
 <?php
 echo 1 + 2.5, '|', 2.5 + 1, '|', 5 / 2, '|', 6 / 2, '|', 2 * 1.5, '|', 3.5 - 1, '|', 0.1 + 0.2, '|', 2 ** -1, '|', 2 ** 0.5, '|', 7.5 % 2.5, '|', 5 % 2.5, '|', -7.5 % 2, '|', -1.5, '|', +2.5;

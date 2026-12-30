@@ -8005,6 +8005,11 @@ final class Compiler
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_to_string');
             $asm->addImm(X64::RSP, 32);
+            // rt_to_string may return either a borrowed string or an
+            // unowned scalar-conversion temporary. Give the result one
+            // temporary owner so statement cleanup releases it safely.
+            $this->emitShareRax();
+            $this->emitTempAdoptRax();
             return;
         }
         if ($node instanceof Expr\Cast\Bool_) {
