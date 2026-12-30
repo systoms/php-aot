@@ -1266,30 +1266,10 @@ final class Compiler
         ksort($byId);
         $maxId = empty($byId) ? 0 : max(array_keys($byId));
 
-        // Compute each class's vtable bytes first to know their offsets.
-        $vtables = [];
-        foreach ($byId as $id => $className) {
-            $info = $this->classes[$className];
-            $bytes = '';
-            $methods = $info['methods'];
-            for ($si = 0; $si < $slotCount; $si++) {
-                $mname = $slotNames[$si];
-                $delta = 0;
-                if (isset($methods[$mname])) {
-                    $mlabel = $methods[$mname]['label'];
-                    $off = $this->asm->labelOffset($mlabel);
-                    if ($off >= 0) {
-                        $delta = $off - $anchor;
-                    }
-                }
-                if ($delta === 0) {
-                    $delta = $missingDelta;
-                }
-                $bytes .= pack('q', $delta);
-            }
-            $vtables[$id] = $bytes;
-        }
-        // Unused slots when a method name list is empty still produce nothing.
+        // Each class starts with missing-method entries, then overwrites only
+        // the slots for methods it actually implements. Iterating the global
+        // slot list for every class made this class-count x slot-count work,
+        // even though most classes implement only a small subset of all slots.
         $vtableSize = $slotCount * 8;
         $tableSize = ($maxId + 1) * 8;
         $table = '';
@@ -1298,9 +1278,19 @@ final class Compiler
             $off = $tableSize + ($id - 1) * $vtableSize;
             $table .= pack('q', $off);
         }
+        $missingEntry = pack('q', $missingDelta);
         $blob = $table;
         foreach ($byId as $id => $className) {
-            $blob .= $vtables[$id];
+            $entries = array_fill(0, $slotCount, $missingEntry);
+            foreach ($this->classes[$className]['methods'] as $methodName => $meta) {
+                if (!isset($this->methodSlots[$methodName])) continue;
+                $off = $this->asm->labelOffset($meta['label']);
+                if ($off < 0) continue;
+                $delta = $off - $anchor;
+                if ($delta === 0) $delta = $missingDelta;
+                $entries[$this->methodSlots[$methodName]] = pack('q', $delta);
+            }
+            $blob .= implode('', $entries);
         }
         $this->data->add($blob, '__aot_class_table');
 
