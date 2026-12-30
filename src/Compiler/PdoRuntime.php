@@ -851,12 +851,12 @@ class PDO {
                 $ci = 0;
                 $targetCols = count($cols) > 0 ? $cols : array_keys($table['columns']);
                 foreach ($targetCols as $col) {
-                    if (isset($vals[$ci])) $row[$col] = $vals[$ci];
+                    if (array_key_exists($ci, $vals)) $row[$col] = $vals[$ci];
                     $ci = $ci + 1;
                 }
                 // Fill defaults and auto-increment primary key
                 foreach ($table['columns'] as $col => $def) {
-                    if (!isset($row[$col])) {
+                    if (!array_key_exists($col, $row)) {
                         if ($def['autoinc']) {
                             $table['autoinc'] = $table['autoinc'] + 1;
                             $row[$col] = $table['autoinc'];
@@ -866,6 +866,12 @@ class PDO {
                         } else {
                             $row[$col] = null;
                         }
+                    } elseif ($def['autoinc'] && $row[$col] === null) {
+                        // SQLite treats an explicit NULL in an INTEGER PRIMARY KEY
+                        // as a request for the next generated row id.
+                        $table['autoinc'] = $table['autoinc'] + 1;
+                        $row[$col] = $table['autoinc'];
+                        $this->lastInsertIdValue = $table['autoinc'];
                     } elseif ($def['autoinc'] && is_int($row[$col]) && $row[$col] > $table['autoinc']) {
                         $table['autoinc'] = $row[$col];
                         $this->lastInsertIdValue = $row[$col];
