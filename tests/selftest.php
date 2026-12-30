@@ -1256,6 +1256,13 @@ for ($i = 0; $i < 128; $i++) echo 1.5, '|', 0.0, '|', -0.0, '|';
 $out = ob_get_clean();
 echo strlen($out), '|', substr($out, 0, 9), '|', substr($out, -9);
 SRC, "1152|1.5|0|-0||1.5|0|-0|", 0],
+    'string_cast_print_repeated' => [<<<'SRC'
+<?php
+ob_start();
+for ($i = 0; $i < 128; $i++) echo (string) 1.5, '|';
+$out = ob_get_clean();
+echo strlen($out), '|', substr($out, 0, 8), '|', substr($out, -8);
+SRC, "512|1.5|1.5|", 0],
     'float_arithmetic' => [<<<'SRC'
 <?php
 echo 1 + 2.5, '|', 2.5 + 1, '|', 5 / 2, '|', 6 / 2, '|', 2 * 1.5, '|', 3.5 - 1, '|', 0.1 + 0.2, '|', 2 ** -1, '|', 2 ** 0.5, '|', 7.5 % 2.5, '|', 5 % 2.5, '|', -7.5 % 2, '|', -1.5, '|', +2.5;
