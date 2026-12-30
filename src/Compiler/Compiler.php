@@ -2891,14 +2891,14 @@ final class Compiler
     /** Evaluate a constant enum backing value (int or string literal). */
     private function evalEnumConst(Node $expr): array
     {
-        if ($expr instanceof Scalar\LNumber || $expr instanceof Scalar\Int_) {
+        if ($expr instanceof Scalar\Int_) {
             return ['type' => 'int', 'value' => $expr->value];
         }
         if ($expr instanceof Scalar\String_) {
             return ['type' => 'string', 'value' => $expr->value];
         }
         if ($expr instanceof Expr\UnaryMinus
-            && ($expr->expr instanceof Scalar\LNumber || $expr->expr instanceof Scalar\Int_)) {
+            && ($expr->expr instanceof Scalar\Int_)) {
             return ['type' => 'int', 'value' => -$expr->expr->value];
         }
         throw new \RuntimeException('Unsupported enum case value expression');
@@ -7111,7 +7111,7 @@ final class Compiler
     /** Constant integer value of an expression, or null when not statically known. */
     private function constIntOf(?Node $expr): ?int
     {
-        if ($expr instanceof Scalar\LNumber || $expr instanceof Scalar\Int_) return $expr->value;
+        if ($expr instanceof Scalar\Int_) return $expr->value;
         if ($expr instanceof Expr\UnaryMinus) {
             $v = $this->constIntOf($expr->expr);
             return $v === null ? null : -$v;
@@ -7152,7 +7152,7 @@ final class Compiler
         $this->scope->setConstString($name, $constString);
 
         $constInt = null;
-        if ($expr instanceof Scalar\LNumber || $expr instanceof Scalar\Int_
+        if ($expr instanceof Scalar\Int_
             || $expr instanceof Expr\UnaryMinus || $expr instanceof Expr\Variable) {
             $constInt = $this->constIntOf($expr);
         }
@@ -7313,7 +7313,7 @@ final class Compiler
         // Common scalar literals come before the rare magic-constant branch.
         // Int_ is the concrete integer node emitted by php-parser v5; retain
         // LNumber for compatibility with older parser ASTs.
-        if ($node instanceof Scalar\Int_ || $node instanceof Scalar\LNumber) {
+        if ($node instanceof Scalar\Int_) {
             $asm->movImm(X64::RAX, Value::encodeInt($node->value));
             return;
         }
@@ -12308,15 +12308,13 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
             // allocate owned strings just like value expressions. rt_array_set
             // consumes the key synchronously and does not retain that owner.
             $staticScalarValue = !$item->byRef && (
-                $item->value instanceof Scalar\LNumber
-                || $item->value instanceof Scalar\Int_
+                $item->value instanceof Scalar\Int_
                 || $item->value instanceof Scalar\Float_
                 || $item->value instanceof Scalar\String_
                 || ($item->value instanceof Expr\ConstFetch
                     && in_array(strtolower($item->value->name->toString()), ['true', 'false', 'null'], true))
             );
             $staticScalarKey = $item->key === null
-                || $item->key instanceof Scalar\LNumber
                 || $item->key instanceof Scalar\Int_
                 || $item->key instanceof Scalar\Float_
                 || $item->key instanceof Scalar\String_
@@ -17995,8 +17993,7 @@ AOT_SPL_SRC;
             if ($v === null) return null;
             $levels = 1;
             if (isset($expr->args[1])
-                && ($expr->args[1]->value instanceof Scalar\LNumber
-                    || $expr->args[1]->value instanceof Scalar\Int_)) {
+                && ($expr->args[1]->value instanceof Scalar\Int_)) {
                 $levels = max(1, (int) $expr->args[1]->value->value);
             }
             for ($i = 0; $i < $levels; $i++) $v = dirname($v);
