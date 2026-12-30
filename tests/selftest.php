@@ -13276,7 +13276,9 @@ SRC
 $m = new Mutex(); $log = [];
 $log[] = $m->lock() ? "L" : "x";
 $log[] = $m->isLocked() ? "K" : "x";
-$log[] = $m->tryLock() ? "x" : "B";
+$log[] = $m->tryLock() ? "T" : "B";
+$log[] = $m->unlock() ? "U" : "x";
+$log[] = $m->isLocked() ? "K" : "R";
 $log[] = $m->unlock() ? "U" : "x";
 $log[] = $m->isLocked() ? "x" : "R";
 $log[] = $m->unlock() ? "U" : "x";
@@ -13306,7 +13308,25 @@ $tl->set("v");
 $log[] = $tl->get();
 echo implode(",", $log);
 SRC
-, 'L,K,B,U,R,x,sync,15,15,17,T,20,7,S,res,0,1,tf,F,K,F,v', 0],
+, 'L,K,T,U,K,U,R,x,sync,15,15,17,T,20,7,S,res,0,1,tf,F,K,F,v', 0],
+
+    'mutex_try_lock_is_recursive_for_owner_but_not_other_threads' => [<<<'SRC'
+<?php
+$mutex = new Mutex();
+$mutex->lock();
+$worker = new Thread(function() use ($mutex) {
+    return $mutex->tryLock() ? 'acquired' : 'busy';
+});
+$worker->start();
+$other = $worker->join();
+$recursive = $mutex->tryLock();
+$mutex->unlock();
+$afterOne = $mutex->isLocked() ? 'locked' : 'unlocked';
+$mutex->unlock();
+$afterTwo = $mutex->isLocked() ? 'locked' : 'unlocked';
+echo $other, '|', ($recursive ? 'recursive' : 'failed'), '|', $afterOne, '|', $afterTwo;
+SRC
+    , 'busy|recursive|locked|unlocked', 0],
 
     'condition_variable_timeout_relocks_mutex' => [<<<'SRC'
 <?php

@@ -52,9 +52,14 @@ class Mutex {
         return true;
     }
     function tryLock() {
-        if ($this->locked) return false;
+        $me = __aot_thread_id();
+        if ($this->locked) {
+            if ($this->owner !== $me) return false;
+            $this->depth = $this->depth + 1;
+            return true;
+        }
         $this->locked = true;
-        $this->owner = __aot_thread_id();
+        $this->owner = $me;
         $this->depth = 1;
         return true;
     }
