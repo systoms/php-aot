@@ -11532,6 +11532,11 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
             // Runtime string callables (including callbacks passed through
             // array_*_u* helpers) dispatch against the functions compiled into
             // this program. PHP function names are case-insensitive.
+            // Profiling-only counters expose the dispatch-table fan-out without
+            // changing generated machine code or normal compilation behavior.
+            if ($this->traceCb !== null) {
+                ($this->traceCb)('DY:' . get_class($node->name) . ':' . count($this->dynamicCallableFunctions));
+            }
             $notString = $this->scope->label('dyncall_not_string');
             $asm->cmpImm(X64::RAX, Value::encodeInt(3)); // TYPE_STRING
             $asm->jne($notString);
