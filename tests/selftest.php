@@ -14339,6 +14339,30 @@ echo 'unique=', $unique[2]['name'], ':', $unique[3]['team'];
 SRC
 , 'constants=11:12:32:64|named=Ada,red|pairs=red,red|group=2:Ada:Sam|groupcol=Ada,Lin:Sam|column=Ada,Lin,Sam|groupcolumn=Ada:Sam|range=ok|setmode=Ada:Lin,Sam|unique=Lin:blue', 0],
 
+    'pdo_fetch_column_invalid_index_throws_value_error' => [<<<'SRC'
+<?php
+$db = new PDO('sqlite::memory:');
+$db->exec('CREATE TABLE items (id INTEGER, name TEXT)');
+$db->exec("INSERT INTO items (id, name) VALUES (1, 'Ada')");
+$db->exec("INSERT INTO items (id, name) VALUES (2, 'Lin')");
+$negative = $db->query('SELECT id, name FROM items');
+try {
+    $negative->fetchColumn(-1);
+    echo 'negative=miss';
+} catch (ValueError $e) {
+    echo 'negative=ok';
+}
+echo '|';
+$outside = $db->query('SELECT id, name FROM items');
+try {
+    $outside->fetchColumn(2);
+    echo 'outside=miss';
+} catch (ValueError $e) {
+    echo 'outside=ok';
+}
+SRC
+, 'negative=ok|outside=ok', 0],
+
     'pdo_fetch_object_mode' => [<<<'SRC'
 <?php
 $db = new PDO('sqlite::memory:');

@@ -460,7 +460,11 @@ class PDOStatement {
     function fetchColumn($column = 0) {
         $row = $this->fetch(3);
         if ($row === false) return false;
-        return isset($row[$column]) ? $row[$column] : null;
+        $column = intval($column);
+        if ($column < 0 || $column >= count($this->columns)) {
+            throw new ValueError('Column index out of range');
+        }
+        return array_key_exists($column, $row) ? $row[$column] : null;
     }
 
     function rowCount() { return $this->affected; }
