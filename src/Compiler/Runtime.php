@@ -7659,7 +7659,9 @@ final class Runtime
         // tag bit before reading a heap type; otherwise strlen(123) would
         // dereference the integer payload as an address.
         $asm->movRFromBp(X64::R10, -8);
-        $asm->testImm(X64::R10, 1);
+        $asm->movRR(X64::R11, X64::R10);
+        $asm->andImm(X64::R11, 1);
+        $asm->testRR(X64::R11, X64::R11);
         $asm->jne('rt_strlen_free_temp');
         $asm->movRFromMem0(X64::R11, X64::R10);
         $asm->cmpImm(X64::R11, Value::TYPE_FLOAT);
