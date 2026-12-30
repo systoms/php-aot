@@ -12475,6 +12475,10 @@ $task = $loop->spawn(function() use ($future, &$events) {
     yield $future;
     $events[] = 'resumed';
 }, $token);
+// Drive the task into its Future wait before starting the short timers.
+// This keeps the cancellation assertion deterministic on heavily loaded CI
+// workers where the timer may otherwise fire before the task's first step.
+$loop->tick();
 $loop->addTimer(2, function() use ($token, &$events) {
     $events[] = 'cancel';
     $token->cancel();
