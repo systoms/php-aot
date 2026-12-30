@@ -12772,8 +12772,9 @@ final class Runtime
         // Tagged integers are odd and must be rejected before the pointer
         // lower-bound check: negative integers are sign-extended and would
         // otherwise look like high addresses, causing an invalid dereference.
-        $asm->testRR(X64::RCX, X64::RCX);
-        $asm->andImm(X64::RCX, 1);
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->andImm(X64::R10, 1);
+        $asm->testRR(X64::R10, X64::R10);
         $asm->jne('rt_array_unset_done');
         // Ignore immediate/null values and non-array heap objects.
         $asm->movImm(X64::R10, 16);
