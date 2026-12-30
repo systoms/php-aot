@@ -1267,6 +1267,16 @@ SRC, "512|1.5|1.5||1.5|1.5|", 0],
 <?php
 echo strlen((string) 1.5), '|', (string) 2.5 . 'x';
 SRC, "3|2.5x", 0],
+    'strlen_reference_scalar_coercion' => [<<<'SRC'
+<?php
+$v = true;
+$r =& $v;
+echo strlen($r), '|';
+$v = false; echo strlen($r), '|';
+$v = null; echo strlen($r), '|';
+$v = 123; echo strlen($r), '|';
+$v = 'abc'; echo strlen($r);
+SRC, "1|0|0|3|3", 0],
     'float_arithmetic' => [<<<'SRC'
 <?php
 echo 1 + 2.5, '|', 2.5 + 1, '|', 5 / 2, '|', 6 / 2, '|', 2 * 1.5, '|', 3.5 - 1, '|', 0.1 + 0.2, '|', 2 ** -1, '|', 2 ** 0.5, '|', 7.5 % 2.5, '|', 5 % 2.5, '|', -7.5 % 2, '|', -1.5, '|', +2.5;

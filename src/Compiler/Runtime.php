@@ -7646,6 +7646,14 @@ final class Runtime
         $asm->movToBp(-8, X64::RCX);
 
         $asm->label('rt_strlen_type');
+        // A reference may unwrap to a special immediate (null/true/false),
+        // which must be coerced before the heap-pointer/type-tag path.
+        $asm->cmpImm(X64::RCX, Value::NULL_);
+        $asm->je('rt_strlen_zero');
+        $asm->cmpImm(X64::RCX, Value::FALSE_);
+        $asm->je('rt_strlen_zero');
+        $asm->cmpImm(X64::RCX, Value::TRUE_);
+        $asm->je('rt_strlen_one');
         $asm->movRR(X64::R10, X64::RCX);
         $asm->andImm(X64::R10, 1);
         $asm->jne('rt_strlen_scalar');
