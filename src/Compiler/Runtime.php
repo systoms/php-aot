@@ -9864,6 +9864,10 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc');
         $asm->addImm(X64::RSP, 32);
+        // Allocation can fail for an unrepresentably large string offset.
+        // Return the original string and release any temporary coercion value.
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_sos_noop_after_convert');
         $asm->movToBp(-64, X64::RAX);
         $asm->movImm(X64::R10, Value::TYPE_STRING);
         $asm->movMem0FromR(X64::RAX, X64::R10);

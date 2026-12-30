@@ -2245,6 +2245,12 @@ $s11 = 'x';
 for ($i = 0; $i < 128; $i++) $s11[-2] = 1.5;
 echo $s11, "\n";
 SRC, "b|f|a|'N'|TFT\naXcdef\n[aXcdef    Z]11\nabZ\nabZ|AbZ\na511ef\na511ef\naXc\nHello  !|8\nWorld\nabc  Q\n'x'|'x'|'no'|'no'\nx\n", 0],
+    'string_offset_allocation_failure_is_safe' => [<<<'SRC'
+<?php
+$s = 'x';
+$s[4611686018427387903] = 'z';
+echo $s, "\\n";
+SRC, "x\\n", 0],
     'round_modes' => [<<<'SRC'
 <?php
 $vals = [2.5, 1.5, -2.5, -1.5, 3.5, -3.5, 2.45, 2.55, 0.5, -0.5, 0.4, -0.4, 10.5, 11.5, -10.5, 1234.5678, 2.675];
