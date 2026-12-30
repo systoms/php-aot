@@ -7635,6 +7635,8 @@ final class Runtime
         $asm->movRFromMem0(X64::R10, X64::RCX);
         $asm->cmpImm(X64::R10, Value::TYPE_STRING);
         $asm->je('rt_strlen_string');
+        $asm->cmpImm(X64::R10, Value::TYPE_FLOAT);
+        $asm->je('rt_strlen_scalar');
         $asm->jmp('rt_strlen_zero');
 
         $asm->label('rt_strlen_string');
@@ -7651,10 +7653,27 @@ final class Runtime
         $asm->movToBp(-24, X64::RAX);
         // rt_to_string creates an unowned temporary for scalar coercion;
         // rt_release intentionally ignores zero-ref strings, so free it here.
+        // rt_float_format returns static strings for +/-0, INF and NAN, so
+        // only free finite non-zero float conversions.
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromMem0(X64::R11, X64::R10);
+        $asm->cmpImm(X64::R11, Value::TYPE_FLOAT);
+        $asm->jne('rt_strlen_free_temp');
+        $asm->movRFromMem32(X64::R10, X64::R10, Value::FLOAT_BITS_OFFSET);
+        $asm->movRR(X64::R11, X64::R10);
+        $asm->shlImm(X64::R11, 1);
+        $asm->testRR(X64::R11, X64::R11);
+        $asm->je('rt_strlen_temp_not_owned');
+        $asm->shrImm(X64::R10, 52);
+        $asm->andImm(X64::R10, 0x7FF);
+        $asm->cmpImm(X64::R10, 0x7FF);
+        $asm->je('rt_strlen_temp_not_owned');
+        $asm->label('rt_strlen_free_temp');
         $asm->movRFromBp(X64::RCX, -16);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_free');
         $asm->addImm(X64::RSP, 32);
+        $asm->label('rt_strlen_temp_not_owned');
         $asm->movRFromBp(X64::RAX, -24);
         $asm->jmp('rt_strlen_tag');
 

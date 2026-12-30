@@ -13846,9 +13846,10 @@ SRC
 $integer = 12345;
 $negative = -78;
 $float = 1.5;
+$zero = 0.0;
 echo strlen($integer), '|', strlen($negative), '|', strlen($float), '|';
-echo strlen(true), '|', strlen(false), '|', strlen(null);
-SRC, '5|3|3|1|0|0', 0],
+echo strlen(true), '|', strlen(false), '|', strlen(null), '|', strlen($zero);
+SRC, '5|3|3|1|0|0|1', 0],
 
     'try_handler_and_generator_barrier_reclamation' => [<<<'SRC'
 <?php
