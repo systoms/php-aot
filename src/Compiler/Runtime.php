@@ -8003,6 +8003,8 @@ final class Runtime
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_alloc');
             $asm->addImm(X64::RSP, 32);
+            $asm->testRR(X64::RAX, X64::RAX);
+            $asm->je('rt_dir_err');
             $asm->movToBp(-16, X64::RAX);
             $asm->movImm(X64::R10, Value::TYPE_STRING);
             $asm->movMem0FromR(X64::RAX, X64::R10);
@@ -10310,6 +10312,8 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc');
         $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_chr_done');
         $asm->movToBp(-24, X64::RAX);
         $asm->movImm(X64::R10, Value::TYPE_STRING);
         $asm->movMem0FromR(X64::RAX, X64::R10);
@@ -11813,6 +11817,8 @@ final class Runtime
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_alloc');
             $asm->addImm(X64::RSP, 32);
+            $asm->testRR(X64::RAX, X64::RAX);
+            $asm->je('rt_dir_err');
             $asm->movToBp(-40, X64::RAX);
             $asm->label('rt_dir_getdents');
             $asm->movImm(X64::RAX, 217);
@@ -11857,6 +11863,9 @@ final class Runtime
             $asm->movzxByteFromMem(X64::R10, X64::R9, 0);
             $asm->testRR(X64::R10, X64::R10);
             $asm->je('rt_dir_cch_done');
+            $asm->movRFromBp(X64::R11, -24);
+            $asm->cmpImm(X64::R11, 65536);
+            $asm->jae('rt_dir_done');
             $asm->movRR(X64::RAX, X64::R10);
             $asm->movByteFromAl(X64::R8, 0);
             $asm->addImm(X64::R9, 1);
@@ -11866,6 +11875,9 @@ final class Runtime
             $asm->movToBp(-24, X64::R10);
             $asm->jmp('rt_dir_cch');
             $asm->label('rt_dir_cch_done');
+            $asm->movRFromBp(X64::R11, -24);
+            $asm->cmpImm(X64::R11, 65536);
+            $asm->jae('rt_dir_done');
             $asm->movImm(X64::RAX, 10);
             $asm->movByteFromAl(X64::R8, 0);
             $asm->movRFromBp(X64::R10, -24);
@@ -11935,6 +11947,8 @@ final class Runtime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc');
         $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_dir_pe_alloc_fail');
         $asm->movToBp(-840, X64::RAX);
         $asm->zero(X64::RAX);
         $asm->movToBp(-848, X64::RAX);
@@ -11961,6 +11975,9 @@ final class Runtime
         $asm->movzxByteFromMem(X64::R10, X64::R9, 0);
         $asm->testRR(X64::R10, X64::R10);
         $asm->je('rt_dir_pe_cdone');
+        $asm->movRFromBp(X64::R11, -848);
+        $asm->cmpImm(X64::R11, 65536);
+        $asm->jae('rt_dir_pe_finish');
         $asm->movRR(X64::RAX, X64::R10);
         $asm->movByteFromAl(X64::R8, 0);
         $asm->addImm(X64::R9, 1);
@@ -11970,6 +11987,9 @@ final class Runtime
         $asm->movToBp(-848, X64::R10);
         $asm->jmp('rt_dir_pe_cch');
         $asm->label('rt_dir_pe_cdone');
+        $asm->movRFromBp(X64::R11, -848);
+        $asm->cmpImm(X64::R11, 65536);
+        $asm->jae('rt_dir_pe_finish');
         $asm->movImm(X64::RAX, 10);
         $asm->movByteFromAl(X64::R8, 0);
         $asm->movRFromBp(X64::R10, -848);
@@ -11981,6 +12001,7 @@ final class Runtime
         $asm->callIndirectRip('FindNextFileA');
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->jne('rt_dir_pe_entry');
+        $asm->label('rt_dir_pe_finish');
         $asm->movRFromBp(X64::RCX, -856);
         $asm->callIndirectRip('FindClose');
         $asm->movRFromBp(X64::RCX, -840);
@@ -11989,6 +12010,10 @@ final class Runtime
         $asm->call('rt_new_string');
         $asm->addImm(X64::RSP, 32);
         $asm->jmp('rt_dir_pe_ret');
+        $asm->jmp('rt_dir_pe_finish');
+        $asm->label('rt_dir_pe_alloc_fail');
+        $asm->movRFromBp(X64::RCX, -856);
+        $asm->callIndirectRip('FindClose');
         $asm->label('rt_dir_pe_fail');
         $asm->movImm(X64::RAX, Value::FALSE_);
         $asm->label('rt_dir_pe_ret');
