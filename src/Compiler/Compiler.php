@@ -12233,13 +12233,12 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_array_new');
         $asm->addImm(X64::RSP, 32);
-        // Establish one owner and adopt the array literal as a frame temporary
-        // so discarded literals release their elements instead of leaking
-        // until shutdown. Consumers share/transfer ownership as usual.
-        $asm->movRR(X64::RCX, X64::RAX);
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_ensure_owned');
-        $asm->addImm(X64::RSP, 32);
+        // rt_array_new returns a fresh array with refs=0. Establish its
+        // first owner directly before adopting it as a frame temporary; the
+        // generic rt_ensure_owned helper also handles strings and objects and
+        // is unnecessary for this known-array result.
+        $asm->movImm(X64::R10, 1);
+        $asm->movMem32FromR(X64::RAX, 40, X64::R10);
         $asm->movToBp($arrSlot, X64::RAX);
         $this->emitTempAdoptRax();
 

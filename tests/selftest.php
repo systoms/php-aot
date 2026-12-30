@@ -1316,7 +1316,12 @@ echo count($a), '|', $a[0], '|', $a[2], '|', $a[3], '|',
     $a[6] === null ? 'N' : 'X', "\n";
 echo $b['k'], '|', $b[0], '|', $b[1], '|', $copy[0], "\n";
 echo $c[0][1], '|', $c[1][0], "\n";
-SRC, "7|1|3.5|x|T|F|N\n2|a|b|9\n2|x\n", 0],
+function make_array_literal_owner() { return [4, 'r', [5, 6]]; }
+$d = make_array_literal_owner();
+$e = $d;
+$e[2][0] = 8;
+echo $d[0], '|', $d[2][0], '|', $e[2][0], "\n";
+SRC, "7|1|3.5|x|T|F|N\n2|a|b|9\n2|x\n4|5|8\n", 0],
     'float_serialize' => [<<<'SRC'
 <?php
 echo serialize(1.5), '|', serialize(1e20), '|', serialize(-0.0), '|', serialize(INF), '|', serialize(-INF), '|', serialize(NAN), "\n";
