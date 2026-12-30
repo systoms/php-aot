@@ -4300,12 +4300,19 @@ final class Compiler
         $asm = $this->asm;
         $wmSlot = $this->scope->scratch(Scope::TEMP_WATERMARK_SLOT);
         $baseSlot = $this->scope->scratch(Scope::TEMP_OWNER_BASE);
-        $asm->subImm(X64::RSP, 64);
-        $asm->movToRsp32(32, X64::RAX);
+
+        // Most scalar-only statements have not registered any temporary
+        // owners. Avoid the stack save and runtime cleanup call in that case.
+        $empty = $this->scope->label('temp_restore_empty');
         $asm->movRFromBp(X64::R10, $slot);        // base watermark
-        $asm->movToRsp32(40, X64::R10);
         $asm->movRFromBp(X64::R11, $wmSlot);      // current watermark
         $asm->subRR(X64::R11, X64::R10);          // count
+        $asm->testRR(X64::R11, X64::R11);
+        $asm->je($empty);
+
+        $asm->subImm(X64::RSP, 64);
+        $asm->movToRsp32(32, X64::RAX);
+        $asm->movToRsp32(40, X64::R10);
         $asm->movRR(X64::R9, X64::R10);
         $asm->shlImm(X64::R9, 3);
         $asm->lea(X64::RCX, X64::RBP, $baseSlot);
@@ -4318,6 +4325,7 @@ final class Compiler
         $asm->movToBp($wmSlot, X64::R10);
         $asm->movRFromRsp32(X64::RAX, 32);
         $asm->addImm(X64::RSP, 64);
+        $asm->label($empty);
     }
 
     /** Release every active temporary owner (watermark back to zero). */

@@ -1322,6 +1322,18 @@ $e = $d;
 $e[2][0] = 8;
 echo $d[0], '|', $d[2][0], '|', $e[2][0], "\n";
 SRC, "7|1|3.5|x|T|F|N\n2|a|b|9\n2|x\n4|5|8\n", 0],
+    'temp_cleanup_empty_and_owned_values' => [<<<'SRC'
+<?php
+$sum = 0;
+for ($i = 0; $i < 32; $i++) {
+    $sum += $i;
+}
+$a = [1, 2];
+$b = $a;
+$b[0] = 9;
+$s = str_repeat('x', 3);
+echo $sum, '|', $a[0], '|', $b[0], '|', $s, "\n";
+SRC, "496|1|9|xxx\n", 0],
     'expression_common_scalar_dispatch' => [<<<'SRC'
 <?php
 $value = 41;
