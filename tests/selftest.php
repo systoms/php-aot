@@ -1262,7 +1262,7 @@ ob_start();
 for ($i = 0; $i < 128; $i++) echo (string) 1.5, '|';
 $out = ob_get_clean();
 echo strlen($out), '|', substr($out, 0, 8), '|', substr($out, -8);
-SRC, "512|1.5|1.5|", 0],
+SRC, "512|1.5|1.5||1.5|1.5|", 0],
     'string_cast_temporary_composition' => [<<<'SRC'
 <?php
 echo strlen((string) 1.5), '|', (string) 2.5 . 'x';
