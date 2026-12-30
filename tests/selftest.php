@@ -1244,6 +1244,14 @@ function runElfOsReallocRuntimeProbe(string $dir): void
 
 $tests = [
     'arithmetic' => ["<?php echo 40+2;", "42", 0],
+    'unset_dimension_on_integer_is_safe' => [<<<'SRC'
+<?php
+$x = -9;
+unset($x['missing']);
+$x = 99;
+unset($x['missing']);
+echo 'ok';
+SRC, "ok", 0],
     'submuldiv'  => ["<?php echo 20-3; echo 6*7; echo 100/4; echo 17%5;", "1742252", 0],
     'float_literals' => [<<<'SRC'
 <?php
