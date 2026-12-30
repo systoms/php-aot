@@ -14233,20 +14233,29 @@ class WsFrameTestSocket {
         return $out;
     }
 }
-$rsv = _aot_ws_read_frame(new WsFrameTestSocket(chr(0xC1) . chr(0)), 5000, true);
-$serverUnmasked = _aot_ws_read_frame(new WsFrameTestSocket(chr(0x81) . chr(1) . 'z'), 5000, true);
-$clientMasked = _aot_ws_read_frame(new WsFrameTestSocket(chr(0x81) . chr(0x81) . chr(0) . chr(0) . chr(0) . chr(0) . 'z'), 5000, false);
-$fragmentedPing = _aot_ws_read_frame(new WsFrameTestSocket(chr(0x09) . chr(0)), 5000, true);
-$badOpcode = _aot_ws_read_frame(new WsFrameTestSocket(chr(0x83) . chr(0)), 5000, true);
-$badClose = _aot_ws_read_frame(new WsFrameTestSocket(chr(0x88) . chr(1) . 'x'), 5000, true);
-$validServer = _aot_ws_read_frame(new WsFrameTestSocket(chr(0x81) . chr(0x81) . chr(0) . chr(0) . chr(0) . chr(0) . 'z'), 5000, true);
-$validClient = _aot_ws_read_frame(new WsFrameTestSocket(chr(0x81) . chr(1) . 'z'), 5000, false);
+$zeroMask = str_repeat(chr(0), 4);
+$rsv = (new WebSocketConnection(new WsFrameTestSocket(chr(0xC1) . chr(0)), 'server'))->recv();
+$serverUnmasked = (new WebSocketConnection(new WsFrameTestSocket(chr(0x81) . chr(1) . 'z'), 'server'))->recv();
+$clientMasked = (new WebSocketConnection(new WsFrameTestSocket(chr(0x81) . chr(0x81) . $zeroMask . 'z'), 'client'))->recv();
+$fragmentedPing = (new WebSocketConnection(new WsFrameTestSocket(chr(0x09) . chr(0x80) . $zeroMask), 'server'))->recv();
+$badOpcode = (new WebSocketConnection(new WsFrameTestSocket(chr(0x83) . chr(0x80) . $zeroMask), 'server'))->recv();
+$badClose = (new WebSocketConnection(new WsFrameTestSocket(chr(0x88) . chr(0x81) . $zeroMask . 'x'), 'server'))->recv();
+$orphanContinuation = (new WebSocketConnection(new WsFrameTestSocket(chr(0x80) . chr(0x80) . $zeroMask), 'server'))->recv();
+$interleavedData = (new WebSocketConnection(new WsFrameTestSocket(
+    chr(0x01) . chr(0x81) . $zeroMask . 'a' . chr(0x81) . chr(0x81) . $zeroMask . 'b'
+), 'server'))->recv();
+$validServer = (new WebSocketConnection(new WsFrameTestSocket(chr(0x81) . chr(0x81) . $zeroMask . 'z'), 'server'))->recv();
+$validClient = (new WebSocketConnection(new WsFrameTestSocket(chr(0x81) . chr(1) . 'z'), 'client'))->recv();
+$validFragmented = (new WebSocketConnection(new WsFrameTestSocket(
+    chr(0x01) . chr(0x81) . $zeroMask . 'a' . chr(0x80) . chr(0x81) . $zeroMask . 'b'
+), 'server'))->recv();
 echo ($rsv === false ? 'T' : 'F'), ($serverUnmasked === false ? 'T' : 'F'),
     ($clientMasked === false ? 'T' : 'F'), ($fragmentedPing === false ? 'T' : 'F'),
-    ($badOpcode === false ? 'T' : 'F'), ($badClose === false ? 'T' : 'F'), '|',
-    $validServer['payload'], $validClient['payload'];
+    ($badOpcode === false ? 'T' : 'F'), ($badClose === false ? 'T' : 'F'),
+    ($orphanContinuation === false ? 'T' : 'F'), ($interleavedData === false ? 'T' : 'F'), '|',
+    $validServer['data'], $validClient['data'], $validFragmented['data'];
 SRC
-, 'TTTTTT|zz', 0],
+, 'TTTTTTTT|zzab', 0],
 
     'pdo_fetch_object_mode' => [<<<'SRC'
 <?php
