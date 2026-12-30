@@ -2117,13 +2117,13 @@ unlink($f);
 SRC, "<?php\n function f(\$a) { \$x = 1; return \$a + \$x; } echo f(2); \n---\n<code><span style=\"color: #000000\">\n<span style=\"color: #0000BB\">&lt;?php<br /></span><span style=\"color: #FF8000\">//&nbsp;comment<br />/*&nbsp;block&nbsp;*/<br /></span><span style=\"color: #007700\">function&nbsp;</span><span style=\"color: #0000BB\">f</span><span style=\"color: #007700\">(</span><span style=\"color: #0000BB\">\$a</span><span style=\"color: #007700\">)&nbsp;{<br />&nbsp;&nbsp;&nbsp;&nbsp;</span><span style=\"color: #0000BB\">\$x&nbsp;</span><span style=\"color: #007700\">=&nbsp;</span><span style=\"color: #0000BB\">1</span><span style=\"color: #007700\">;&nbsp;&nbsp;&nbsp;</span><span style=\"color: #FF8000\">//&nbsp;tail<br />&nbsp;&nbsp;&nbsp;&nbsp;</span><span style=\"color: #007700\">return&nbsp;</span><span style=\"color: #0000BB\">\$a&nbsp;</span><span style=\"color: #007700\">+&nbsp;</span><span style=\"color: #0000BB\">\$x</span><span style=\"color: #007700\">;&nbsp;&nbsp;</span><span style=\"color: #FF8000\">//&nbsp;ret<br /></span><span style=\"color: #007700\">}<br />echo&nbsp;</span><span style=\"color: #0000BB\">f</span><span style=\"color: #007700\">(</span><span style=\"color: #0000BB\">2</span><span style=\"color: #007700\">);<br /></span>\n</span>\n</code>\n---\n<code><span style=\"color: #000000\">\n<span style=\"color: #0000BB\">&lt;?php&nbsp;</span><span style=\"color: #007700\">echo&nbsp;</span><span style=\"color: #DD0000\">'hi'&nbsp;</span><span style=\"color: #007700\">.&nbsp;</span><span style=\"color: #DD0000\">\"x\"</span><span style=\"color: #007700\">;&nbsp;</span><span style=\"color: #FF8000\">//&nbsp;c<br /></span><span style=\"color: #0000BB\">?&gt;</span>tail</span>\n</code>\nHF\n", 0],
     'fsockopen_refused' => [<<<'SRC'
 <?php
-$f = @fsockopen('127.0.0.1', 1, $no, $ns, 1);
+$f = @fsockopen('127.0.0.1', 1, $no, $ns, 0.05);
 var_dump($f, is_int($no), $ns !== '');
-$g = @stream_socket_client('tcp://127.0.0.1:1', $no2, $ns2, 1);
+$g = @stream_socket_client('tcp://127.0.0.1:1', $no2, $ns2, 0.05);
 var_dump($g, is_int($no2), $ns2 !== '');
-$b = @fsockopen('', 0, $e3, $s3);
+$b = @fsockopen('', 0, $e3, $s3, 0.05);
 var_dump($b, is_int($e3), is_string($s3));
-$p = @pfsockopen('', 0, $e4, $s4);
+$p = @pfsockopen('', 0, $e4, $s4, 0.05);
 var_dump($p, is_int($e4), is_string($s4));
 SRC, "bool(false)\nbool(true)\nbool(true)\nbool(false)\nbool(true)\nbool(true)\nbool(false)\nbool(true)\nbool(true)\nbool(false)\nbool(true)\nbool(true)\n", 0],
     'get_defined_vars_fn' => [<<<'SRC'
