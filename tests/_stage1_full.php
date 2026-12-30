@@ -328,15 +328,38 @@ if (getenv('AOT_METHOD_TIMINGS') === '1') {
     $methodStarted = 0.0;
     $methodName = '';
     $methodProfile = [];
-    $compiler->traceCb = function ($event) use (&$methodStarted, &$methodName, &$methodProfile) {
+    $closureStarted = 0.0;
+    $closureIndex = -1;
+    $closureProfile = [];
+    $initStarted = 0.0;
+    $initName = '';
+    $initProfile = [];
+    $compiler->traceCb = function ($event) use (
+        &$methodStarted, &$methodName, &$methodProfile,
+        &$closureStarted, &$closureIndex, &$closureProfile,
+        &$initStarted, &$initName, &$initProfile
+    ) {
+        $now = microtime(true);
         if (strncmp($event, 'M+', 2) === 0) {
             $methodName = substr($event, 2);
-            $methodStarted = microtime(true);
+            $methodStarted = $now;
         } elseif ($event === 'M-' && $methodStarted > 0.0) {
-            $elapsed = microtime(true) - $methodStarted;
+            $elapsed = $now - $methodStarted;
             if (!isset($methodProfile[$methodName])) $methodProfile[$methodName] = 0.0;
             $methodProfile[$methodName] += $elapsed;
             $methodStarted = 0.0;
+        } elseif (strncmp($event, 'C+', 2) === 0) {
+            $closureIndex = (int) substr($event, 2);
+            $closureStarted = $now;
+        } elseif ($event === 'C-' && $closureStarted > 0.0) {
+            $closureProfile[$closureIndex] = $now - $closureStarted;
+            $closureStarted = 0.0;
+        } elseif (strncmp($event, 'I+', 2) === 0) {
+            $initName = substr($event, 2);
+            $initStarted = $now;
+        } elseif (strncmp($event, 'I-', 2) === 0 && $initStarted > 0.0) {
+            $initProfile[$initName] = $now - $initStarted;
+            $initStarted = 0.0;
         }
     };
 }
@@ -350,6 +373,16 @@ try {
             if (++$shown >= 25) break;
         }
         echo 'AOT_METHOD_TIMING_COUNT:' . count($methodProfile) . ';';
+        arsort($closureProfile, SORT_NUMERIC);
+        $shown = 0;
+        foreach ($closureProfile as $index => $seconds) {
+            echo 'AOT_CLOSURE_TIMING:' . $seconds . ':' . $index . ';';
+            if (++$shown >= 20) break;
+        }
+        echo 'AOT_CLOSURE_TIMING_COUNT:' . count($closureProfile) . ';';
+        foreach ($initProfile as $name => $seconds) {
+            echo 'AOT_INIT_TIMING:' . $seconds . ':' . $name . ';';
+        }
     }
 } catch (\Throwable $e) {
     echo 'CFAIL:' . $e->getMessage() . ';';

@@ -612,17 +612,29 @@ final class Compiler
         $ci = 0;
         while ($ci < count($this->pendingClosures)) {
             $clo = $this->pendingClosures[$ci];
+            $tc = $this->traceCb;
+            if ($tc !== null) $tc('C+' . $ci);
             $ci++;
             $this->emitClosureBody($clo);
+            if ($tc !== null) $tc('C-');
         }
         // Closure AST nodes are no longer needed once the queue is drained.
         $this->pendingClosures = [];
         unset($clo);
 
+        $tc = $this->traceCb;
+        if ($tc !== null) $tc('I+enum');
         $this->emitEnumInit();
+        if ($tc !== null) $tc('I-enum');
+        if ($tc !== null) $tc('I+static');
         $this->emitStaticInit();
+        if ($tc !== null) $tc('I-static');
+        if ($tc !== null) $tc('I+entry');
         $this->emitEntryPoint();
+        if ($tc !== null) $tc('I-entry');
+        if ($tc !== null) $tc('I+dispatch');
         $this->emitDispatchTables();
+        if ($tc !== null) $tc('I-dispatch');
         $pt = $this->phaseTraceCb; if ($pt !== null) $pt('P12');
         $tc = $this->traceCb; if ($tc !== null) $tc('P12');
 
