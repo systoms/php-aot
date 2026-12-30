@@ -12275,24 +12275,22 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
         foreach ($node->items as $i => $item) {
             if ($item === null) continue;
             if (!empty($item->unpack)) {
+                // The spread source is copied into the destination array. Its
+                // temporary owner can be released as soon as rt_array_extend
+                // has finished, rather than accumulating across the literal.
+                $unpackMark = $this->emitTempMark();
                 $this->compileExpr($item->value);
                 $asm->movRR(X64::RDX, X64::RAX);
                 $asm->movRFromBp(X64::RCX, $arrSlot);
                 $asm->subImm(X64::RSP, 32);
                 $asm->call('rt_array_extend');
                 $asm->addImm(X64::RSP, 32);
+                $this->emitTempRestoreMark($unpackMark);
                 continue;
             }
-            if ($item->key !== null) {
-                $this->compileExpr($item->key);
-                $asm->movToBp($keySlot, X64::RAX);
-            }
-            // A by-reference array item must store the shared TYPE_REF box,
-            // not the variable's current value. Otherwise later writes through
-            // either alias are invisible to the array (and COW copies).
-            // Scalar literals are immediates or immortal static objects. They
-            // cannot add frame temporary owners, so skip the per-item watermark
-            // and cleanup calls used by expressions that may allocate temporaries.
+            // Mark before evaluating the key: dynamic key expressions can
+            // allocate owned strings just like value expressions. rt_array_set
+            // consumes the key synchronously and does not retain that owner.
             $staticScalarValue = !$item->byRef && (
                 $item->value instanceof Scalar\LNumber
                 || $item->value instanceof Scalar\Int_
@@ -12301,7 +12299,18 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
                 || ($item->value instanceof Expr\ConstFetch
                     && in_array(strtolower($item->value->name->toString()), ['true', 'false', 'null'], true))
             );
-            $itemMark = $staticScalarValue ? null : $this->emitTempMark();
+            $staticScalarKey = $item->key === null
+                || $item->key instanceof Scalar\LNumber
+                || $item->key instanceof Scalar\Int_
+                || $item->key instanceof Scalar\Float_
+                || $item->key instanceof Scalar\String_
+                || ($item->key instanceof Expr\ConstFetch
+                    && in_array(strtolower($item->key->name->toString()), ['true', 'false', 'null'], true));
+            $itemMark = ($staticScalarValue && $staticScalarKey) ? null : $this->emitTempMark();
+            if ($item->key !== null) {
+                $this->compileExpr($item->key);
+                $asm->movToBp($keySlot, X64::RAX);
+            }
             $ownedBoxSlot = null;
             if (!empty($item->byRef)) {
                 $lv = $item->value;
