@@ -223,11 +223,11 @@ final class Scope
      * Used as static root-slot metadata for suspended-generator frame
      * attribution in trial-deletion cycle collection.
      */
-    public function gcRootSlots(): array
+    public function gcRootSlots(?array $releaseSlots = null): array
     {
         $out = [];
         $seen = [];
-        foreach ($this->releaseSlots() as $entry) {
+        foreach (($releaseSlots ?? $this->releaseSlots()) as $entry) {
             $slot = $entry[0];
             if (!isset($seen[$slot])) {
                 $seen[$slot] = true;

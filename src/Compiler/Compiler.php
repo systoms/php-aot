@@ -3431,6 +3431,9 @@ final class Compiler
 
         $this->compileStatements($stmts);
         if ($tc !== null) $tc('R5');
+        // The frame layout is complete; reuse one ownership-slot snapshot
+        // for both cleanup paths and the generator GC metadata table.
+        $releaseSlots = $scope->releaseSlots();
 
         $asm->jmp($fallLabel);
         $asm->label($fallLabel);
@@ -3440,7 +3443,7 @@ final class Compiler
         // Remove the frame handler/descriptor, then release this frame's managed slots.
         $this->emitFrameHandlerPop();
         $this->emitGcFramePop($scope);
-        $this->emitFrameSlotReleases($scope);
+        $this->emitFrameSlotReleases($scope, $releaseSlots);
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
@@ -3449,7 +3452,7 @@ final class Compiler
         // rt_throw already popped this handler and restored the live frame.
         $asm->label($frameExceptionLabel);
         $this->emitGcFramePop($scope);
-        $this->emitFrameSlotReleases($scope);
+        $this->emitFrameSlotReleases($scope, $releaseSlots);
         // rt_throw takes the pending exception in RCX; reload it because
         // rt_release used RCX while dropping the frame's local owners.
         $asm->leaRip(X64::R10, '__aot_exc');
@@ -3469,7 +3472,7 @@ final class Compiler
         $this->tempMarkDepth = $oldTempMarkDepth;
         $this->gotoLabels = $oldGoto;
         if ($tc !== null) $tc('R5d');
-        $this->emitGcFrameMeta($scope, $gcMetaLabel);
+        $this->emitGcFrameMeta($scope, $gcMetaLabel, $releaseSlots);
         if ($tc !== null) $tc('R6');
         $this->currentReturnsByRef = $oldReturnsRef;
         $this->scope = $oldScope;
@@ -3585,10 +3588,13 @@ final class Compiler
     }
 
     /** Emit the static qword offset table consumed by generator frame scans. */
-    private function emitGcFrameMeta(Scope $scope, string $metaLabel): void
-    {
+    private function emitGcFrameMeta(
+        Scope $scope,
+        string $metaLabel,
+        ?array $releaseSlots = null
+    ): void {
         $blob = '';
-        $slots = $scope->gcRootSlots();
+        $slots = $scope->gcRootSlots($releaseSlots);
         // Appending each packed qword to the full metadata string repeatedly
         // recopies an ever-growing buffer in the self-host runtime. Pack small
         // batches instead; the byte layout and sorted slot order stay identical.
@@ -3602,11 +3608,11 @@ final class Compiler
     }
 
     /** Release non-boxed managed values owned by a compiler frame, in LIFO order. */
-    private function emitFrameSlotReleases(Scope $scope): void
+    private function emitFrameSlotReleases(Scope $scope, ?array $releaseSlots = null): void
     {
         $asm = $this->asm;
         $this->emitTempCleanupAll();
-        $slots = array_reverse($scope->releaseSlots());
+        $slots = array_reverse($releaseSlots ?? $scope->releaseSlots());
         if (empty($slots)) return;
         $asm->subImm(X64::RSP, 48);
         $asm->movToRsp32(32, X64::RAX);
