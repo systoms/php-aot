@@ -1277,10 +1277,11 @@ $v = null; echo strlen($r), '|';
 $v = 123; echo strlen($r), '|';
 $v = 'abc'; echo strlen($r);
 SRC, "1|0|0|3|3", 0],
-    'strlen_zero_integer_static_string_not_freed' => [<<<'SRC'
+    'strlen_zero_integer_temporary_is_released' => [<<<'SRC'
 <?php
 $v = 0;
 $r =& $v;
+for ($i = 0; $i < 5000; $i++) strlen(0);
 echo strlen(0), '|', strlen($r), '|', strlen(1), '|', strlen(-1);
 SRC, "1|1|1|2", 0],
     'float_arithmetic' => [<<<'SRC'

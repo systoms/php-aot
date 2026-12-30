@@ -7690,12 +7690,9 @@ final class Runtime
         $asm->andImm(X64::R11, 1);
         $asm->testRR(X64::R11, X64::R11);
         $asm->je('rt_strlen_heap_source');
-        // Integer zero is converted to the static s_zero literal rather
-        // than an allocated string, so it must not reach rt_free.
-        $asm->movRR(X64::R11, X64::R10);
-        $asm->sarImm(X64::R11, 1);
-        $asm->testRR(X64::R11, X64::R11);
-        $asm->je('rt_strlen_temp_not_owned');
+        // rt_to_string routes integer zero through rt_new_string too:
+        // s_zero is only the source bytes, not a borrowed string object.
+        // Every integer coercion therefore owns a heap temporary to free.
         $asm->jmp('rt_strlen_free_temp');
         $asm->label('rt_strlen_heap_source');
         $asm->movRFromMem0(X64::R11, X64::R10);
