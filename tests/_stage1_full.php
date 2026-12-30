@@ -328,6 +328,10 @@ if (getenv('AOT_METHOD_TIMINGS') === '1') {
     $methodStarted = 0.0;
     $methodName = '';
     $methodProfile = [];
+    $routinePhaseStarted = 0.0;
+    $routinePhaseName = '';
+    $routinePhaseProfile = [];
+    $routinePhaseCounts = [];
     $closureStarted = 0.0;
     $closureIndex = -1;
     $closureProfile = [];
@@ -336,6 +340,7 @@ if (getenv('AOT_METHOD_TIMINGS') === '1') {
     $initProfile = [];
     $compiler->traceCb = function ($event) use (
         &$methodStarted, &$methodName, &$methodProfile,
+        &$routinePhaseStarted, &$routinePhaseName, &$routinePhaseProfile, &$routinePhaseCounts,
         &$closureStarted, &$closureIndex, &$closureProfile,
         &$initStarted, &$initName, &$initProfile
     ) {
@@ -343,7 +348,26 @@ if (getenv('AOT_METHOD_TIMINGS') === '1') {
         if (strncmp($event, 'M+', 2) === 0) {
             $methodName = substr($event, 2);
             $methodStarted = $now;
+            $routinePhaseStarted = 0.0;
+            $routinePhaseName = '';
+        } elseif (strncmp($event, 'R', 1) === 0 && $methodStarted > 0.0) {
+            if ($routinePhaseName !== '' && $routinePhaseStarted > 0.0) {
+                if (!isset($routinePhaseProfile[$routinePhaseName])) $routinePhaseProfile[$routinePhaseName] = 0.0;
+                if (!isset($routinePhaseCounts[$routinePhaseName])) $routinePhaseCounts[$routinePhaseName] = 0;
+                $routinePhaseProfile[$routinePhaseName] += $now - $routinePhaseStarted;
+                $routinePhaseCounts[$routinePhaseName]++;
+            }
+            $routinePhaseName = $event;
+            $routinePhaseStarted = $now;
         } elseif ($event === 'M-' && $methodStarted > 0.0) {
+            if ($routinePhaseName !== '' && $routinePhaseStarted > 0.0) {
+                if (!isset($routinePhaseProfile[$routinePhaseName])) $routinePhaseProfile[$routinePhaseName] = 0.0;
+                if (!isset($routinePhaseCounts[$routinePhaseName])) $routinePhaseCounts[$routinePhaseName] = 0;
+                $routinePhaseProfile[$routinePhaseName] += $now - $routinePhaseStarted;
+                $routinePhaseCounts[$routinePhaseName]++;
+            }
+            $routinePhaseStarted = 0.0;
+            $routinePhaseName = '';
             $elapsed = $now - $methodStarted;
             if (!isset($methodProfile[$methodName])) $methodProfile[$methodName] = 0.0;
             $methodProfile[$methodName] += $elapsed;
@@ -373,6 +397,10 @@ try {
             if (++$shown >= 25) break;
         }
         echo 'AOT_METHOD_TIMING_COUNT:' . count($methodProfile) . ';';
+        foreach ($routinePhaseProfile as $name => $seconds) {
+            echo 'AOT_ROUTINE_PHASE_TIMING:' . $seconds . ':' . $name . ':' .
+                ($routinePhaseCounts[$name] ?? 0) . ';';
+        }
         arsort($closureProfile, SORT_NUMERIC);
         $shown = 0;
         foreach ($closureProfile as $index => $seconds) {
