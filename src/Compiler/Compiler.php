@@ -5271,12 +5271,19 @@ final class Compiler
             $this->stmtTempDepth++;
             $this->currentTempBaseSlot = $baseSlot;
             $this->emitTempMarkTo($baseSlot);
-            if ($this->traceCb !== null) ($this->traceCb)('ST+' . get_class($stmt));
-            try {
+            // The statement try/finally exists only to balance optional
+            // diagnostic events. Keep the normal compiler path free of that
+            // exception-handling frame when statement tracing is disabled.
+            if ($this->traceCb === null) {
                 $this->compileStatement($stmt);
-            } finally {
-                // Keep diagnostic nesting balanced when statement emission throws.
-                if ($this->traceCb !== null) ($this->traceCb)('ST-');
+            } else {
+                ($this->traceCb)('ST+' . get_class($stmt));
+                try {
+                    $this->compileStatement($stmt);
+                } finally {
+                    // Keep diagnostic nesting balanced when statement emission throws.
+                    if ($this->traceCb !== null) ($this->traceCb)('ST-');
+                }
             }
             $this->emitTempRestoreTo($baseSlot);
             $this->currentTempBaseSlot = $oldBase;
