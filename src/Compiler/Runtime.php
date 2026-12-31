@@ -5747,6 +5747,9 @@ final class Runtime
         $asm->leaRip(X64::R9, '__aot_mem_total');
         $asm->movRFromMem0(X64::R11, X64::R9);
         $asm->addRR(X64::R11, X64::RCX);
+        $asm->jae('rt_alloc_total_store');
+        $asm->movImm(X64::R11, -1); // saturate the cumulative debug counter
+        $asm->label('rt_alloc_total_store');
         $asm->movMem0FromR(X64::R9, X64::R11);
         // Reallocatable blocks carry a 32-byte Runtime header before payload.
         // The OS allocator's own capacity header (ELF) remains below this one.
@@ -5861,6 +5864,9 @@ final class Runtime
             $asm->leaRip(X64::R9, '__aot_mem_total');
             $asm->movRFromMem0(X64::R11, X64::R9);
             $asm->addRR(X64::R11, X64::RCX);
+            $asm->jae('rt_alloc_bump_elf_total_store');
+            $asm->movImm(X64::R11, -1); // saturate the cumulative debug counter
+            $asm->label('rt_alloc_bump_elf_total_store');
             $asm->movMem0FromR(X64::R9, X64::R11);
             $asm->movRR(X64::R10, X64::RCX);
             $asm->addImm(X64::R10, 15);
@@ -6061,6 +6067,9 @@ final class Runtime
         $asm->leaRip(X64::R9, '__aot_mem_total');
         $asm->movRFromMem0(X64::R11, X64::R9);
         $asm->addRR(X64::R11, X64::RCX);
+        $asm->jae('rt_alloc_bump_pe_total_store');
+        $asm->movImm(X64::R11, -1); // saturate the cumulative debug counter
+        $asm->label('rt_alloc_bump_pe_total_store');
         $asm->movMem0FromR(X64::R9, X64::R11);
         $asm->movRR(X64::R10, X64::RCX);
         $asm->addImm(X64::R10, 15);
