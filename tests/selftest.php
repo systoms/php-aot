@@ -14079,9 +14079,14 @@ echo $data["count"], "|", $ra, $rb, "|";
 $cv = new ConditionVariable();
 $m2 = new Mutex();
 $got = [];
+$ready = 0;
 $m2->lock();
-$w = new Thread(function() use ($m2, $cv, &$got) {
+$w = new Thread(function() use ($m2, $cv, &$got, &$ready) {
     $m2->lock();
+    // Publish readiness while holding the mutex. The main thread must
+    // acquire this mutex before notifying, which guarantees wait() has
+    // registered the waiter and released the mutex.
+    $ready = $ready + 1;
     $ok = $cv->wait($m2);
     $got[] = $ok ? "W" : "n";
     $m2->unlock();
@@ -14089,7 +14094,7 @@ $w = new Thread(function() use ($m2, $cv, &$got) {
 });
 $w->start();
 $m2->unlock();
-Thread::sleep(3);
+while ($ready < 1) Thread::yieldNow();
 $m2->lock();
 $cv->notify();
 $m2->unlock();
