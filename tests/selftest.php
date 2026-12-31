@@ -970,6 +970,90 @@ function runBumpAllocatorRuntimeProbe(string $dir): void
 }
 
 /**
+ * Exercise deterministic allocator size-overflow failures without exhausting
+ * the host process. Failed realloc must leave its original allocation intact.
+ */
+function runAllocatorOverflowRuntimeProbe(string $dir): void
+{
+    $asm = new X64();
+    $data = new DataSection();
+    $data->add(str_repeat("\0", 8), '__aot_class_table');
+    $data->add(str_repeat("\0", 8), '__aot_class_props');
+    Runtime::emit($asm, $data, 'pe');
+
+    $asm->label('_start');
+    $asm->subImm(X64::RSP, 40);
+
+    // rt_alloc must reject payload + its 32-byte header wrapping around.
+    $asm->movImm(X64::RCX, -1);
+    $asm->call('rt_alloc');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->jne('alloc_overflow_fail_rt_alloc');
+
+    // The bump allocator must reject alignment rounding overflow as well.
+    $asm->movImm(X64::RCX, -1);
+    $asm->call('rt_alloc_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->jne('alloc_overflow_fail_bump');
+
+    // A failed realloc must preserve the original payload and its contents.
+    $asm->movImm(X64::RCX, 16);
+    $asm->call('rt_alloc');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('alloc_overflow_fail_setup');
+    $asm->movRR(X64::R12, X64::RAX);
+    $asm->movImm(X64::R10, 0x13579BDF);
+    $asm->movMem0FromR(X64::R12, X64::R10);
+    $asm->movRR(X64::RCX, X64::R12);
+    $asm->movImm(X64::RDX, 16);
+    $asm->movImm(X64::R8, -1);
+    $asm->call('rt_realloc');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->jne('alloc_overflow_fail_realloc_result');
+    $asm->movRFromMem0(X64::R10, X64::R12);
+    $asm->cmpImm(X64::R10, 0x13579BDF);
+    $asm->jne('alloc_overflow_fail_realloc_preserve');
+
+    $asm->zero(X64::RCX);
+    $asm->callIndirectRip('ExitProcess');
+    $asm->byte(0xCC);
+
+    $failures = [
+        'alloc_overflow_fail_rt_alloc' => 31,
+        'alloc_overflow_fail_bump' => 32,
+        'alloc_overflow_fail_setup' => 33,
+        'alloc_overflow_fail_realloc_result' => 34,
+        'alloc_overflow_fail_realloc_preserve' => 35,
+    ];
+    foreach ($failures as $label => $exitCode) {
+        $asm->label($label);
+        $asm->movImm(X64::RCX, $exitCode);
+        $asm->callIndirectRip('ExitProcess');
+        $asm->byte(0xCC);
+    }
+
+    $imports = Runtime::imports('pe');
+    $code = $asm->code();
+    $layout = PE::layout($imports, strlen($code));
+    $overrides = $layout['iatRvas'];
+    $dataBase = $layout['rdataRva'] + $layout['userDataOffset'];
+    foreach ($data->offsets() as $label => $offset) {
+        $overrides[$label] = $dataBase + $offset;
+    }
+    $asm->link(0x1000, $overrides);
+    $binary = PE::build($asm->code(), $imports, $data->blob(), $layout['iatRvas'], $asm->labels()['_start']);
+    $exe = $dir . '/allocator_overflow_probe.exe';
+    if (file_put_contents($exe, $binary) !== strlen($binary)) {
+        throw new RuntimeException('could not write allocator overflow probe executable');
+    }
+    $result = runExe($exe, 'pe');
+    @unlink($exe);
+    if ($result['code'] !== 0) {
+        throw new RuntimeException('allocator overflow runtime probe failed with exit code ' . $result['code']);
+    }
+}
+
+/**
  * Verify the Runtime's non-returning OOM path reaches the platform exit helper.
  */
 function runOomRuntimeProbe(string $dir): void
@@ -14663,6 +14747,9 @@ if ($selftestShard === 0 && $selftestTarget === 'pe') {
         $pass++;
         runOomRuntimeProbe($dir);
         echo "PASS  runtime_oom_exit_path\n";
+        $pass++;
+        runAllocatorOverflowRuntimeProbe($dir);
+        echo "PASS  allocator_overflow_failure_paths\n";
         $pass++;
     } catch (\Throwable $e) {
         echo "FAIL  bump_allocator_standalone_release: " . $e->getMessage() . "\n";
