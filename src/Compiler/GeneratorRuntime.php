@@ -1423,6 +1423,34 @@ final class GeneratorRuntime
         $asm->movRFromBp(X64::RAX, -56);
         $asm->cmpImm(X64::RAX, Value::NULL_);
         $asm->je('rt_gen_yf_send_old_released');
+        // The exception came while replacing a delegated inner slot. Mark both
+        // sides of the delegation as failed before unwinding, and invalidate
+        // all retained pairs so the resume barriers cannot release the same
+        // owners a second time.
+        $asm->movRFromBp(X64::R10, -16);
+        $asm->movImm(X64::R11, 3);
+        $asm->movMem32FromR(X64::R10, self::OFF_STATE, X64::R11);
+        $asm->zero(X64::R11);
+        $asm->movMem32FromR(X64::R10, self::OFF_BUSY, X64::R11);
+        $asm->movMem32FromR(X64::R10, self::OFF_HEAD, X64::R11);
+        $asm->movImm(X64::R11, 1);
+        $asm->movMem32FromR(X64::R10, self::OFF_ADV, X64::R11);
+        foreach ([self::OFF_CUR, self::OFF_KEY, self::OFF_SENT] as $off) {
+            $asm->movImm(X64::R11, Value::NULL_);
+            $asm->movMem32FromR(X64::R10, $off, X64::R11);
+        }
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movImm(X64::R11, 3);
+        $asm->movMem32FromR(X64::R10, self::OFF_STATE, X64::R11);
+        $asm->zero(X64::R11);
+        $asm->movMem32FromR(X64::R10, self::OFF_BUSY, X64::R11);
+        $asm->movMem32FromR(X64::R10, self::OFF_HEAD, X64::R11);
+        $asm->movImm(X64::R11, 1);
+        $asm->movMem32FromR(X64::R10, self::OFF_ADV, X64::R11);
+        foreach ([self::OFF_CUR, self::OFF_KEY, self::OFF_SENT] as $off) {
+            $asm->movImm(X64::R11, Value::NULL_);
+            $asm->movMem32FromR(X64::R10, $off, X64::R11);
+        }
         $asm->lea(X64::RCX, X64::RBP, -56);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_cleanup_rethrow_exc');
@@ -1459,6 +1487,31 @@ final class GeneratorRuntime
         $asm->movRFromBp(X64::RAX, -56);
         $asm->cmpImm(X64::RAX, Value::NULL_);
         $asm->je('rt_gen_yf_throw_old_released');
+        // Forwarded throw uses the same terminal ownership boundary as send.
+        $asm->movRFromBp(X64::R10, -16);
+        $asm->movImm(X64::R11, 3);
+        $asm->movMem32FromR(X64::R10, self::OFF_STATE, X64::R11);
+        $asm->zero(X64::R11);
+        $asm->movMem32FromR(X64::R10, self::OFF_BUSY, X64::R11);
+        $asm->movMem32FromR(X64::R10, self::OFF_HEAD, X64::R11);
+        $asm->movImm(X64::R11, 1);
+        $asm->movMem32FromR(X64::R10, self::OFF_ADV, X64::R11);
+        foreach ([self::OFF_CUR, self::OFF_KEY, self::OFF_SENT] as $off) {
+            $asm->movImm(X64::R11, Value::NULL_);
+            $asm->movMem32FromR(X64::R10, $off, X64::R11);
+        }
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movImm(X64::R11, 3);
+        $asm->movMem32FromR(X64::R10, self::OFF_STATE, X64::R11);
+        $asm->zero(X64::R11);
+        $asm->movMem32FromR(X64::R10, self::OFF_BUSY, X64::R11);
+        $asm->movMem32FromR(X64::R10, self::OFF_HEAD, X64::R11);
+        $asm->movImm(X64::R11, 1);
+        $asm->movMem32FromR(X64::R10, self::OFF_ADV, X64::R11);
+        foreach ([self::OFF_CUR, self::OFF_KEY, self::OFF_SENT] as $off) {
+            $asm->movImm(X64::R11, Value::NULL_);
+            $asm->movMem32FromR(X64::R10, $off, X64::R11);
+        }
         $asm->lea(X64::RCX, X64::RBP, -56);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_cleanup_rethrow_exc');
