@@ -998,7 +998,7 @@ function runAllocatorOverflowRuntimeProbe(string $dir): void
 
     // Cumulative requested-byte accounting must saturate, not wrap, on both allocators.
     $asm->leaRip(X64::R10, '__aot_mem_total');
-    $asm->movImm(X64::R11, -16);
+    $asm->movImm(X64::R11, 0x3FFFFFFFFFFFFFEF);
     $asm->movMem0FromR(X64::R10, X64::R11);
     $asm->movImm(X64::RCX, 32);
     $asm->call('rt_alloc');
@@ -1006,7 +1006,8 @@ function runAllocatorOverflowRuntimeProbe(string $dir): void
     $asm->je('alloc_overflow_fail_counter_alloc');
     $asm->leaRip(X64::R10, '__aot_mem_total');
     $asm->movRFromMem0(X64::R11, X64::R10);
-    $asm->cmpImm(X64::R11, -1);
+    $asm->movImm(X64::R10, 0x3FFFFFFFFFFFFFFF);
+    $asm->cmpRR(X64::R11, X64::R10);
     $asm->jne('alloc_overflow_fail_counter_alloc');
 
     $asm->movImm(X64::R11, -16);
@@ -1017,7 +1018,8 @@ function runAllocatorOverflowRuntimeProbe(string $dir): void
     $asm->je('alloc_overflow_fail_counter_bump');
     $asm->leaRip(X64::R10, '__aot_mem_total');
     $asm->movRFromMem0(X64::R11, X64::R10);
-    $asm->cmpImm(X64::R11, -1);
+    $asm->movImm(X64::R10, 0x3FFFFFFFFFFFFFFF);
+    $asm->cmpRR(X64::R11, X64::R10);
     $asm->jne('alloc_overflow_fail_counter_bump');
 
     // A failed realloc must preserve the original payload and its contents.
