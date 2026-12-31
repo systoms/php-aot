@@ -3940,14 +3940,30 @@ final class Runtime
         // Allocate the copy's entries buffer (capacity * 16).
         $asm->movRFromBp(X64::RCX, -48);
         $asm->shlImm(X64::RCX, 4);
-        $asm->leaRip(X64::R10, '__aot_cow_bytes');
-        $asm->movRFromMem0(X64::R11, X64::R10);
+        // These counters are exposed as tagged integers, so keep their raw
+        // values within the positive tagged-integer range instead of wrapping.
+        $asm->leaRip(X64::R9, '__aot_cow_bytes');
+        $asm->movRFromMem0(X64::R11, X64::R9);
         $asm->addRR(X64::R11, X64::RCX);
-        $asm->movMem0FromR(X64::R10, X64::R11);
-        $asm->leaRip(X64::R10, '__aot_cow_count');
-        $asm->movRFromMem0(X64::R11, X64::R10);
+        $asm->jb('rt_array_cow_bytes_saturate');
+        $asm->movImm(X64::R10, 0x3FFFFFFFFFFFFFFF);
+        $asm->cmpRR(X64::R11, X64::R10);
+        $asm->jbe('rt_array_cow_bytes_store');
+        $asm->label('rt_array_cow_bytes_saturate');
+        $asm->movImm(X64::R11, 0x3FFFFFFFFFFFFFFF);
+        $asm->label('rt_array_cow_bytes_store');
+        $asm->movMem0FromR(X64::R9, X64::R11);
+        $asm->leaRip(X64::R9, '__aot_cow_count');
+        $asm->movRFromMem0(X64::R11, X64::R9);
         $asm->addImm(X64::R11, 1);
-        $asm->movMem0FromR(X64::R10, X64::R11);
+        $asm->jb('rt_array_cow_count_saturate');
+        $asm->movImm(X64::R10, 0x3FFFFFFFFFFFFFFF);
+        $asm->cmpRR(X64::R11, X64::R10);
+        $asm->jbe('rt_array_cow_count_store');
+        $asm->label('rt_array_cow_count_saturate');
+        $asm->movImm(X64::R11, 0x3FFFFFFFFFFFFFFF);
+        $asm->label('rt_array_cow_count_store');
+        $asm->movMem0FromR(X64::R9, X64::R11);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc');
         $asm->addImm(X64::RSP, 32);

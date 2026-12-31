@@ -1022,6 +1022,45 @@ function runAllocatorOverflowRuntimeProbe(string $dir): void
     $asm->cmpRR(X64::R11, X64::R10);
     $asm->jne('alloc_overflow_fail_counter_bump');
 
+    // COW byte and event counters must saturate at the tagged-int ceiling.
+    $asm->movImm(X64::RCX, 64);
+    $asm->call('rt_alloc_bump');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('alloc_overflow_fail_cow_setup');
+    $asm->movRR(X64::R12, X64::RAX);             // synthetic old array header
+    $asm->movImm(X64::R10, Value::TYPE_ARRAY);
+    $asm->movMem0FromR(X64::R12, X64::R10);
+    $asm->zero(X64::R10);
+    $asm->movMem32FromR(X64::R12, 8, X64::R10); // count = 0
+    $asm->movImm(X64::R10, 2);
+    $asm->movMem32FromR(X64::R12, 16, X64::R10); // capacity = 2
+    $asm->zero(X64::R10);
+    $asm->movMem32FromR(X64::R12, 24, X64::R10); // entries = null (count is zero)
+    $asm->movMem32FromR(X64::R12, 32, X64::R10); // cursor
+    $asm->movImm(X64::R10, 2);
+    $asm->movMem32FromR(X64::R12, 40, X64::R10); // refs = 2, force COW
+    $asm->movMem32FromR(X64::R12, 48, X64::R10); // nextKey
+    $asm->leaRip(X64::R10, '__aot_cow_bytes');
+    $asm->movImm(X64::R11, 0x3FFFFFFFFFFFFFEF);
+    $asm->movMem0FromR(X64::R10, X64::R11);
+    $asm->leaRip(X64::R10, '__aot_cow_count');
+    $asm->movImm(X64::R11, 0x3FFFFFFFFFFFFFFF);
+    $asm->movMem0FromR(X64::R10, X64::R11);
+    $asm->movRR(X64::RCX, X64::R12);
+    $asm->call('rt_array_cow');
+    $asm->testRR(X64::RAX, X64::RAX);
+    $asm->je('alloc_overflow_fail_cow_setup');
+    $asm->leaRip(X64::R10, '__aot_cow_bytes');
+    $asm->movRFromMem0(X64::R11, X64::R10);
+    $asm->movImm(X64::R10, 0x3FFFFFFFFFFFFFFF);
+    $asm->cmpRR(X64::R11, X64::R10);
+    $asm->jne('alloc_overflow_fail_cow_bytes');
+    $asm->leaRip(X64::R10, '__aot_cow_count');
+    $asm->movRFromMem0(X64::R11, X64::R10);
+    $asm->movImm(X64::R10, 0x3FFFFFFFFFFFFFFF);
+    $asm->cmpRR(X64::R11, X64::R10);
+    $asm->jne('alloc_overflow_fail_cow_count');
+
     // A failed realloc must preserve the original payload and its contents.
     $asm->movImm(X64::RCX, 16);
     $asm->call('rt_alloc');
@@ -1052,6 +1091,9 @@ function runAllocatorOverflowRuntimeProbe(string $dir): void
         'alloc_overflow_fail_realloc_preserve' => 35,
         'alloc_overflow_fail_counter_alloc' => 36,
         'alloc_overflow_fail_counter_bump' => 37,
+        'alloc_overflow_fail_cow_setup' => 38,
+        'alloc_overflow_fail_cow_bytes' => 39,
+        'alloc_overflow_fail_cow_count' => 40,
     ];
     foreach ($failures as $label => $exitCode) {
         $asm->label($label);
