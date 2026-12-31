@@ -647,6 +647,8 @@ final class GeneratorRuntime
         $asm->subImm(X64::RSP, 96);
         $asm->movToBp(-8, X64::RCX);          // gen
         $asm->movToBp(-40, X64::RCX);         // gen survives barrier register restore
+        $asm->zero(X64::R10);
+        $asm->movToBp(-56, X64::R10);        // exceptional exit is not a normal close
 
         // A generator may not resume itself (directly or through a nested
         // call) while its body is active. Check before replacing the caller's
