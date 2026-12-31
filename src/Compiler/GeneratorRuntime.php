@@ -1755,9 +1755,11 @@ final class GeneratorRuntime
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
         // Keep locals below the Win64 32-byte outgoing shadow space.
-        $asm->subImm(X64::RSP, 48);
+        $asm->subImm(X64::RSP, 96);
         $asm->movToBp(-8, X64::RCX);
         $asm->movToBp(-16, X64::RDX);
+        $asm->movImm(X64::RAX, Value::NULL_);
+        $asm->movToBp(-48, X64::RAX);
         $asm->movRFromMem32(X64::RAX, X64::RCX, self::OFF_STATE);
         $asm->cmpImm(X64::RAX, 2);
         $asm->je('rt_gen_send_null');
@@ -1772,17 +1774,29 @@ final class GeneratorRuntime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_share');
         $asm->addImm(X64::RSP, 32);
-        // OFF_SENT owns the sent value. Release the previous owner before
-        // installing the newly shared value, preserving it across the call.
+        // Publish the new owner first, then release the detached old owner
+        // through the exception guard. A throwing finalizer cannot leave
+        // OFF_SENT pointing at an already-released value.
         $asm->movToBp(-24, X64::RAX);
         $asm->movRFromBp(X64::R10, -8);
-        $asm->movRFromMem32(X64::RCX, X64::R10, self::OFF_SENT);
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
-        $asm->addImm(X64::RSP, 32);
-        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromMem32(X64::RAX, X64::R10, self::OFF_SENT);
+        $asm->movToBp(-40, X64::RAX);
         $asm->movRFromBp(X64::RAX, -24);
         $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::RAX);
+        $asm->lea(X64::RCX, X64::RBP, -40);
+        $asm->lea(X64::RDX, X64::RBP, -48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release_slot_guard');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::RAX, -48);
+        $asm->cmpImm(X64::RAX, Value::NULL_);
+        $asm->je('rt_gen_send_fresh_old_released');
+        $asm->lea(X64::RCX, X64::RBP, -48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_rethrow_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
+        $asm->label('rt_gen_send_fresh_old_released');
         $asm->movRR(X64::RCX, X64::R10);
         $asm->zero(X64::R11);
         $asm->movMem32FromR(X64::RCX, self::OFF_ACTION, X64::R11);
@@ -1794,17 +1808,29 @@ final class GeneratorRuntime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_share');
         $asm->addImm(X64::RSP, 32);
-        // OFF_SENT owns the sent value. Release the previous owner before
-        // installing the newly shared value, preserving it across the call.
+        // Publish the new owner first, then release the detached old owner
+        // through the exception guard. A throwing finalizer cannot leave
+        // OFF_SENT pointing at an already-released value.
         $asm->movToBp(-24, X64::RAX);
         $asm->movRFromBp(X64::R10, -8);
-        $asm->movRFromMem32(X64::RCX, X64::R10, self::OFF_SENT);
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
-        $asm->addImm(X64::RSP, 32);
-        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromMem32(X64::RAX, X64::R10, self::OFF_SENT);
+        $asm->movToBp(-40, X64::RAX);
         $asm->movRFromBp(X64::RAX, -24);
         $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::RAX);
+        $asm->lea(X64::RCX, X64::RBP, -40);
+        $asm->lea(X64::RDX, X64::RBP, -48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release_slot_guard');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::RAX, -48);
+        $asm->cmpImm(X64::RAX, Value::NULL_);
+        $asm->je('rt_gen_send_suspended_old_released');
+        $asm->lea(X64::RCX, X64::RBP, -48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_rethrow_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
+        $asm->label('rt_gen_send_suspended_old_released');
         $asm->movRR(X64::RCX, X64::R10);
         $asm->zero(X64::R11);
         $asm->movMem32FromR(X64::RCX, self::OFF_ACTION, X64::R11);
@@ -1839,9 +1865,11 @@ final class GeneratorRuntime
         $asm->label('rt_gen_throw');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
-        $asm->subImm(X64::RSP, 48);
+        $asm->subImm(X64::RSP, 96);
         $asm->movToBp(-8, X64::RCX);
         $asm->movToBp(-16, X64::RDX);
+        $asm->movImm(X64::RAX, Value::NULL_);
+        $asm->movToBp(-48, X64::RAX);
         $asm->movRFromMem32(X64::RAX, X64::RCX, self::OFF_STATE);
         $asm->cmpImm(X64::RAX, 2);
         $asm->je('rt_gen_throw_propagate');
@@ -1860,13 +1888,26 @@ final class GeneratorRuntime
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-32, X64::RAX);
         $asm->movRFromBp(X64::R10, -8);
-        $asm->movRFromMem32(X64::RCX, X64::R10, self::OFF_SENT);
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
-        $asm->addImm(X64::RSP, 32);
-        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromMem32(X64::RAX, X64::R10, self::OFF_SENT);
+        $asm->movToBp(-40, X64::RAX);
         $asm->movRFromBp(X64::RAX, -32);
         $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::RAX);
+        // The incoming exception is now owned by OFF_SENT. Release the
+        // detached previous value through the destructor exception guard.
+        $asm->lea(X64::RCX, X64::RBP, -40);
+        $asm->lea(X64::RDX, X64::RBP, -48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release_slot_guard');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::RAX, -48);
+        $asm->cmpImm(X64::RAX, Value::NULL_);
+        $asm->je('rt_gen_throw_old_released');
+        $asm->lea(X64::RCX, X64::RBP, -48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_rethrow_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
+        $asm->label('rt_gen_throw_old_released');
         // rt_release clobbers RCX; restore the generator before touching
         // its action/primed fields below.
         $asm->movRR(X64::RCX, X64::R10);

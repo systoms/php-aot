@@ -6211,6 +6211,53 @@ try {
 echo $generator->current();
 SRC
 , 'D;caught:sent-finalizer;again', 0],
+    'generator_send_replacement_destructor_exception_is_guarded' => [<<<'SRC'
+<?php
+class GeneratorSendReplacementFinalizer {
+    public function __destruct() {
+        echo 'D;';
+        throw new Exception('send-finalizer');
+    }
+}
+function generatorSendReplacement() {
+    yield 'ready';
+    yield 'again';
+    yield 'last';
+}
+$generator = generatorSendReplacement();
+$generator->current();
+$generator->send(new GeneratorSendReplacementFinalizer());
+try {
+    $generator->send('replacement');
+} catch (Throwable $e) {
+    echo 'caught:' . $e->getMessage() . ';';
+}
+echo $generator->current();
+SRC
+, 'D;caught:send-finalizer;again', 0],
+    'generator_throw_replacement_destructor_exception_is_guarded' => [<<<'SRC'
+<?php
+class GeneratorThrowReplacementFinalizer {
+    public function __destruct() {
+        echo 'D;';
+        throw new Exception('throw-finalizer');
+    }
+}
+function generatorThrowReplacement() {
+    yield 'ready';
+    yield 'again';
+}
+$generator = generatorThrowReplacement();
+$generator->current();
+$generator->send(new GeneratorThrowReplacementFinalizer());
+try {
+    $generator->throw(new Exception('injected'));
+} catch (Throwable $e) {
+    echo 'caught:' . $e->getMessage() . ';';
+}
+echo $generator->current();
+SRC
+, 'D;caught:throw-finalizer;again', 0],
     'generator_stack_argument_object_preserves_identity' => ['<?php class GeneratorStackObjectBox { public $value = 1; } function yieldFifthObject($a, $b, $c, $d, $object) { yield $object; } $source = new GeneratorStackObjectBox(); $generator = yieldFifthObject(1, 2, 3, 4, $source); $source = new GeneratorStackObjectBox(); $source->value = 4; $returned = $generator->current(); $returned->value = 9; echo $source->value . "|" . $returned->value;', '4|9', 0],
     'generator_return_object_preserves_identity' => ['<?php class GeneratorReturnObjectBox { public $value = 1; } function returnObjectAfterYield() { yield "pause"; return new GeneratorReturnObjectBox(); } $generator = returnObjectAfterYield(); $generator->current(); $generator->next(); $returned = $generator->getReturn(); $returned->value = 8; echo $returned->value . "|" . ($generator->valid() ? "Y" : "N");', '8|N', 0],
     'generator_current_array_result_is_value' => ['<?php function currentArrayValue() { yield [1, 2]; } $generator = currentArrayValue(); $generator->current()[0] = 9; echo $generator->current()[0];', '1', 0],
