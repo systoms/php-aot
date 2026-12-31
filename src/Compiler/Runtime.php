@@ -3946,22 +3946,26 @@ final class Runtime
         $asm->movRFromMem0(X64::R11, X64::R9);
         $asm->addRR(X64::R11, X64::RCX);
         $asm->jb('rt_array_cow_bytes_saturate');
-        $asm->movImm(X64::R10, 0x3FFFFFFFFFFFFFFF);
+        $asm->movImm(X64::R10, -1);
+        $asm->shrImm(X64::R10, 2); // largest positive tagged-integer payload
         $asm->cmpRR(X64::R11, X64::R10);
         $asm->jbe('rt_array_cow_bytes_store');
         $asm->label('rt_array_cow_bytes_saturate');
-        $asm->movImm(X64::R11, 0x3FFFFFFFFFFFFFFF);
+        $asm->movImm(X64::R11, -1);
+        $asm->shrImm(X64::R11, 2); // largest positive tagged-integer payload
         $asm->label('rt_array_cow_bytes_store');
         $asm->movMem0FromR(X64::R9, X64::R11);
         $asm->leaRip(X64::R9, '__aot_cow_count');
         $asm->movRFromMem0(X64::R11, X64::R9);
         $asm->addImm(X64::R11, 1);
         $asm->jb('rt_array_cow_count_saturate');
-        $asm->movImm(X64::R10, 0x3FFFFFFFFFFFFFFF);
+        $asm->movImm(X64::R10, -1);
+        $asm->shrImm(X64::R10, 2); // largest positive tagged-integer payload
         $asm->cmpRR(X64::R11, X64::R10);
         $asm->jbe('rt_array_cow_count_store');
         $asm->label('rt_array_cow_count_saturate');
-        $asm->movImm(X64::R11, 0x3FFFFFFFFFFFFFFF);
+        $asm->movImm(X64::R11, -1);
+        $asm->shrImm(X64::R11, 2); // largest positive tagged-integer payload
         $asm->label('rt_array_cow_count_store');
         $asm->movMem0FromR(X64::R9, X64::R11);
         $asm->subImm(X64::RSP, 32);
@@ -5764,11 +5768,13 @@ final class Runtime
         $asm->movRFromMem0(X64::R11, X64::R9);
         $asm->addRR(X64::R11, X64::RCX);
         $asm->jb('rt_alloc_total_saturate_1');
-        $asm->movImm(X64::R10, 0x3FFFFFFFFFFFFFFF);
+        $asm->movImm(X64::R10, -1);
+        $asm->shrImm(X64::R10, 2); // largest positive tagged-integer payload
         $asm->cmpRR(X64::R11, X64::R10);
         $asm->jbe('rt_alloc_total_store');
         $asm->label('rt_alloc_total_saturate_1');
-        $asm->movImm(X64::R11, 0x3FFFFFFFFFFFFFFF);
+        $asm->movImm(X64::R11, -1);
+        $asm->shrImm(X64::R11, 2); // largest positive tagged-integer payload
         $asm->label('rt_alloc_total_store');
         $asm->movMem0FromR(X64::R9, X64::R11);
         // Reallocatable blocks carry a 32-byte Runtime header before payload.
@@ -5889,7 +5895,8 @@ final class Runtime
             $asm->cmpRR(X64::R11, X64::R10);
             $asm->jbe('rt_alloc_bump_elf_total_store');
             $asm->label('rt_alloc_total_saturate_2');
-            $asm->movImm(X64::R11, 0x3FFFFFFFFFFFFFFF);
+            $asm->movImm(X64::R11, -1);
+        $asm->shrImm(X64::R11, 2); // largest positive tagged-integer payload
             $asm->label('rt_alloc_bump_elf_total_store');
             $asm->movMem0FromR(X64::R9, X64::R11);
             $asm->movRR(X64::R10, X64::RCX);
@@ -6092,11 +6099,13 @@ final class Runtime
         $asm->movRFromMem0(X64::R11, X64::R9);
         $asm->addRR(X64::R11, X64::RCX);
         $asm->jb('rt_alloc_total_saturate_3');
-        $asm->movImm(X64::R10, 0x3FFFFFFFFFFFFFFF);
+        $asm->movImm(X64::R10, -1);
+        $asm->shrImm(X64::R10, 2); // largest positive tagged-integer payload
         $asm->cmpRR(X64::R11, X64::R10);
         $asm->jbe('rt_alloc_bump_pe_total_store');
         $asm->label('rt_alloc_total_saturate_3');
-        $asm->movImm(X64::R11, 0x3FFFFFFFFFFFFFFF);
+        $asm->movImm(X64::R11, -1);
+        $asm->shrImm(X64::R11, 2); // largest positive tagged-integer payload
         $asm->label('rt_alloc_bump_pe_total_store');
         $asm->movMem0FromR(X64::R9, X64::R11);
         $asm->movRR(X64::R10, X64::RCX);
