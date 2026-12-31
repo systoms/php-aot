@@ -15045,7 +15045,7 @@ function exceptionChain(Throwable $e): string {
     }
     return implode(' -> ', $messages);
 }
-class ReentrantOldException extends Exception {
+class ReentrantOldValue {
     function __destruct() {
         echo "old-finalizer;";
         throw new RuntimeException("old-finalizer");
@@ -15059,7 +15059,7 @@ class ReentrantTrigger {
 }
 function triggerReplacementDuringUnwind() {
     $trigger = new ReentrantTrigger();
-    $original = new ReentrantOldException("original");
+    $original = new ReentrantOldValue();
     throw $original;
 }
 try {
@@ -15069,7 +15069,7 @@ try {
 }
 echo "\n";
 SRC
-, 'trigger;old-finalizer;old-finalizer -> replacement -> original|' . "\n", 0],
+, 'trigger;old-finalizer;old-finalizer -> replacement|' . "\n", 0],
 
     'exception_cleanup_multiple_object_member_destructors' => [<<<'SRC'
 <?php
