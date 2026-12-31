@@ -67,14 +67,43 @@ jobs:
             $stdout = Join-Path $env:RUNNER_TEMP "selftest-$i.stdout.log"
             $stderr = Join-Path $env:RUNNER_TEMP "selftest-$i.stderr.log"
             $process = Start-Process -FilePath $php -ArgumentList @('tests/selftest.php', "--shard=$i/$shardCount") -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-            $workers += [pscustomobject]@{ Index = $i; Process = $process; Stdout = $stdout; Stderr = $stderr }
+            $workers += [pscustomobject]@{ Index = $i; Process = $process; Stdout = $stdout; Stderr = $stderr; StartedAt = Get-Date; TimedOut = $false }
           }
+          # Bound every worker independently. A hung native fixture must not
+          # keep the Windows job alive until the hosted-runner cancellation.
+          $timeoutSeconds = 1200
           $failed = $false
+          while ($true) {
+            $running = $false
+            foreach ($worker in $workers) {
+              if ($worker.Process.HasExited) { continue }
+              $running = $true
+              $elapsed = ((Get-Date) - $worker.StartedAt).TotalSeconds
+              if ($elapsed -lt $timeoutSeconds) { continue }
+
+              Write-Error "Self-test shard $($worker.Index + 1)/$shardCount exceeded the $timeoutSeconds-second timeout (elapsed: $([int]$elapsed)s)."
+              try {
+                $worker.Process.Kill($true)
+              } catch {
+                try { $worker.Process.Kill() } catch {
+                  throw "Could not terminate timed-out self-test shard $($worker.Index + 1): $($_.Exception.Message)"
+                }
+              }
+              if (-not $worker.Process.WaitForExit(10000)) {
+                throw "Timed-out self-test shard $($worker.Index + 1) did not exit after termination."
+              }
+              $worker.TimedOut = $true
+              $failed = $true
+            }
+            if (-not $running) { break }
+            Start-Sleep -Seconds 2
+          }
+
           foreach ($worker in $workers) {
-            $worker.Process.WaitForExit()
             Write-Host "=== Self-test shard $($worker.Index + 1)/$shardCount ==="
             if (Test-Path $worker.Stdout) { Get-Content -LiteralPath $worker.Stdout }
             if (Test-Path $worker.Stderr) { Get-Content -LiteralPath $worker.Stderr }
+            if ($worker.TimedOut) { continue }
             if ($worker.Process.ExitCode -ne 0) {
               Write-Error "Self-test shard $($worker.Index + 1) failed with exit code $($worker.Process.ExitCode)."
               $failed = $true
