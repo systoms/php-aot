@@ -1032,11 +1032,13 @@ final class GeneratorRuntime
         $asm->label('rt_gen_yield_core');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
-        $asm->subImm(X64::RSP, 96);
+        $asm->subImm(X64::RSP, 128);
         $asm->movToBp(-8, X64::RCX);
         $asm->movToBp(-16, X64::RDX);
         $asm->movToBp(-24, X64::R8);
         $asm->movToBp(-32, X64::R9);     // 0 normal / 1 raw / 2 delegate
+        $asm->movImm(X64::RAX, Value::NULL_);
+        $asm->movToBp(-56, X64::RAX);    // saved slot-release exception
 
         // A generator being force-closed cannot execute a new yield from its
         // finally blocks; report the same error PHP uses for this case.
