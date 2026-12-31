@@ -11816,6 +11816,26 @@ $g = cDone(); $g->current(); $g->next(); $g->close(); echo $g->getReturn();
 SRC
 , 'F:N|1,FIN;7,|CF;|I;O;|L;M;R;l,m,r|TF;caught:boom;F;no2;|9', 0],
 
+    'exception_handler_restore_after_repeated_unwind' => [<<<'SRC'
+<?php
+function handlerProbe($i) {
+    try {
+        try {
+            throw new Exception((string) $i);
+        } finally {
+            $scratch = [str_repeat("x", 96), [1, 2, 3]];
+            unset($scratch);
+        }
+    } catch (Exception $e) {
+        return (int) $e->getMessage();
+    }
+}
+$total = 0;
+for ($i = 0; $i < 32; $i++) $total += handlerProbe($i);
+echo $total, "|done";
+SRC
+, '496|done', 0],
+
     'object_destructor_lifecycle' => [<<<'SRC'
 <?php
 class D { public $n; public $child; function __construct($n){$this->n = $n;} function __destruct(){ echo "D(",$this->n,");"; } }

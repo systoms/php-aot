@@ -480,13 +480,33 @@ final class Runtime
         $asm->movRFromMem32(X64::RDX, X64::R10, Value::HANDLER_PREV_OFFSET); // prev
         $asm->movMem0FromR(X64::R11, X64::RDX);
 
-        // Release a heap try-handler node before restoring callee state.
-        // Save the node and target across the call; stack frame handlers and
-        // generator barrier nodes (aux != 2) are kept.
+        // Copy the complete unwind context to this stack frame before
+        // releasing the heap node. rt_free_bump may return the node's entire
+        // chunk to the OS, so no node field may be read after that call.
+        // Keep 32 bytes of ABI shadow space and use an allocation size that
+        // preserves the required 16-byte call-site alignment on both targets.
+        $asm->subImm(X64::RSP, 120);
         $asm->movRFromMem32(X64::RAX, X64::R10, Value::HANDLER_TARGET_OFFSET);
-        $asm->subImm(X64::RSP, 56);
-        $asm->movToRsp(32, X64::R10);
+        $asm->movToRsp(32, X64::RAX);
+        $asm->movRFromMem32(X64::RAX, X64::R10, Value::HANDLER_SAVED_R12_OFFSET);
         $asm->movToRsp(40, X64::RAX);
+        $asm->movRFromMem32(X64::RAX, X64::R10, Value::HANDLER_SAVED_R13_OFFSET);
+        $asm->movToRsp(48, X64::RAX);
+        $asm->movRFromMem32(X64::RAX, X64::R10, Value::HANDLER_SAVED_R14_OFFSET);
+        $asm->movToRsp(56, X64::RAX);
+        $asm->movRFromMem32(X64::RAX, X64::R10, Value::HANDLER_SAVED_R15_OFFSET);
+        $asm->movToRsp(64, X64::RAX);
+        $asm->movRFromMem32(X64::RAX, X64::R10, Value::HANDLER_SAVED_RBX_OFFSET);
+        $asm->movToRsp(72, X64::RAX);
+        $asm->movRFromMem32(X64::RAX, X64::R10, Value::HANDLER_SAVED_RSI_OFFSET);
+        $asm->movToRsp(80, X64::RAX);
+        $asm->movRFromMem32(X64::RAX, X64::R10, Value::HANDLER_SAVED_RDI_OFFSET);
+        $asm->movToRsp(88, X64::RAX);
+        $asm->movRFromMem32(X64::RAX, X64::R10, Value::HANDLER_SAVED_RBP_OFFSET);
+        $asm->movToRsp(96, X64::RAX);
+        $asm->movRFromMem32(X64::RAX, X64::R10, Value::HANDLER_SAVED_RSP_OFFSET);
+        $asm->movToRsp(104, X64::RAX);
+
         $asm->movR32FromMem32(X64::RDX, X64::R10, -32);
         $asm->movImm(X64::R11, 0x42554D50);
         $asm->cmpRR(X64::RDX, X64::R11);
@@ -496,20 +516,20 @@ final class Runtime
         $asm->jne('rt_throw_node_skip');
         $asm->movRR(X64::RCX, X64::R10);
         $asm->call('rt_free_bump');
-        $asm->label('rt_throw_node_skip');
-        $asm->movRFromRsp(X64::R10, 32);
-        $asm->movRFromRsp(X64::RAX, 40);
 
-        // Restore callee-saved registers and frame pointers from the node.
-        $asm->movRFromMem32(X64::R12, X64::R10, Value::HANDLER_SAVED_R12_OFFSET);
-        $asm->movRFromMem32(X64::R13, X64::R10, Value::HANDLER_SAVED_R13_OFFSET);
-        $asm->movRFromMem32(X64::R14, X64::R10, Value::HANDLER_SAVED_R14_OFFSET);
-        $asm->movRFromMem32(X64::R15, X64::R10, Value::HANDLER_SAVED_R15_OFFSET);
-        $asm->movRFromMem32(X64::RBX, X64::R10, Value::HANDLER_SAVED_RBX_OFFSET);
-        $asm->movRFromMem32(X64::RSI, X64::R10, Value::HANDLER_SAVED_RSI_OFFSET);
-        $asm->movRFromMem32(X64::RDI, X64::R10, Value::HANDLER_SAVED_RDI_OFFSET);
-        $asm->movRFromMem32(X64::RBP, X64::R10, Value::HANDLER_SAVED_RBP_OFFSET);
-        $asm->movRFromMem32(X64::RSP, X64::R10, Value::HANDLER_SAVED_RSP_OFFSET);
+        $asm->label('rt_throw_node_skip');
+        // From here onward the node may already be unmapped. Restore only
+        // from the stack-resident snapshot, loading RSP last.
+        $asm->movRFromRsp(X64::RAX, 32);
+        $asm->movRFromRsp(X64::R12, 40);
+        $asm->movRFromRsp(X64::R13, 48);
+        $asm->movRFromRsp(X64::R14, 56);
+        $asm->movRFromRsp(X64::R15, 64);
+        $asm->movRFromRsp(X64::RBX, 72);
+        $asm->movRFromRsp(X64::RSI, 80);
+        $asm->movRFromRsp(X64::RDI, 88);
+        $asm->movRFromRsp(X64::RBP, 96);
+        $asm->movRFromRsp(X64::RSP, 104);
         $asm->jmpReg(X64::RAX);
 
         $asm->label('rt_throw_uncaught');
