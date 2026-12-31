@@ -680,7 +680,7 @@ function runExe(
     global $selftestTimingEnabled;
     $phaseStartedAt = $selftestTimingEnabled ? microtime(true) : 0.0;
     if ($timeoutSeconds <= 0) {
-        throw new \\InvalidArgumentException('runExe timeout must be greater than zero');
+        throw new \InvalidArgumentException('runExe timeout must be greater than zero');
     }
     if ($target === 'elf') {
         @chmod($exePath, 0755);
@@ -694,7 +694,7 @@ function runExe(
     }
     $outHandle = fopen($outFile, 'wb');
     if ($outHandle === false) {
-        throw new \\RuntimeException("could not open output file {$outFile}");
+        throw new \RuntimeException("could not open output file {$outFile}");
     }
     $desc = [0 => ['pipe', 'r'], 1 => $outHandle, 2 => $outHandle];
     $pipes = [];
@@ -702,7 +702,7 @@ function runExe(
     if (!is_resource($proc)) {
         fclose($outHandle);
         @unlink($outFile);
-        throw new \\RuntimeException("could not launch {$exePath}");
+        throw new \RuntimeException("could not launch {$exePath}");
     }
     fclose($pipes[0]);
 
@@ -741,7 +741,7 @@ function runExe(
     $out = is_file($outFile) ? file_get_contents($outFile) : '';
     @unlink($outFile);
     if ($timedOut) {
-        throw new \\RuntimeException(
+        throw new \RuntimeException(
             sprintf('native fixture timed out after %.3fs: %s', $timeoutSeconds, $exePath)
         );
     }
