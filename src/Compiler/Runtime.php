@@ -5891,12 +5891,13 @@ final class Runtime
             $asm->movRFromMem0(X64::R11, X64::R9);
             $asm->addRR(X64::R11, X64::RCX);
             $asm->jb('rt_alloc_total_saturate_2');
-            $asm->movImm(X64::R10, 0x3FFFFFFFFFFFFFFF);
+            $asm->movImm(X64::R10, -1);
+            $asm->shrImm(X64::R10, 2); // largest positive tagged-integer payload
             $asm->cmpRR(X64::R11, X64::R10);
             $asm->jbe('rt_alloc_bump_elf_total_store');
             $asm->label('rt_alloc_total_saturate_2');
             $asm->movImm(X64::R11, -1);
-        $asm->shrImm(X64::R11, 2); // largest positive tagged-integer payload
+            $asm->shrImm(X64::R11, 2); // largest positive tagged-integer payload
             $asm->label('rt_alloc_bump_elf_total_store');
             $asm->movMem0FromR(X64::R9, X64::R11);
             $asm->movRR(X64::R10, X64::RCX);
