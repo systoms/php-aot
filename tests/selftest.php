@@ -11877,6 +11877,28 @@ echo $alias[0] . ":" . $alias[1] . ":" . $copy[0] . ":" . $copy[1];
 SRC
 , '1,1:7:1:2|1,1:7:1:2', 0],
 
+    'generator_completion_yield_destructor_exception_releases_slot_once' => [<<<'SRC'
+<?php
+class CompletionYieldDestructor {
+    function __destruct() {
+        echo "D;";
+        throw new Exception("yield-finalizer");
+    }
+}
+function completionYieldDestructor() {
+    yield new CompletionYieldDestructor();
+}
+$generator = completionYieldDestructor();
+$generator->current();
+try {
+    $generator->next();
+} catch (Exception $exception) {
+    echo "caught:", $exception->getMessage(), ";";
+}
+echo $generator->valid() ? "T" : "F";
+SRC
+, 'D;caught:yield-finalizer;F', 0],
+
     'generator_close_semantics' => [<<<'SRC'
 <?php
 function cCreated(){ try { yield 1; } finally { echo "NO;"; } }

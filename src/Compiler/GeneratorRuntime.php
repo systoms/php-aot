@@ -981,28 +981,17 @@ final class GeneratorRuntime
 
         // A completed generator no longer exposes current()/key(); drop the
         // retained yield-slot owners instead of keeping the last pair alive.
-        $asm->movRFromMem32(X64::RCX, X64::R13, self::OFF_CUR);
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
-        $asm->addImm(X64::RSP, 32);
-        $asm->movImm(X64::RAX, Value::NULL_);
-        $asm->movMem32FromR(X64::R13, self::OFF_CUR, X64::RAX);
-        $asm->movRFromMem32(X64::RCX, X64::R13, self::OFF_KEY);
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
-        $asm->addImm(X64::RSP, 32);
-        $asm->movImm(X64::RAX, Value::NULL_);
-        $asm->movMem32FromR(X64::R13, self::OFF_KEY, X64::RAX);
-
-        // A completed generator cannot consume another send()/throw() value.
-        // Drop the owning sent slot as part of terminal cleanup so retained
-        // strings/arrays/exceptions do not outlive the generator's execution.
-        $asm->movRFromMem32(X64::RCX, X64::R13, self::OFF_SENT);
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
-        $asm->addImm(X64::RSP, 32);
-        $asm->movImm(X64::RAX, Value::NULL_);
-        $asm->movMem32FromR(X64::R13, self::OFF_SENT, X64::RAX);
+        // Clear each owning slot before releasing it. If a yielded value's
+        // destructor throws, the resume barrier performs exceptional cleanup;
+        // leaving the old pointer in the slot would release that owner twice.
+        foreach ([self::OFF_CUR, self::OFF_KEY, self::OFF_SENT] as $off) {
+            $asm->movRFromMem32(X64::RCX, X64::R13, $off);
+            $asm->movImm(X64::RAX, Value::NULL_);
+            $asm->movMem32FromR(X64::R13, $off, X64::RAX);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_release');
+            $asm->addImm(X64::RSP, 32);
+        }
 
         $asm->movImm(X64::R10, 2);
         $asm->movMem32FromR(X64::R13, self::OFF_STATE, X64::R10);
