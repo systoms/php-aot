@@ -689,36 +689,41 @@ final class Runtime
     {
         $asm->label('rt_throw');
         // The pending-exception cell owns one reference to a thrown managed
-        // value so unwinding frames can safely release their own slots before
-        // a catch clause binds the exception. Rethrowing the same pointer is a
-        // no-op; replacing a different pending exception chains the old one
-        // as Throwable::previous and releases the old pending owner.
+        // value. Chain the old pending exception first, then publish the new
+        // owner BEFORE releasing the old one: releasing an exception can run
+        // user __destruct code, which may throw and re-enter rt_throw.
         $asm->leaRip(X64::R10, '__aot_exc');
-        $asm->movRFromMem0(X64::R11, X64::R10);   // previous pending value
+        $asm->movRFromMem0(X64::R11, X64::R10);
         $asm->cmpRR(X64::R11, X64::RCX);
         $asm->je('rt_throw_store');
-        $asm->movToRsp(8, X64::RCX);              // preserve new value in shadow space
-        $asm->movToRsp(16, X64::R11);             // preserve old pending value
+        $asm->movToRsp(8, X64::RCX);              // new value
+        $asm->movToRsp(16, X64::R11);             // old pending owner
         $asm->movRFromRsp(X64::RCX, 8);
         $asm->movRFromRsp(X64::RDX, 16);
         $asm->subImm(X64::RSP, 40);
         $asm->call('rt_exception_set_previous');
         $asm->addImm(X64::RSP, 40);
-        $asm->movRFromRsp(X64::RCX, 16);
-        $asm->subImm(X64::RSP, 40);
-        $asm->call('rt_release');
-        $asm->addImm(X64::RSP, 40);
+        // Acquire the new pending owner before dropping the old owner.
         $asm->movRFromRsp(X64::RCX, 8);
         $asm->subImm(X64::RSP, 40);
         $asm->call('rt_share');
         $asm->addImm(X64::RSP, 40);
-        $asm->movRFromRsp(X64::RCX, 8);
+        $asm->movRFromRsp(X64::R11, 8);
         $asm->leaRip(X64::R10, '__aot_exc');
-        $asm->jmp('rt_throw_store');
-        // rt_throw_take(RCX=value): adopt an existing caller-owned reference
-        // into the pending-exception cell, replacing (and releasing) the old
-        // pending value without acquiring another owner. Used when a finally
-        // block rethrows the exception it saved before running.
+        $asm->movMem0FromR(X64::R10, X64::R11);
+        // Any exception raised by the old value's finalizer now replaces the
+        // published new exception and chains it as Throwable::previous.
+        $asm->movRFromRsp(X64::RCX, 16);
+        $asm->subImm(X64::RSP, 40);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 40);
+        $asm->leaRip(X64::R10, '__aot_exc');
+        $asm->movRFromMem0(X64::RCX, X64::R10);
+        $asm->jmp('rt_throw_dispatch');
+
+        // Adopt an existing caller-owned reference as the pending owner.
+        // Publish it before releasing the old pending value for the same
+        // finalizer-reentrancy reason as rt_throw; do not add a reference.
         $asm->label('rt_throw_take');
         $asm->leaRip(X64::R10, '__aot_exc');
         $asm->movRFromMem0(X64::R11, X64::R10);
@@ -729,14 +734,20 @@ final class Runtime
         $asm->subImm(X64::RSP, 40);
         $asm->call('rt_exception_set_previous');
         $asm->addImm(X64::RSP, 40);
+        $asm->movRFromRsp(X64::R11, 8);
+        $asm->leaRip(X64::R10, '__aot_exc');
+        $asm->movMem0FromR(X64::R10, X64::R11);
         $asm->movRFromRsp(X64::RCX, 16);
         $asm->subImm(X64::RSP, 40);
         $asm->call('rt_release');
         $asm->addImm(X64::RSP, 40);
-        $asm->movRFromRsp(X64::RCX, 8);
         $asm->leaRip(X64::R10, '__aot_exc');
+        $asm->movRFromMem0(X64::RCX, X64::R10);
+        $asm->jmp('rt_throw_dispatch');
+
         $asm->label('rt_throw_store');
-        $asm->movMem0FromR(X64::R10, X64::RCX); // save thrown value
+        $asm->movMem0FromR(X64::R10, X64::RCX); // same pending value
+        $asm->label('rt_throw_dispatch');
         $asm->leaRip(X64::R11, '__aot_handler_head');
         $asm->movRFromMem0(X64::R10, X64::R11); // node
         $asm->testRR(X64::R10, X64::R10);
