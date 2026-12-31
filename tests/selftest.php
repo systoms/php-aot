@@ -11420,8 +11420,7 @@ class YieldFromSendFinalizer {
     }
 }
 function yieldFromSendInner() {
-    $received = yield 'ready';
-    unset($received);
+    yield 'ready';
     yield 'after';
 }
 function yieldFromSendOuter($inner) { yield from $inner; }
@@ -11447,8 +11446,7 @@ class YieldFromThrowFinalizer {
     }
 }
 function yieldFromThrowInner() {
-    $received = yield 'ready';
-    unset($received);
+    yield 'ready';
     yield 'after';
 }
 function yieldFromThrowOuter($inner) { yield from $inner; }
