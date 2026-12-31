@@ -1689,8 +1689,10 @@ final class GeneratorRuntime
         $asm->label('rt_gen_next');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
-        $asm->subImm(X64::RSP, 32);
+        $asm->subImm(X64::RSP, 48);
         $asm->movToBp(-8, X64::RCX);
+        $asm->movImm(X64::RAX, Value::NULL_);
+        $asm->movToBp(-16, X64::RAX);            // saved destructor exception
         $asm->movRFromMem32(X64::RAX, X64::RCX, self::OFF_STATE);
         $asm->cmpImm(X64::RAX, 2);
         $asm->je('rt_gen_next_null');
@@ -1713,16 +1715,25 @@ final class GeneratorRuntime
         $asm->cmpImm(X64::RAX, 1);
         $asm->jne('rt_gen_next_null');
         $asm->label('rt_gen_next_suspended');
-        // next() discards the previous send()/throw() result. Release the
-        // generator-owned sent slot before clearing it for a normal resume.
+        // next() discards the previous send()/throw() result. Clear the
+        // owning slot before releasing it so a throwing destructor cannot
+        // make the resume barrier release the same owner a second time.
         $asm->movRFromBp(X64::R10, -8);
-        $asm->movRFromMem32(X64::RCX, X64::R10, self::OFF_SENT);
+        $asm->lea(X64::RCX, X64::R10, self::OFF_SENT);
+        $asm->lea(X64::RDX, X64::RBP, -16);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
+        $asm->call('rt_release_slot_guard');
         $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::R10, -16);
+        $asm->cmpImm(X64::R10, Value::NULL_);
+        $asm->je('rt_gen_next_sent_released');
+        $asm->lea(X64::RCX, X64::RBP, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_rethrow_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
+        $asm->label('rt_gen_next_sent_released');
         $asm->movRFromBp(X64::RCX, -8);
-        $asm->movImm(X64::RAX, Value::NULL_);
-        $asm->movMem32FromR(X64::RCX, self::OFF_SENT, X64::RAX);
         $asm->zero(X64::RAX);
         $asm->movMem32FromR(X64::RCX, self::OFF_ACTION, X64::RAX);
         $asm->movImm(X64::RAX, 1);

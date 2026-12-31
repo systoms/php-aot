@@ -6188,6 +6188,29 @@ SRC
     'object_parameter_return_alias_survives_local_overwrite' => ['<?php class ObjectTransferBox { public $value = 1; } function passObjectThrough($value) { $alias = $value; $value = new ObjectTransferBox(); $value->value = 2; return $alias; } $source = new ObjectTransferBox(); $returned = passObjectThrough($source); $source = new ObjectTransferBox(); $returned->value = 9; echo $source->value . "|" . $returned->value;', '1|9', 0],
     'generator_object_parameter_yield_preserves_identity' => ['<?php class GeneratorObjectTransferBox { public $value = 1; } function yieldObjectTransfer($object) { yield $object; } $source = new GeneratorObjectTransferBox(); $generator = yieldObjectTransfer($source); $source = new GeneratorObjectTransferBox(); $source->value = 4; $returned = $generator->current(); $returned->value = 9; echo $source->value . "|" . $returned->value;', '4|9', 0],
     'generator_send_object_preserves_identity_across_resume' => ['<?php class GeneratorSentObjectBox { public $value = 1; } function receiveSentObject() { $received = yield "ready"; yield $received; } $source = new GeneratorSentObjectBox(); $generator = receiveSentObject(); $generator->current(); $returned = $generator->send($source); $source = new GeneratorSentObjectBox(); $source->value = 4; $returned->value = 9; echo $source->value . "|" . $returned->value;', '4|9', 0],
+    'generator_next_sent_destructor_exception_clears_slot_before_release' => [<<<'SRC'
+<?php
+class GeneratorNextSentFinalizer {
+    public function __destruct() {
+        echo 'D;';
+        throw new Exception('sent-finalizer');
+    }
+}
+function generatorNextDropsSentValue() {
+    yield 'ready';
+    yield 'again';
+}
+$generator = generatorNextDropsSentValue();
+$generator->current();
+$generator->send(new GeneratorNextSentFinalizer());
+try {
+    $generator->next();
+} catch (Throwable $e) {
+    echo 'caught:' . $e->getMessage() . ';';
+}
+echo $generator->current();
+SRC
+, 'D;caught:sent-finalizer;again', 0],
     'generator_stack_argument_object_preserves_identity' => ['<?php class GeneratorStackObjectBox { public $value = 1; } function yieldFifthObject($a, $b, $c, $d, $object) { yield $object; } $source = new GeneratorStackObjectBox(); $generator = yieldFifthObject(1, 2, 3, 4, $source); $source = new GeneratorStackObjectBox(); $source->value = 4; $returned = $generator->current(); $returned->value = 9; echo $source->value . "|" . $returned->value;', '4|9', 0],
     'generator_return_object_preserves_identity' => ['<?php class GeneratorReturnObjectBox { public $value = 1; } function returnObjectAfterYield() { yield "pause"; return new GeneratorReturnObjectBox(); } $generator = returnObjectAfterYield(); $generator->current(); $generator->next(); $returned = $generator->getReturn(); $returned->value = 8; echo $returned->value . "|" . ($generator->valid() ? "Y" : "N");', '8|N', 0],
     'generator_current_array_result_is_value' => ['<?php function currentArrayValue() { yield [1, 2]; } $generator = currentArrayValue(); $generator->current()[0] = 9; echo $generator->current()[0];', '1', 0],
