@@ -747,7 +747,7 @@ function runExe(
     }
     $code = $exitCode ?? $closeCode;
     // Normalize CRLF to LF for portable comparison.
-    $out = str_replace("\\r\\n", "\\n", $out);
+    $out = str_replace("\r\n", "\n", $out);
     recordSelftestPhase('native_execution', $phaseStartedAt);
     return ['out' => $out, 'code' => $code];
 }
