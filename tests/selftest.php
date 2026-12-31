@@ -11409,6 +11409,61 @@ foreach (preprimedThrowOuter($inner) as $value) echo $value . '|';
 SRC
 , 'caught:queued|', 0],
 
+    // A forwarded send replaces the inner OFF_SENT owner. A throwing finalizer
+    // must not leave the slot pointing at a released value or release it twice.
+    'generator_yield_from_forwarded_send_finalizer_exception_is_guarded' => [<<<'SRC'
+<?php
+class YieldFromSendFinalizer {
+    function __destruct() {
+        echo "D;";
+        throw new Exception("send-finalizer");
+    }
+}
+function yieldFromSendInner() {
+    $received = yield 'ready';
+    unset($received);
+    yield 'after';
+}
+function yieldFromSendOuter($inner) { yield from $inner; }
+$generator = yieldFromSendOuter(yieldFromSendInner());
+echo $generator->current() . '|';
+echo $generator->send(new YieldFromSendFinalizer()) . '|';
+try {
+    $generator->send('next');
+} catch (Exception $exception) {
+    echo 'caught:' . $exception->getMessage() . ';';
+}
+echo $generator->valid() ? 'T' : 'F';
+SRC
+, 'ready|after|D;caught:send-finalizer;F', 0],
+
+    // Forwarded throw uses the same ownership boundary as forwarded send.
+    'generator_yield_from_forwarded_throw_finalizer_exception_is_guarded' => [<<<'SRC'
+<?php
+class YieldFromThrowFinalizer {
+    function __destruct() {
+        echo "D;";
+        throw new Exception("throw-finalizer");
+    }
+}
+function yieldFromThrowInner() {
+    $received = yield 'ready';
+    unset($received);
+    yield 'after';
+}
+function yieldFromThrowOuter($inner) { yield from $inner; }
+$generator = yieldFromThrowOuter(yieldFromThrowInner());
+echo $generator->current() . '|';
+echo $generator->send(new YieldFromThrowFinalizer()) . '|';
+try {
+    $generator->throw(new Exception('forwarded'));
+} catch (Exception $exception) {
+    echo 'caught:' . $exception->getMessage() . ';';
+}
+echo $generator->valid() ? 'T' : 'F';
+SRC
+, 'ready|after|D;caught:throw-finalizer;F', 0],
+
     // A completed generator cannot be delegated a second time, but its
     // original return value remains available through getReturn().
     // Replacing OFF_SENT with the same object must retain the incoming owner before releasing the old slot.

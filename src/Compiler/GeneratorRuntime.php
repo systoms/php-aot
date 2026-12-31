@@ -1305,11 +1305,13 @@ final class GeneratorRuntime
         $asm->label('rt_gen_yield_from');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
-        $asm->subImm(X64::RSP, 80);
+        $asm->subImm(X64::RSP, 112);
         $asm->movToBp(-8, X64::RCX);       // outer
         $asm->movToBp(-16, X64::RDX);      // inner
         $asm->movToBp(-24, X64::R8);       // Error classId
         $asm->movToBp(-48, X64::R9);       // Error property count (tagged)
+        $asm->movImm(X64::RAX, Value::NULL_);
+        $asm->movToBp(-56, X64::RAX);      // saved forwarded-slot release exception
 
         // A generator that is already completed or exceptionally terminated
         // cannot be delegated again. Only a fresh or suspended generator is valid.
@@ -1405,13 +1407,27 @@ final class GeneratorRuntime
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-48, X64::RAX);
         $asm->movRFromBp(X64::R10, -16);
-        $asm->movRFromMem32(X64::RCX, X64::R10, self::OFF_SENT);
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
-        $asm->addImm(X64::RSP, 32);
-        $asm->movRFromBp(X64::R10, -16);
+        $asm->movRFromMem32(X64::RAX, X64::R10, self::OFF_SENT);
+        $asm->movToBp(-64, X64::RAX);
         $asm->movRFromBp(X64::RAX, -48);
         $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::RAX);
+        // Install the new owner before releasing the detached previous value.
+        // A throwing finalizer must not leave OFF_SENT pointing at freed data.
+        $asm->lea(X64::RCX, X64::RBP, -64);
+        $asm->lea(X64::RDX, X64::RBP, -56);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release_slot_guard');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::RAX, -56);
+        $asm->cmpImm(X64::RAX, Value::NULL_);
+        $asm->je('rt_gen_yf_send_old_released');
+        $asm->lea(X64::RCX, X64::RBP, -56);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_rethrow_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
+        $asm->label('rt_gen_yf_send_old_released');
+        $asm->movRFromBp(X64::R10, -16);
         $asm->zero(X64::R11);
         $asm->movMem32FromR(X64::R10, self::OFF_ACTION, X64::R11);
         $asm->movImm(X64::R11, 1);
@@ -1427,13 +1443,27 @@ final class GeneratorRuntime
         $asm->addImm(X64::RSP, 32);
         $asm->movToBp(-48, X64::RAX);
         $asm->movRFromBp(X64::R10, -16);
-        $asm->movRFromMem32(X64::RCX, X64::R10, self::OFF_SENT);
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
-        $asm->addImm(X64::RSP, 32);
-        $asm->movRFromBp(X64::R10, -16);
+        $asm->movRFromMem32(X64::RAX, X64::R10, self::OFF_SENT);
+        $asm->movToBp(-64, X64::RAX);
         $asm->movRFromBp(X64::RAX, -48);
         $asm->movMem32FromR(X64::R10, self::OFF_SENT, X64::RAX);
+        // Install the new owner before releasing the detached previous value.
+        // A throwing finalizer must not leave OFF_SENT pointing at freed data.
+        $asm->lea(X64::RCX, X64::RBP, -64);
+        $asm->lea(X64::RDX, X64::RBP, -56);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release_slot_guard');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::RAX, -56);
+        $asm->cmpImm(X64::RAX, Value::NULL_);
+        $asm->je('rt_gen_yf_throw_old_released');
+        $asm->lea(X64::RCX, X64::RBP, -56);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_rethrow_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
+        $asm->label('rt_gen_yf_throw_old_released');
+        $asm->movRFromBp(X64::R10, -16);
         $asm->movImm(X64::R11, 1);
         $asm->movMem32FromR(X64::R10, self::OFF_ACTION, X64::R11);
         $asm->movMem32FromR(X64::R10, self::OFF_ADV, X64::R11);
