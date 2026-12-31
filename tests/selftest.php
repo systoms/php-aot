@@ -11956,7 +11956,7 @@ function cleanupFrame() {
 }
 try { cleanupFrame(); } catch (Exception $e) { echo "caught:", $e->getMessage(); }
 SRC
-, 'B;A;caught:cleanup', 0],
+, 'A;B;caught:cleanup', 0],
 
     'assign_ref_releases_old_target_owner' => [<<<'SRC'
 <?php
