@@ -1010,7 +1010,7 @@ function runAllocatorOverflowRuntimeProbe(string $dir): void
     $asm->cmpRR(X64::R11, X64::R10);
     $asm->jne('alloc_overflow_fail_counter_alloc');
 
-    $asm->movImm(X64::R11, -16);
+    $asm->movImm(X64::R11, 0x3FFFFFFFFFFFFFEF);
     $asm->movMem0FromR(X64::R10, X64::R11);
     $asm->movImm(X64::RCX, 32);
     $asm->call('rt_alloc_bump');
