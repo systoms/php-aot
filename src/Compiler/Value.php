@@ -97,6 +97,9 @@ final class Value
     const HANDLER_SAVED_RDI_OFFSET     = 80;
     const HANDLER_CLOSE_OFFSET         = 88;
     const HANDLER_NODE_SIZE            = 96;
+    // Marker stored in HANDLER_CLOSE_OFFSET of stack-local handler nodes so
+    // rt_throw / rt_try_pop never attempt to free them via rt_free_bump.
+    const HANDLER_LOCAL_MARK           = 0x53544143;
 
     /**
      * Special immediate marking an omitted call argument. Argument registers

@@ -195,7 +195,10 @@ final class X64
     public function lea(int $reg, int $base, int $disp32): self
     {
         $this->buf->byte($this->rex($reg, $base))->byte(0x8D)
-                  ->byte(0x80 | (($reg & 7) << 3) | ($base & 7))->i32($disp32);
+                  ->byte(0x80 | (($reg & 7) << 3) | ($base & 7));
+        // RSP/R12 require a SIB byte (scale=1, index=none, base=RSP).
+        if (($base & 7) === self::RSP) $this->buf->byte(0x24);
+        $this->buf->i32($disp32);
         return $this;
     }
 

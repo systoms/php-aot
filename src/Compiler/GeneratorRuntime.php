@@ -361,10 +361,19 @@ final class GeneratorRuntime
         $asm->label('rt_gen_release_args');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
-        $asm->subImm(X64::RSP, 64);
+        $asm->subImm(X64::RSP, 176);            // 96-byte local handler at [rbp-176]
         $asm->movToBp(-8, X64::RCX);
+        $asm->movImm(X64::R10, Value::NULL_);
+        $asm->movToBp(-48, X64::R10);            // saved destructor exception
+        $asm->zero(X64::R10);
+        $asm->movToBp(-56, X64::R10);            // 1 when handler was popped by rt_throw
         $asm->zero(X64::R10);
         $asm->movToBp(-16, X64::R10);
+        $asm->leaRip(X64::RCX, 'rt_gen_rel_args_exc');
+        $asm->lea(X64::RDX, X64::RBP, -176);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_handler_push_local');
+        $asm->addImm(X64::RSP, 32);
         $asm->label('rt_gen_rel_regs');
         $asm->movRFromBp(X64::R10, -16);
         $asm->cmpImm(X64::R10, 4);
@@ -374,9 +383,10 @@ final class GeneratorRuntime
         $asm->addImm(X64::R11, self::OFF_ARG0);
         $asm->movRFromBp(X64::RCX, -8);
         $asm->addRR(X64::R11, X64::RCX);
-        $asm->movRFromMem0(X64::RCX, X64::R11);
+        $asm->movRR(X64::RCX, X64::R11);         // &arg[i]
+        $asm->lea(X64::RDX, X64::RBP, -48);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
+        $asm->call('rt_release_slot_guard');
         $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::R10, -16);
         $asm->addImm(X64::R10, 1);
@@ -399,10 +409,10 @@ final class GeneratorRuntime
         $asm->movRR(X64::R11, X64::R10);
         $asm->shlImm(X64::R11, 3);
         $asm->movRFromBp(X64::RCX, -24);
-        $asm->addRR(X64::RCX, X64::R11);
-        $asm->movRFromMem0(X64::RCX, X64::RCX);
+        $asm->addRR(X64::RCX, X64::R11);         // &sargs[i]
+        $asm->lea(X64::RDX, X64::RBP, -48);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
+        $asm->call('rt_release_slot_guard');
         $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::R10, -16);
         $asm->addImm(X64::R10, 1);
@@ -414,6 +424,31 @@ final class GeneratorRuntime
         foreach ([self::OFF_ARG0,self::OFF_ARG1,self::OFF_ARG2,self::OFF_ARG3,self::OFF_SARGS,self::OFF_SARGN] as $off) {
             $asm->movMem32FromR(X64::R10, $off, X64::R11);
         }
+        $asm->movRFromBp(X64::R10, -56);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne('rt_gen_rel_finish');
+        $asm->lea(X64::RCX, X64::RBP, -176);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_handler_pop_local');
+        $asm->addImm(X64::RSP, 32);
+        $asm->label('rt_gen_rel_finish');
+        $asm->movRFromBp(X64::R10, -48);
+        $asm->cmpImm(X64::R10, Value::NULL_);
+        $asm->je('rt_gen_rel_args_return');
+        $asm->lea(X64::RCX, X64::RBP, -48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_rethrow_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
+        $asm->label('rt_gen_rel_args_exc');
+        $asm->lea(X64::RCX, X64::RBP, -48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_save_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movImm(X64::R10, 1);
+        $asm->movToBp(-56, X64::R10);
+        $asm->jmp('rt_gen_rel_done');
+        $asm->label('rt_gen_rel_args_return');
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
@@ -429,22 +464,54 @@ final class GeneratorRuntime
         $asm->label('rt_gen_release_slots');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
-        $asm->subImm(X64::RSP, 64);
+        $asm->subImm(X64::RSP, 176);            // 96-byte local handler at [rbp-176]
         $asm->movToBp(-8, X64::RCX);
+        $asm->movImm(X64::R10, Value::NULL_);
+        $asm->movToBp(-48, X64::R10);            // saved destructor exception
+        $asm->zero(X64::R10);
+        $asm->movToBp(-56, X64::R10);            // 1 when handler was popped by rt_throw
+        $asm->leaRip(X64::RCX, 'rt_gen_rel_slots_exc');
+        $asm->lea(X64::RDX, X64::RBP, -176);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_handler_push_local');
+        $asm->addImm(X64::RSP, 32);
         foreach ([self::OFF_CUR, self::OFF_KEY, self::OFF_SENT, self::OFF_RET] as $off) {
             $asm->movRFromBp(X64::R10, -8);
-            $asm->movRFromMem32(X64::RCX, X64::R10, $off);
+            $asm->lea(X64::RCX, X64::R10, $off);
+            $asm->lea(X64::RDX, X64::RBP, -48);
             $asm->subImm(X64::RSP, 32);
-            $asm->call('rt_release');
+            $asm->call('rt_release_slot_guard');
             $asm->addImm(X64::RSP, 32);
-            $asm->movRFromBp(X64::R10, -8);
-            $asm->movImm(X64::R11, Value::NULL_);
-            $asm->movMem32FromR(X64::R10, $off, X64::R11);
         }
         $asm->movRFromBp(X64::RCX, -8);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_gen_release_args');
         $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::R10, -56);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne('rt_gen_rel_slots_finish');
+        $asm->lea(X64::RCX, X64::RBP, -176);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_handler_pop_local');
+        $asm->addImm(X64::RSP, 32);
+        $asm->label('rt_gen_rel_slots_finish');
+        $asm->movRFromBp(X64::R10, -48);
+        $asm->cmpImm(X64::R10, Value::NULL_);
+        $asm->je('rt_gen_rel_slots_return');
+        $asm->lea(X64::RCX, X64::RBP, -48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_rethrow_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
+        $asm->label('rt_gen_rel_slots_exc');
+        $asm->lea(X64::RCX, X64::RBP, -48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_save_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movImm(X64::R10, 1);
+        $asm->movToBp(-56, X64::R10);
+        $asm->jmp('rt_gen_rel_slots_finish');
+        $asm->label('rt_gen_rel_slots_return');
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
@@ -717,7 +784,7 @@ final class GeneratorRuntime
         $asm->label('rt_gen_exc_exit');
         // rt_throw restored the resumer's callee-saved registers (including
         // its R13). Stash R13 and load the generator pointer for cleanup.
-        $asm->movToBp(-48, X64::R13);
+        $asm->movToBp(-64, X64::R13);
         $asm->movRFromBp(X64::R13, -40);
         // Frames have unwound back to the resume boundary: restore the
         // resumer's frame chain and drop the dead generator's saved chain.
@@ -726,6 +793,19 @@ final class GeneratorRuntime
         $asm->movMem0FromR(X64::R10, X64::R11);
         $asm->zero(X64::R11);
         $asm->movMem32FromR(X64::R13, self::OFF_FHEAD, X64::R11);
+        // Cleanup runs on the resumer's stack with a stack-local handler so
+        // destructor throws cannot leave slots half-released or skip the
+        // handler/frame restoration needed before propagating to the resumer.
+        $asm->subImm(X64::RSP, 176);            // 96-byte local handler at [rbp-176]
+        $asm->movImm(X64::R10, Value::NULL_);
+        $asm->movToBp(-48, X64::R10);            // saved destructor exception
+        $asm->zero(X64::R10);
+        $asm->movToBp(-72, X64::R10);            // 1 when handler was popped by rt_throw
+        $asm->leaRip(X64::RCX, 'rt_gen_exc_cleanup_err');
+        $asm->lea(X64::RDX, X64::RBP, -176);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_handler_push_local');
+        $asm->addImm(X64::RSP, 32);
         // The internal close token is not an error: it means every pending
         // finally block finished and close can complete normally, returning
         // to the close caller without rethrowing.
@@ -733,6 +813,8 @@ final class GeneratorRuntime
         $asm->movRFromMem0(X64::R11, X64::R10);
         $asm->cmpImm(X64::R11, Value::CLOSE_TOKEN);
         $asm->jne('rt_gen_exc_real');
+        $asm->movImm(X64::R10, 1);
+        $asm->movToBp(-56, X64::R10);            // mode: normal close
         $asm->movImm(X64::RAX, 4);
         $asm->movMem32FromR(X64::R13, self::OFF_STATE, X64::RAX);
         $asm->movImm(X64::RAX, 1);
@@ -744,17 +826,13 @@ final class GeneratorRuntime
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_gen_release_slots');
         $asm->addImm(X64::RSP, 32);
-        // Switch back to the resumer; rt_gen_resume restores the caller
-        // handler head from OFF_CHEAD after rt_switch_ctx returns.
-        // We are already running on the resumer's stack inside the
-        // rt_gen_resume frame. Restore its R13 and resume after the context
-        // switch call (RSP is already at the post-switch frame position).
-        $asm->movRFromBp(X64::R13, -48);
-        $asm->jmp('rt_gen_res_after_call');
+        $asm->jmp('rt_gen_exc_cleanup_done');
 
         $asm->label('rt_gen_exc_real');
         // Keep exceptional termination distinct from normal return: getReturn()
         // is valid only for a generator that actually returned.
+        $asm->zero(X64::R10);
+        $asm->movToBp(-56, X64::R10);            // mode: exceptional
         $asm->movImm(X64::RAX, 3);
         $asm->movMem32FromR(X64::R13, self::OFF_STATE, X64::RAX);
         $asm->movImm(X64::RAX, 1);
@@ -763,50 +841,76 @@ final class GeneratorRuntime
         $asm->movMem32FromR(X64::R13, self::OFF_BUSY, X64::RAX);
         $asm->movMem32FromR(X64::R13, self::OFF_HEAD, X64::RAX);
 
-        // Exceptional termination also invalidates the last yielded pair.
-        $asm->movRFromMem32(X64::RCX, X64::R13, self::OFF_CUR);
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
-        $asm->addImm(X64::RSP, 32);
-        $asm->movImm(X64::RAX, Value::NULL_);
-        $asm->movMem32FromR(X64::R13, self::OFF_CUR, X64::RAX);
-        $asm->movRFromMem32(X64::RCX, X64::R13, self::OFF_KEY);
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
-        $asm->addImm(X64::RSP, 32);
-        $asm->movImm(X64::RAX, Value::NULL_);
-        $asm->movMem32FromR(X64::R13, self::OFF_KEY, X64::RAX);
-
-        // Exceptional termination must release the pending send/throw owner
-        // just like normal completion does in rt_gen_start.
-        $asm->movRFromMem32(X64::RCX, X64::R13, self::OFF_SENT);
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
-        $asm->addImm(X64::RSP, 32);
-        $asm->movImm(X64::RAX, Value::NULL_);
-        $asm->movMem32FromR(X64::R13, self::OFF_SENT, X64::RAX);
-
-        // Drop captured argument owners on exceptional termination as well.
+        // Exceptional termination invalidates the yielded pair, the pending
+        // send/throw owner, and captured arguments. Guarded release clears
+        // each slot first and chains destructor exceptions so all remaining
+        // owners are still released.
+        foreach ([self::OFF_CUR, self::OFF_KEY, self::OFF_SENT] as $off) {
+            $asm->movRFromBp(X64::R10, -40);
+            $asm->lea(X64::RCX, X64::R10, $off);
+            $asm->lea(X64::RDX, X64::RBP, -48);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_release_slot_guard');
+            $asm->addImm(X64::RSP, 32);
+        }
         $asm->movRR(X64::RCX, X64::R13);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_gen_release_args');
         $asm->addImm(X64::RSP, 32);
-        // State is 3 (failed) and the generator stack has unwound; release it
-        // before propagating the exception through the resumer.
+
+        $asm->label('rt_gen_exc_cleanup_done');
+        $asm->movRFromBp(X64::R10, -72);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne('rt_gen_exc_cleanup_unlinked');
+        $asm->lea(X64::RCX, X64::RBP, -176);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_handler_pop_local');
+        $asm->addImm(X64::RSP, 32);
+        $asm->label('rt_gen_exc_cleanup_unlinked');
+        $asm->movRFromMem32(X64::R11, X64::R13, self::OFF_CHEAD);
+        $asm->leaRip(X64::RDX, '__aot_handler_head');
+        $asm->movMem0FromR(X64::RDX, X64::R11);
+        $asm->leaRip(X64::R10, '__aot_gc_frames_head');
+        $asm->movRFromMem32(X64::R11, X64::R13, self::OFF_CFHEAD);
+        $asm->movMem0FromR(X64::R10, X64::R11);
+        // State is now 3 (failed) or 4 (closed) and the generator stack has
+        // unwound; release it before returning to / propagating through the
+        // resumer.
         $asm->movRR(X64::RCX, X64::R13);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_gen_free_stack');
         $asm->addImm(X64::RSP, 32);
-
-        $asm->movRFromMem32(X64::R11, X64::R13, self::OFF_CHEAD);
-        $asm->leaRip(X64::RDX, '__aot_handler_head');
-        $asm->movMem0FromR(X64::RDX, X64::R11);
+        $asm->movRFromBp(X64::R13, -64);
+        $asm->movRFromBp(X64::R10, -48);
+        $asm->cmpImm(X64::R10, Value::NULL_);
+        $asm->je('rt_gen_exc_no_cleanup_exc');
+        $asm->lea(X64::RCX, X64::RBP, -48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_rethrow_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
+        $asm->label('rt_gen_exc_no_cleanup_exc');
+        $asm->movRFromBp(X64::R10, -56);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->je('rt_gen_exc_rethrow_orig');
+        // Normal close completion: resume after the context switch call.
+        $asm->addImm(X64::RSP, 176);
+        $asm->jmp('rt_gen_res_after_call');
+        $asm->label('rt_gen_exc_rethrow_orig');
         $asm->leaRip(X64::R10, '__aot_exc');
         $asm->movRFromMem0(X64::RCX, X64::R10);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_throw');
         $asm->addImm(X64::RSP, 32);
         $asm->int3();
+        $asm->label('rt_gen_exc_cleanup_err');
+        $asm->lea(X64::RCX, X64::RBP, -48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_save_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movImm(X64::R10, 1);
+        $asm->movToBp(-72, X64::R10);
+        $asm->jmp('rt_gen_exc_cleanup_done');
     }
 
     /**

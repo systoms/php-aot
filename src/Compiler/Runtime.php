@@ -115,6 +115,12 @@ final class Runtime
         if (!$data->has('__aot_dtor_slot')) {
             $data->add(pack('q', -1), '__aot_dtor_slot');
         }
+        // Per-class index of the Throwable::$previous property (-1 when the
+        // class does not implement Throwable). Compiler installs the real
+        // table before Runtime::emit; standalone probes get the sentinel.
+        if (!$data->has('__aot_exception_prev_slot')) {
+            $data->add(pack('q', -1), '__aot_exception_prev_slot');
+        }
         // Compiler normally installs the late-static-binding class slot;
         // standalone runtime probes still need the per-thread save/restore
         // helpers to resolve it.
@@ -271,6 +277,8 @@ final class Runtime
         self::emitShare($asm);
         self::emitEnsureOwned($asm);
         self::emitRelease($asm);
+        self::emitHandlerLocalHelpers($asm);
+        self::emitExceptionChainHelpers($asm);
         self::emitFinalizeObject($asm);
         self::emitFinalizeClosure($asm);
         self::emitFinalizeRef($asm);
@@ -414,6 +422,9 @@ final class Runtime
         $asm->je('rt_try_pop_done');
         $asm->movRFromMem32(X64::RDX, X64::R11, Value::HANDLER_PREV_OFFSET);
         $asm->movMem0FromR(X64::R10, X64::RDX);
+        $asm->movRFromMem32(X64::R10, X64::R11, Value::HANDLER_CLOSE_OFFSET);
+        $asm->cmpImm(X64::R10, Value::HANDLER_LOCAL_MARK);
+        $asm->je('rt_try_pop_done');
         $asm->movR32FromMem32(X64::R10, X64::R11, -32);
         $asm->movImm(X64::RDX, 0x42554D50);
         $asm->cmpRR(X64::R10, X64::RDX);
@@ -432,19 +443,260 @@ final class Runtime
         $asm->ret();
     }
 
+    /**
+     * Stack-resident exception-handler helpers. Unlike rt_try_push these never
+     * allocate, so cleanup boundaries (finalizers, GC sweeps, shutdown) remain
+     * usable even under OOM. A node is a 96-byte caller-owned stack block
+     * with the same layout as a heap handler node; rt_try_pop and rt_throw
+     * never free it because HANDLER_CLOSE_OFFSET carries HANDLER_LOCAL_MARK.
+     */
+    private static function emitHandlerLocalHelpers(X64 $asm): void
+    {
+        // rt_handler_push_local(RCX=target, RDX=node) -> RAX=node.
+        // Caller invokes with `sub rsp,32; call; add rsp,32`, so its stable
+        // RSP is entry_RSP + 8 (return address) + 32 (shadow space).
+        $asm->label('rt_handler_push_local');
+        $asm->movRR(X64::RAX, X64::RSP);
+        $asm->addImm(X64::RAX, 40);
+        $asm->leaRip(X64::R10, '__aot_handler_head');
+        $asm->movRFromMem0(X64::R11, X64::R10);
+        $asm->movMem0FromR(X64::RDX, X64::R11);
+        $asm->movMem32FromR(X64::RDX, Value::HANDLER_TARGET_OFFSET, X64::RCX);
+        $asm->movMem32FromR(X64::RDX, Value::HANDLER_SAVED_RSP_OFFSET, X64::RAX);
+        $asm->movRR(X64::RAX, X64::RBP);
+        $asm->movMem32FromR(X64::RDX, Value::HANDLER_SAVED_RBP_OFFSET, X64::RAX);
+        foreach ([
+            Value::HANDLER_SAVED_R12_OFFSET => X64::R12,
+            Value::HANDLER_SAVED_R13_OFFSET => X64::R13,
+            Value::HANDLER_SAVED_R14_OFFSET => X64::R14,
+            Value::HANDLER_SAVED_R15_OFFSET => X64::R15,
+            Value::HANDLER_SAVED_RBX_OFFSET => X64::RBX,
+            Value::HANDLER_SAVED_RSI_OFFSET => X64::RSI,
+            Value::HANDLER_SAVED_RDI_OFFSET => X64::RDI,
+        ] as $offset => $register) {
+            $asm->movMem32FromR(X64::RDX, $offset, $register);
+        }
+        $asm->movImm(X64::R11, Value::HANDLER_LOCAL_MARK);
+        $asm->movMem32FromR(X64::RDX, Value::HANDLER_CLOSE_OFFSET, X64::R11);
+        $asm->movMem0FromR(X64::R10, X64::RDX);
+        $asm->movRR(X64::RAX, X64::RDX);
+        $asm->ret();
+
+        // rt_handler_pop_local(RCX=node): unlink without freeing.
+        $asm->label('rt_handler_pop_local');
+        $asm->leaRip(X64::R10, '__aot_handler_head');
+        $asm->movRFromMem32(X64::R11, X64::RCX, Value::HANDLER_PREV_OFFSET);
+        $asm->movMem0FromR(X64::R10, X64::R11);
+        $asm->ret();
+    }
+
+    /**
+     * Exception-chain helpers shared by rt_throw and exception-safe cleanup.
+     *
+     * rt_exc_prev_slot(RCX=tagged value) -> RAX=byte offset of Throwable's
+     * `previous` property, or -1 for non-Throwable / internal values.
+     * rt_exception_set_previous(RCX=new, RDX=old) appends `old` to the tail
+     * of `new`'s existing previous chain, preserving RCX/RDX.
+     * rt_cleanup_save_exc(RCX=&savedSlot) takes ownership of __aot_exc,
+     * chains it onto the saved exception, and releases the old saved owner.
+     * rt_cleanup_rethrow_exc(RCX=&savedSlot) adopts and rethrows the saved
+     * exception with rt_throw_take.
+     * rt_release_slot_guard(RCX=&slot, RDX=&savedSlot) clears the slot before
+     * releasing it and records any destructor exception without aborting the
+     * caller's cleanup loop.
+     */
+    private static function emitExceptionChainHelpers(X64 $asm): void
+    {
+        $asm->label('rt_exc_prev_slot');
+        $asm->movImm(X64::RAX, -1);
+        $asm->testRR(X64::RCX, X64::RCX);
+        $asm->je('rt_eps_done');
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->andImm(X64::R10, 1);
+        $asm->jne('rt_eps_done');
+        $asm->movImm(X64::R10, 16);
+        $asm->cmpRR(X64::RCX, X64::R10);
+        $asm->jb('rt_eps_done');
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->andImm(X64::R10, 0xF);
+        $asm->jne('rt_eps_done');
+        $asm->movRFromMem0(X64::R10, X64::RCX);
+        $asm->cmpImm(X64::R10, Value::TYPE_OBJECT);
+        $asm->jne('rt_eps_done');
+        $asm->movRFromMem32(X64::RAX, X64::RCX, Value::OBJECT_CLASS_ID_OFFSET);
+        $asm->sarImm(X64::RAX, 1);
+        $asm->leaRip(X64::R10, '__aot_exception_prev_slot');
+        $asm->movRScaled0(X64::R11, X64::R10, X64::RAX, 8);
+        $asm->testRR(X64::R11, X64::R11);
+        $asm->jl('rt_eps_done');
+        $asm->shlImm(X64::R11, 3);
+        $asm->addImm(X64::R11, Value::OBJECT_PROPERTIES_OFFSET);
+        $asm->movRR(X64::RAX, X64::R11);
+        $asm->label('rt_eps_done');
+        $asm->ret();
+
+        $asm->label('rt_exception_set_previous');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 64);
+        $asm->movToBp(-8, X64::RCX);            // new exception
+        $asm->movToBp(-16, X64::RDX);           // old pending exception
+        $asm->cmpRR(X64::RCX, X64::RDX);
+        $asm->je('rt_esp_done');
+        $asm->call('rt_exc_prev_slot');
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->jl('rt_esp_done');
+        $asm->movRFromBp(X64::RCX, -16);
+        $asm->call('rt_exc_prev_slot');
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->jl('rt_esp_done');
+        // Walk new's chain to its tail, refusing duplicates and cycles.
+        // rt_exc_prev_slot clobbers R10/R11, so keep cur and the step count
+        // in frame slots across the call.
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movToBp(-40, X64::R10);           // cur
+        $asm->zero(X64::R11);
+        $asm->movToBp(-48, X64::R11);           // steps
+        $asm->label('rt_esp_walk');
+        $asm->movRFromBp(X64::R11, -48);
+        $asm->cmpImm(X64::R11, 4096);
+        $asm->jge('rt_esp_done');
+        $asm->movRFromBp(X64::RCX, -40);
+        $asm->call('rt_exc_prev_slot');
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->jl('rt_esp_done');
+        $asm->movRFromBp(X64::R10, -40);
+        $asm->addRR(X64::RAX, X64::R10);        // &cur->previous
+        $asm->movRFromMem0(X64::R9, X64::RAX);
+        $asm->movRFromBp(X64::RDX, -16);
+        $asm->cmpRR(X64::R9, X64::RDX);
+        $asm->je('rt_esp_done');                // already chained / cycle
+        $asm->cmpImm(X64::R9, Value::NULL_);
+        $asm->je('rt_esp_append');
+        $asm->movRR(X64::RCX, X64::R9);
+        $asm->call('rt_exc_prev_slot');
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->jl('rt_esp_done');                // chain ends in a non-Throwable
+        $asm->movToBp(-40, X64::R9);            // cur = next
+        $asm->movRFromBp(X64::R11, -48);
+        $asm->addImm(X64::R11, 1);
+        $asm->movToBp(-48, X64::R11);
+        $asm->jmp('rt_esp_walk');
+        $asm->label('rt_esp_append');
+        $asm->movToBp(-32, X64::RAX);           // tail previous slot
+        $asm->movRR(X64::RCX, X64::RDX);
+        $asm->call('rt_share');                 // chain owns one ref to old
+        $asm->movRFromBp(X64::R10, -32);
+        $asm->movMem0FromR(X64::R10, X64::RAX);
+        $asm->label('rt_esp_done');
+        $asm->movRFromBp(X64::RCX, -8);
+        $asm->movRFromBp(X64::RDX, -16);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+
+        // rt_cleanup_save_exc(RCX=&savedSlot): consume __aot_exc and extend
+        // the saved exception chain, releasing the previous saved owner.
+        $asm->label('rt_cleanup_save_exc');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 48);
+        $asm->movToBp(-8, X64::RCX);
+        $asm->leaRip(X64::R10, '__aot_exc');
+        $asm->movRFromMem0(X64::R11, X64::R10);
+        $asm->movImm(X64::RAX, Value::NULL_);
+        $asm->movMem0FromR(X64::R10, X64::RAX);
+        $asm->movToBp(-16, X64::R11);
+        $asm->movRFromMem0(X64::RAX, X64::RCX);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_cse_store');
+        $asm->movRR(X64::RCX, X64::R11);
+        $asm->movRR(X64::RDX, X64::RAX);
+        $asm->call('rt_exception_set_previous');
+        $asm->label('rt_cse_store');
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromBp(X64::R11, -16);
+        $asm->movRFromMem0(X64::RCX, X64::R10);
+        $asm->movMem0FromR(X64::R10, X64::R11);
+        $asm->testRR(X64::RCX, X64::RCX);
+        $asm->je('rt_cse_done');
+        $asm->call('rt_release');
+        $asm->label('rt_cse_done');
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+
+        // rt_cleanup_rethrow_exc(RCX=&savedSlot): adopt and rethrow the last
+        // saved exception (with its previous chain intact).
+        $asm->label('rt_cleanup_rethrow_exc');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 32);
+        $asm->movRR(X64::R10, X64::RCX);
+        $asm->movRFromMem0(X64::R11, X64::R10);
+        $asm->movImm(X64::RAX, Value::NULL_);
+        $asm->movMem0FromR(X64::R10, X64::RAX);
+        $asm->movRR(X64::RCX, X64::R11);
+        $asm->call('rt_throw_take');
+        $asm->int3();
+
+        // rt_release_slot_guard(RCX=&slot, RDX=&savedSlot): clear the slot
+        // before releasing, then swallow/record any destructor exception so
+        // the caller's cleanup loop can continue.
+        $asm->label('rt_release_slot_guard');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 176);            // 96-byte local node at [rbp-176]
+        $asm->movToBp(-8, X64::RCX);
+        $asm->movToBp(-16, X64::RDX);
+        $asm->leaRip(X64::RCX, 'rt_release_slot_guard_exc');
+        $asm->lea(X64::RDX, X64::RBP, -176);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_handler_push_local');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::R10, -8);
+        $asm->movRFromMem0(X64::RCX, X64::R10);
+        $asm->movImm(X64::R11, Value::NULL_);
+        $asm->movMem0FromR(X64::R10, X64::R11);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release');
+        $asm->addImm(X64::RSP, 32);
+        $asm->lea(X64::RCX, X64::RBP, -176);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_handler_pop_local');
+        $asm->addImm(X64::RSP, 32);
+        $asm->jmp('rt_release_slot_guard_done');
+        $asm->label('rt_release_slot_guard_exc');
+        $asm->movRFromBp(X64::RCX, -16);        // caller's &savedSlot
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_save_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->label('rt_release_slot_guard_done');
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+    }
+
     private static function emitThrow(X64 $asm): void
     {
         $asm->label('rt_throw');
         // The pending-exception cell owns one reference to a thrown managed
         // value so unwinding frames can safely release their own slots before
         // a catch clause binds the exception. Rethrowing the same pointer is a
-        // no-op; replacing a different pending exception releases the old one.
+        // no-op; replacing a different pending exception chains the old one
+        // as Throwable::previous and releases the old pending owner.
         $asm->leaRip(X64::R10, '__aot_exc');
         $asm->movRFromMem0(X64::R11, X64::R10);   // previous pending value
         $asm->cmpRR(X64::R11, X64::RCX);
         $asm->je('rt_throw_store');
         $asm->movToRsp(8, X64::RCX);              // preserve new value in shadow space
-        $asm->movRR(X64::RCX, X64::R11);
+        $asm->movToRsp(16, X64::R11);             // preserve old pending value
+        $asm->movRFromRsp(X64::RCX, 8);
+        $asm->movRFromRsp(X64::RDX, 16);
+        $asm->subImm(X64::RSP, 40);
+        $asm->call('rt_exception_set_previous');
+        $asm->addImm(X64::RSP, 40);
+        $asm->movRFromRsp(X64::RCX, 16);
         $asm->subImm(X64::RSP, 40);
         $asm->call('rt_release');
         $asm->addImm(X64::RSP, 40);
@@ -463,7 +715,13 @@ final class Runtime
         $asm->leaRip(X64::R10, '__aot_exc');
         $asm->movRFromMem0(X64::R11, X64::R10);
         $asm->movToRsp(8, X64::RCX);
-        $asm->movRR(X64::RCX, X64::R11);
+        $asm->movToRsp(16, X64::R11);
+        $asm->movRFromRsp(X64::RCX, 8);
+        $asm->movRFromRsp(X64::RDX, 16);
+        $asm->subImm(X64::RSP, 40);
+        $asm->call('rt_exception_set_previous');
+        $asm->addImm(X64::RSP, 40);
+        $asm->movRFromRsp(X64::RCX, 16);
         $asm->subImm(X64::RSP, 40);
         $asm->call('rt_release');
         $asm->addImm(X64::RSP, 40);
@@ -507,6 +765,9 @@ final class Runtime
         $asm->movRFromMem32(X64::RAX, X64::R10, Value::HANDLER_SAVED_RSP_OFFSET);
         $asm->movToRsp(104, X64::RAX);
 
+        $asm->movRFromMem32(X64::RDX, X64::R10, Value::HANDLER_CLOSE_OFFSET);
+        $asm->cmpImm(X64::RDX, Value::HANDLER_LOCAL_MARK);
+        $asm->je('rt_throw_node_skip');
         $asm->movR32FromMem32(X64::RDX, X64::R10, -32);
         $asm->movImm(X64::R11, 0x42554D50);
         $asm->cmpRR(X64::RDX, X64::R11);
@@ -1702,11 +1963,13 @@ final class Runtime
         $asm->label('rt_temp_cleanup');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
-        $asm->subImm(X64::RSP, 64);
+        $asm->subImm(X64::RSP, 80);
         $asm->movToBp(-8, X64::RCX);              // &slot[0] to release
         $asm->movToBp(-16, X64::RDX);             // count
         $asm->zero(X64::R10);
         $asm->movToBp(-24, X64::R10);             // index
+        $asm->movImm(X64::R10, Value::NULL_);
+        $asm->movToBp(-32, X64::R10);             // saved destructor exception
         $asm->label('rt_temp_cleanup_loop');
         $asm->movRFromBp(X64::R10, -24);
         $asm->movRFromBp(X64::R11, -16);
@@ -1716,18 +1979,26 @@ final class Runtime
         $asm->shlImm(X64::RAX, 3);
         $asm->movRFromBp(X64::R10, -8);
         $asm->subRR(X64::R10, X64::RAX);          // &slot[i]
-        $asm->movRFromMem0(X64::RCX, X64::R10);
-        $asm->movToBp(-32, X64::R10);
-        $asm->movImm(X64::R11, Value::NULL_);
-        $asm->movMem0FromR(X64::R10, X64::R11);
+        $asm->movRR(X64::RCX, X64::R10);
+        $asm->lea(X64::RDX, X64::RBP, -32);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
+        $asm->call('rt_release_slot_guard');
         $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::R10, -24);
         $asm->addImm(X64::R10, 1);
         $asm->movToBp(-24, X64::R10);
         $asm->jmp('rt_temp_cleanup_loop');
         $asm->label('rt_temp_cleanup_done');
+        $asm->movRFromBp(X64::R10, -32);
+        $asm->cmpImm(X64::R10, Value::NULL_);
+        $asm->je('rt_temp_cleanup_return');
+        $asm->lea(X64::RCX, X64::RBP, -32);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_rethrow_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
+        $asm->label('rt_temp_cleanup_return');
+        $asm->addImm(X64::RSP, 32);
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
@@ -2030,13 +2301,11 @@ final class Runtime
         $asm->label('rt_finalize_object');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
-        $asm->subImm(X64::RSP, 80);
+        $asm->subImm(X64::RSP, 176);            // 96-byte local handler at [rbp-176]
         $asm->movToBp(-8, X64::RCX);              // tagged object
-        // Pending destructor exception state (flag at -56, value at -48).
+        // Destructor / generator-close exceptions accumulate at -48.
         $asm->movImm(X64::R10, Value::NULL_);
         $asm->movToBp(-48, X64::R10);
-        $asm->zero(X64::R11);
-        $asm->movToBp(-56, X64::R11);
 
         // Pin the object: refs was zero, restore one owner while finalizing.
         $asm->movImm(X64::R10, 1);
@@ -2052,8 +2321,24 @@ final class Runtime
         $asm->movzxByteFromMem(X64::R10, X64::RCX, Value::OBJECT_FLAGS_OFFSET);
         $asm->andImm(X64::R10, Value::OBJ_FLAG_GENERATOR);
         $asm->je('rt_finalize_not_generator');
+        $asm->leaRip(X64::RCX, 'rt_finalize_gen_exc');
+        $asm->lea(X64::RDX, X64::RBP, -176);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_handler_push_local');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromBp(X64::RCX, -8);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_gen_close');
+        $asm->addImm(X64::RSP, 32);
+        $asm->lea(X64::RCX, X64::RBP, -176);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_handler_pop_local');
+        $asm->addImm(X64::RSP, 32);
+        $asm->jmp('rt_finalize_unpin');
+        $asm->label('rt_finalize_gen_exc');
+        $asm->lea(X64::RCX, X64::RBP, -48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_save_exc');
         $asm->addImm(X64::RSP, 32);
         $asm->jmp('rt_finalize_unpin');
 
@@ -2091,30 +2376,32 @@ final class Runtime
         $asm->leaRip(X64::R11, 'rt_method_missing');
         $asm->cmpRR(X64::R10, X64::R11);
         $asm->je('rt_finalize_unpin');
-        // Call __destruct($this) with the receiver in RCX. A local handler
-        // records a thrown exception so the object is still unpinned and its
-        // properties released before the exception propagates to the caller.
+        // Call __destruct($this) with the receiver in RCX. A stack-local
+        // handler records a thrown exception so the object is still unpinned
+        // and its properties released before the exception propagates.
         $asm->movToBp(-16, X64::R10);
         $asm->leaRip(X64::RCX, 'rt_finalize_dtor_exc');
+        $asm->lea(X64::RDX, X64::RBP, -176);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_try_push');
+        $asm->call('rt_handler_push_local');
         $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::R10, -16);
         $asm->movRFromBp(X64::RCX, -8);
         $asm->subImm(X64::RSP, 32);
         $asm->callReg(X64::R10);
         $asm->addImm(X64::RSP, 32);
+        $asm->lea(X64::RCX, X64::RBP, -176);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_try_pop');
+        $asm->call('rt_handler_pop_local');
         $asm->addImm(X64::RSP, 32);
         $asm->jmp('rt_finalize_unpin');
 
         $asm->label('rt_finalize_dtor_exc');
-        $asm->leaRip(X64::R10, '__aot_exc');
-        $asm->movRFromMem0(X64::R11, X64::R10);
-        $asm->movToBp(-48, X64::R11);
-        $asm->movImm(X64::R10, 1);
-        $asm->movToBp(-56, X64::R10);
+        $asm->lea(X64::RCX, X64::RBP, -48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_save_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->jmp('rt_finalize_unpin');
 
         $asm->label('rt_finalize_unpin');
         // Clear FINALIZING, then drop the pin. refs <= 1 means no
@@ -2156,17 +2443,11 @@ final class Runtime
         $asm->addImm(X64::R9, Value::OBJECT_PROPERTIES_OFFSET);
         $asm->movRFromBp(X64::RCX, -8);
         $asm->addRR(X64::RCX, X64::R9);           // &prop[i]
-        $asm->movToBp(-40, X64::RCX);
-        $asm->movRFromMem0(X64::R10, X64::RCX);
-        $asm->cmpImm(X64::R10, Value::NULL_);
-        $asm->je('rt_finalize_prop_next');
-        // Clear the slot before releasing so a cycle back to this object
-        // cannot observe or release the same property twice.
-        $asm->movImm(X64::R11, Value::NULL_);
-        $asm->movMem0FromR(X64::RCX, X64::R11);
-        $asm->movRR(X64::RCX, X64::R10);
+        $asm->movToBp(-64, X64::RCX);
+        $asm->movRFromBp(X64::RCX, -64);          // &prop[i]
+        $asm->lea(X64::RDX, X64::RBP, -48);       // &saved destructor exception
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
+        $asm->call('rt_release_slot_guard');
         $asm->addImm(X64::RSP, 32);
         $asm->label('rt_finalize_prop_next');
         $asm->movRFromBp(X64::R10, -32);
@@ -2191,12 +2472,12 @@ final class Runtime
         $asm->subImm(X64::R10, 1);
         $asm->movMem32FromR32(X64::RCX, Value::OBJECT_REFS_OFFSET, X64::R10);
         $asm->label('rt_finalize_done');
-        $asm->movRFromBp(X64::R10, -56);
-        $asm->testRR(X64::R10, X64::R10);
+        $asm->movRFromBp(X64::R10, -48);
+        $asm->cmpImm(X64::R10, Value::NULL_);
         $asm->je('rt_finalize_return');
-        $asm->movRFromBp(X64::RCX, -48);
+        $asm->lea(X64::RCX, X64::RBP, -48);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_throw');
+        $asm->call('rt_cleanup_rethrow_exc');
         $asm->addImm(X64::RSP, 32);
         $asm->int3();
         $asm->label('rt_finalize_return');
@@ -2216,8 +2497,10 @@ final class Runtime
         $asm->label('rt_finalize_ref');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
-        $asm->subImm(X64::RSP, 64);
+        $asm->subImm(X64::RSP, 176);            // 96-byte local handler at [rbp-176]
         $asm->movToBp(-8, X64::RCX);
+        $asm->movImm(X64::R10, Value::NULL_);
+        $asm->movToBp(-48, X64::R10);             // saved payload exception
         $asm->movImm(X64::R10, 1);
         $asm->movMem32FromR32(X64::RCX, Value::REF_REFS_OFFSET, X64::R10);
         $asm->movImm(X64::R10, Value::REF_FLAG_FINALIZING);
@@ -2227,9 +2510,11 @@ final class Runtime
         $asm->movMem32FromR(X64::RCX, Value::REF_VALUE_OFFSET, X64::R11);
         $asm->testRR(X64::RDX, X64::RDX);
         $asm->je('rt_fin_ref_no_payload');
-        $asm->movRR(X64::RCX, X64::RDX);
+        $asm->movToBp(-16, X64::RDX);             // payload in guarded slot
+        $asm->lea(X64::RCX, X64::RBP, -16);
+        $asm->lea(X64::RDX, X64::RBP, -48);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
+        $asm->call('rt_release_slot_guard');
         $asm->addImm(X64::RSP, 32);
         $asm->label('rt_fin_ref_no_payload');
         // If payload destruction somehow resurrected the box, keep the live
@@ -2248,6 +2533,15 @@ final class Runtime
         $asm->zero(X64::R11);
         $asm->movMem32FromR32(X64::RCX, Value::REF_FLAGS_OFFSET, X64::R11);
         $asm->label('rt_fin_ref_done');
+        $asm->movRFromBp(X64::R10, -48);
+        $asm->cmpImm(X64::R10, Value::NULL_);
+        $asm->je('rt_fin_ref_return');
+        $asm->lea(X64::RCX, X64::RBP, -48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_rethrow_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
+        $asm->label('rt_fin_ref_return');
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
@@ -2264,8 +2558,10 @@ final class Runtime
         $asm->label('rt_finalize_closure');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
-        $asm->subImm(X64::RSP, 64);
+        $asm->subImm(X64::RSP, 176);            // 96-byte local handler at [rbp-176]
         $asm->movToBp(-8, X64::RCX);
+        $asm->movImm(X64::R10, Value::NULL_);
+        $asm->movToBp(-48, X64::R10);             // saved capture exception
         $asm->zero(X64::R10);
         $asm->movMem32FromR32(X64::RCX, Value::CLOSURE_REFS_OFFSET, X64::R10);
         $asm->movR32FromMem32(X64::R11, X64::RCX, Value::CLOSURE_CAPCOUNT_OFFSET);
@@ -2283,11 +2579,10 @@ final class Runtime
         $asm->addImm(X64::R11, Value::CLOSURE_CAPTURES_OFFSET);
         $asm->addRR(X64::RAX, X64::R11);
         $asm->movToBp(-32, X64::RAX);
-        $asm->movRFromMem0(X64::RCX, X64::RAX);
-        $asm->movImm(X64::R10, Value::NULL_);
-        $asm->movMem0FromR(X64::RAX, X64::R10);
+        $asm->movRR(X64::RCX, X64::RAX);          // &capture[i]
+        $asm->lea(X64::RDX, X64::RBP, -48);       // &saved exception
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
+        $asm->call('rt_release_slot_guard');
         $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::R10, -24);
         $asm->addImm(X64::R10, 1);
@@ -2304,6 +2599,15 @@ final class Runtime
         $asm->call('rt_container_free');
         $asm->addImm(X64::RSP, 32);
         $asm->label('rt_fin_clo_ret');
+        $asm->movRFromBp(X64::R10, -48);
+        $asm->cmpImm(X64::R10, Value::NULL_);
+        $asm->je('rt_fin_clo_return');
+        $asm->lea(X64::RCX, X64::RBP, -48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_rethrow_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
+        $asm->label('rt_fin_clo_return');
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
@@ -2853,7 +3157,7 @@ final class Runtime
         $asm->label('rt_gc_collect');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
-        $asm->subImm(X64::RSP, 96);
+        $asm->subImm(X64::RSP, 176);            // 96-byte local handler at [rbp-176]
         // Cycle collection subtracts container edges using global trial
         // counts and walks only the current thread's frame roots. While
         // worker threads exist (possibly blocked with live stack roots),
@@ -3249,8 +3553,9 @@ final class Runtime
         // destructor throws while the sweep is active.
         $asm->label('rt_gc_collect_sweep_init');
         $asm->leaRip(X64::RCX, 'rt_gc_collect_exc');
+        $asm->lea(X64::RDX, X64::RBP, -176);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_try_push');
+        $asm->call('rt_handler_push_local');
         $asm->addImm(X64::RSP, 32);
         $asm->leaRip(X64::R10, '__aot_gc_head');
         $asm->movRFromMem0(X64::R11, X64::R10);
@@ -3365,8 +3670,9 @@ final class Runtime
         $asm->jmp('rt_gc_collect_sweep2');
 
         $asm->label('rt_gc_collect_sweep_done');
+        $asm->lea(X64::RCX, X64::RBP, -176);
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_try_pop');
+        $asm->call('rt_handler_pop_local');
         $asm->addImm(X64::RSP, 32);
 
         // Phase 5: clear transient CAND/LIVE bits and the guard.
@@ -3701,12 +4007,23 @@ final class Runtime
         $asm->label('rt_gc_sweep');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
-        $asm->subImm(X64::RSP, 64);
+        $asm->subImm(X64::RSP, 176);            // 96-byte local handler at [rbp-176]
+        $asm->zero(X64::R10);
+        $asm->movToBp(-56, X64::R10);            // exceptional exit flag
         // Registry iteration: defer node removal until the walk finishes.
         $asm->leaRip(X64::R10, '__aot_gc_defer');
         $asm->movRFromMem0(X64::R11, X64::R10);
         $asm->addImm(X64::R11, 1);
         $asm->movMem0FromR(X64::R10, X64::R11);
+        // A stack-local handler bounds the sweep without dynamic allocation,
+        // so a destructor exception still unwinds through the defer-counter
+        // cleanup. PHP 8.6 aborts shutdown on an uncaught destructor throw,
+        // so we propagate rather than continuing to sweep remaining cycles.
+        $asm->leaRip(X64::RCX, 'rt_gc_sweep_exc');
+        $asm->lea(X64::RDX, X64::RBP, -176);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_handler_push_local');
+        $asm->addImm(X64::RSP, 32);
         // Two passes: containers (objects/arrays/closures) in creation order,
         // then reference boxes. Reference boxes are internal cycle links; a
         // box holding an array cycle is finalized after the array itself, so
@@ -3792,6 +4109,15 @@ final class Runtime
             }
             $asm->label('rt_gc_sweep_done' . $p);
         }
+        $asm->lea(X64::RCX, X64::RBP, -176);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_handler_pop_local');
+        $asm->addImm(X64::RSP, 32);
+        $asm->jmp('rt_gc_sweep_finish');
+        $asm->label('rt_gc_sweep_exc');
+        $asm->movImm(X64::R10, 1);
+        $asm->movToBp(-56, X64::R10);
+        $asm->label('rt_gc_sweep_finish');
         $asm->leaRip(X64::R10, '__aot_gc_defer');
         $asm->movRFromMem0(X64::R11, X64::R10);
         $asm->subImm(X64::R11, 1);
@@ -3802,6 +4128,16 @@ final class Runtime
         $asm->call('rt_gc_flush_deferred');
         $asm->addImm(X64::RSP, 32);
         $asm->label('rt_gc_sweep_noflush');
+        $asm->movRFromBp(X64::R10, -56);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->je('rt_gc_sweep_return');
+        $asm->leaRip(X64::R10, '__aot_exc');
+        $asm->movRFromMem0(X64::RCX, X64::R10);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_throw');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
+        $asm->label('rt_gc_sweep_return');
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
@@ -3819,8 +4155,10 @@ final class Runtime
         $asm->label('rt_finalize_array');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
-        $asm->subImm(X64::RSP, 80);
+        $asm->subImm(X64::RSP, 176);            // 96-byte local handler at [rbp-176]
         $asm->movToBp(-8, X64::RCX);              // array header
+        $asm->movImm(X64::R10, Value::NULL_);
+        $asm->movToBp(-48, X64::R10);             // saved destructor exception
         // Re-entrant finalization is ignored; the active frame will finish.
         // Only the FINALIZING bit guards re-entry (a GC mark bit may coexist).
         $asm->movRFromMem32(X64::R10, X64::RCX, Value::ARRAY_FLAGS_OFFSET);
@@ -3845,22 +4183,20 @@ final class Runtime
         $asm->movRFromMem32(X64::RAX, X64::RAX, 24); // entries base
         $asm->movRFromBp(X64::R11, -24);
         $asm->shlImm(X64::R11, 4);
-        $asm->addRR(X64::RAX, X64::R11);          // entry ptr
+        $asm->addRR(X64::RAX, X64::R11);          // &entry.key
         $asm->movToBp(-32, X64::RAX);
-        $asm->movRFromMem0(X64::RCX, X64::RAX);   // key
-        $asm->movRFromMem32(X64::RDX, X64::RAX, 8); // value
-        $asm->movToBp(-40, X64::RDX);
-        // Clear the bucket before releasing so a cycle back to this array
-        // cannot observe or release the same payload twice.
-        $asm->movImm(X64::R10, Value::NULL_);
-        $asm->movMem0FromR(X64::RAX, X64::R10);
-        $asm->movMem32FromR(X64::RAX, 8, X64::R10);
+        // rt_release_slot_guard clears each slot before releasing it, so a
+        // cycle back to this array cannot observe or release a payload twice.
+        $asm->movRR(X64::RCX, X64::RAX);          // &key
+        $asm->lea(X64::RDX, X64::RBP, -48);       // &saved exception
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
+        $asm->call('rt_release_slot_guard');
         $asm->addImm(X64::RSP, 32);
-        $asm->movRFromBp(X64::RCX, -40);
+        $asm->movRFromBp(X64::RCX, -32);
+        $asm->addImm(X64::RCX, 8);                // &value
+        $asm->lea(X64::RDX, X64::RBP, -48);       // &saved exception
         $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
+        $asm->call('rt_release_slot_guard');
         $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::R10, -24);
         $asm->addImm(X64::R10, 1);
@@ -3902,6 +4238,15 @@ final class Runtime
         $asm->zero(X64::R11);
         $asm->movMem32FromR(X64::RCX, Value::ARRAY_FLAGS_OFFSET, X64::R11);
         $asm->label('rt_fin_arr_done');
+        $asm->movRFromBp(X64::R10, -48);
+        $asm->cmpImm(X64::R10, Value::NULL_);
+        $asm->je('rt_fin_arr_return');
+        $asm->lea(X64::RCX, X64::RBP, -48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_rethrow_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
+        $asm->label('rt_fin_arr_return');
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();

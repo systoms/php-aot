@@ -556,6 +556,22 @@ final class Compiler
         // Resolved __destruct vtable slot for the runtime last-owner
         // finalizer (-1 when no class declares a destructor).
         $this->data->add(pack('q', $this->methodSlots['__destruct'] ?? -1), '__aot_dtor_slot');
+        // Index of Throwable::$previous per runtime class id (-1 for non-
+        // Throwable classes), used by rt_exception_set_previous.
+        $prevSlots = [-1];
+        foreach ($this->classes as $className => $info) {
+            $id = ($this->classIds[$className] ?? Value::encodeInt(0)) >> 1;
+            if ($id < 1) continue;
+            $idx = in_array('Throwable', $info['interfaces'] ?? [], true)
+                ? array_search('previous', $info['props'] ?? [], true)
+                : false;
+            $prevSlots[$id] = $idx === false ? -1 : $idx;
+        }
+        $prevTable = '';
+        for ($id = 0, $n = count($prevSlots); $id < $n; $id++) {
+            $prevTable .= pack('q', $prevSlots[$id] ?? -1);
+        }
+        $this->data->add($prevTable, '__aot_exception_prev_slot');
         Runtime::emit($this->asm, $this->data, $this->target);
         $pt = $this->phaseTraceCb; if ($pt !== null) $pt('P7');
         $tc = $this->traceCb; if ($tc !== null) $tc('P7');
@@ -3253,8 +3269,24 @@ final class Compiler
             foreach ($cases as $label) $rootLabels[$label] = true;
         }
         $asm = $this->asm;
-        $asm->subImm(X64::RSP, 48);
-        $asm->movToRsp32(32, X64::RAX);
+        $excLabel = $this->scope->label('shutdown_exc');
+        $afterSweepLabel = $this->scope->label('shutdown_after_sweep');
+        $finishLabel = $this->scope->label('shutdown_finish');
+        $returnLabel = $this->scope->label('shutdown_return');
+        // 256-byte frame: 96-byte stack-local handler at [rsp+0], saved
+        // destructor exception at [rsp+96], handler-popped flag at [rsp+104],
+        // and the module return value preserved at [rsp+224].
+        $asm->subImm(X64::RSP, 256);
+        $asm->movToRsp32(224, X64::RAX);
+        $asm->movImm(X64::R10, Value::NULL_);
+        $asm->movToRsp32(96, X64::R10);
+        $asm->zero(X64::R10);
+        $asm->movToRsp32(104, X64::R10);
+        $asm->leaRip(X64::RCX, $excLabel);
+        $asm->lea(X64::RDX, X64::RSP, 0);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_handler_push_local');
+        $asm->addImm(X64::RSP, 32);
         // Reclaim detached or abandoned worker OS resources before releasing
         // any user root: a cooperative worker may still hold references to
         // globals, and shutting down while its stack is mapped would leak it.
@@ -3264,11 +3296,10 @@ final class Compiler
         $asm->movMem0FromR(X64::R10, X64::R11);
         $releaseLabel = function (string $label) use ($asm): void {
             $asm->leaRip(X64::R10, $label);
-            $asm->movRFromMem0(X64::RCX, X64::R10);
-            $asm->movImm(X64::R11, Value::NULL_);
-            $asm->movMem0FromR(X64::R10, X64::R11);
+            $asm->movRR(X64::RCX, X64::R10);       // &root slot
+            $asm->lea(X64::RDX, X64::RSP, 96);     // &saved destructor exception
             $asm->subImm(X64::RSP, 32);
-            $asm->call('rt_release');
+            $asm->call('rt_release_slot_guard');
             $asm->addImm(X64::RSP, 32);
         };
         foreach (array_keys($userLabels) as $label) $releaseLabel($label);
@@ -3282,9 +3313,40 @@ final class Compiler
         // All user roots are gone: sweep containers left alive only by
         // reference cycles (or resurrected during shutdown destruction).
         $asm->call('rt_gc_sweep');
+        $asm->label($afterSweepLabel);
         foreach (array_keys($rootLabels) as $label) $releaseLabel($label);
-        $asm->movRFromRsp32(X64::RAX, 32);
-        $asm->addImm(X64::RSP, 48);
+        $asm->movRFromRsp32(X64::R10, 104);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne($finishLabel);
+        $asm->lea(X64::RCX, X64::RSP, 0);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_handler_pop_local');
+        $asm->addImm(X64::RSP, 32);
+        $asm->label($finishLabel);
+        $asm->movRFromRsp32(X64::R10, 96);
+        $asm->cmpImm(X64::R10, Value::NULL_);
+        $asm->je($returnLabel);
+        $asm->lea(X64::RCX, X64::RSP, 96);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_rethrow_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
+        $asm->label($excLabel);
+        $asm->lea(X64::RCX, X64::RSP, 96);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_save_exc');
+        $asm->addImm(X64::RSP, 32);
+        // rt_throw consumed the local handler; reinstall it before releasing
+        // the remaining constant/enum roots.
+        $asm->leaRip(X64::RCX, $excLabel);
+        $asm->lea(X64::RDX, X64::RSP, 0);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_handler_push_local');
+        $asm->addImm(X64::RSP, 32);
+        $asm->jmp($afterSweepLabel);
+        $asm->label($returnLabel);
+        $asm->movRFromRsp32(X64::RAX, 224);
+        $asm->addImm(X64::RSP, 256);
     }
 
     // ---------------------------------------------------------------------
@@ -3614,19 +3676,63 @@ final class Compiler
         $this->emitTempCleanupAll();
         $slots = array_reverse($releaseSlots ?? $scope->releaseSlots());
         if (empty($slots)) return;
-        $asm->subImm(X64::RSP, 48);
+        $excLabel = $scope->label('frame_rel_exc');
+        $finishLabel = $scope->label('frame_rel_finish');
+        $returnLabel = $scope->label('frame_rel_return');
+        // 48-byte scratch (RAX saved at [rsp+32]), 96-byte stack-local handler
+        // at [rsp+48], saved exception at [rsp+144], handler-popped flag at
+        // [rsp+152]. The handler is popped on normal completion, or by rt_throw
+        // when a destructor throws; either way all remaining slots are cleared
+        // and released before the chained exception propagates.
+        $asm->subImm(X64::RSP, 224);
         $asm->movToRsp32(32, X64::RAX);
+        $asm->movImm(X64::R10, Value::NULL_);
+        $asm->movToRsp32(144, X64::R10);
+        $asm->zero(X64::R10);
+        $asm->movToRsp32(152, X64::R10);
+        $asm->leaRip(X64::RCX, $excLabel);
+        $asm->lea(X64::RDX, X64::RSP, 48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_handler_push_local');
+        $asm->addImm(X64::RSP, 32);
         foreach ($slots as $entry) {
             // Boxed slots hold a TYPE_REF box pointer; rt_release drops that
             // box owner (and finalizes its payload at the last alias), while
-            // ordinary slots hold a tagged value.
-            $asm->movRFromBp(X64::RCX, $entry[0]);
+            // ordinary slots hold a tagged value. Clear before releasing so a
+            // destructor exception cannot cause a second release of this slot.
+            $asm->lea(X64::RCX, X64::RBP, $entry[0]);
+            $asm->lea(X64::RDX, X64::RSP, 144);
             $asm->subImm(X64::RSP, 32);
-            $asm->call('rt_release');
+            $asm->call('rt_release_slot_guard');
             $asm->addImm(X64::RSP, 32);
         }
+        $asm->movRFromRsp32(X64::R10, 152);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne($finishLabel);
+        $asm->lea(X64::RCX, X64::RSP, 48);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_handler_pop_local');
+        $asm->addImm(X64::RSP, 32);
+        $asm->label($finishLabel);
+        $asm->movRFromRsp32(X64::R10, 144);
+        $asm->cmpImm(X64::R10, Value::NULL_);
+        $asm->je($returnLabel);
+        $asm->lea(X64::RCX, X64::RSP, 144);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_rethrow_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
+        $asm->label($excLabel);
+        $asm->lea(X64::RCX, X64::RSP, 144);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_save_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movImm(X64::R10, 1);
+        $asm->movToRsp32(152, X64::R10);
+        $asm->jmp($finishLabel);
+        $asm->label($returnLabel);
         $asm->movRFromRsp32(X64::RAX, 32);
-        $asm->addImm(X64::RSP, 48);
+        $asm->addImm(X64::RSP, 224);
     }
 
     /** Dereference a borrowed raw value in RAX without changing ownership. */
@@ -16577,19 +16683,56 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
 
             $asm->label($finallyExc);
             $this->emitTempRestoreStatement();
+            // PHP 8.6 clears the active exception while a finally body runs.
+            // Throws caught inside finally therefore do not chain the saved
+            // exception; only an exception escaping finally receives it as
+            // Throwable::previous.
             $asm->leaRip(X64::R10, '__aot_exc');
             $asm->movRFromMem0(X64::RAX, X64::R10);
             $asm->movToBp($savedExcSlot, X64::RAX);
-            // Keep the pending exception alive while the finally body runs;
-            // a nested throw replaces __aot_exc and releases its own owner.
             $this->emitShareSlot($savedExcSlot);
+            $asm->leaRip(X64::R10, '__aot_exc');
+            $asm->movImm(X64::RAX, Value::NULL_);
+            $asm->movMem0FromR(X64::R10, X64::RAX);
+            $finallyEscape = $s->label('finally_escape');
+            $asm->leaRip(X64::RCX, $finallyEscape);
+            $asm->zero(X64::RDX);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_try_push');
+            $asm->addImm(X64::RSP, 32);
             $this->compileStatements($node->finally->stmts);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_try_pop');
+            $asm->addImm(X64::RSP, 32);
+            // Finally completed normally: restore the saved exception.
             $asm->movRFromBp(X64::RCX, $savedExcSlot);
             $asm->movImm(X64::R10, Value::NULL_);
             $asm->movToBp($savedExcSlot, X64::R10);
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_throw_take');
             $asm->addImm(X64::RSP, 32);
+            // Finally exited by throwing: chain the saved exception as
+            // previous of the escaping exception and release the saved owner.
+            $asm->label($finallyEscape);
+            $asm->movRFromBp(X64::R10, $savedExcSlot);
+            $asm->movImm(X64::R11, Value::NULL_);
+            $asm->movToBp($savedExcSlot, X64::R11);
+            $asm->leaRip(X64::R11, '__aot_exc');
+            $asm->movRFromMem0(X64::RCX, X64::R11); // new exception
+            $asm->movRR(X64::RDX, X64::R10);        // saved exception
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_exception_set_previous');
+            $asm->addImm(X64::RSP, 32);
+            $asm->movRR(X64::RCX, X64::R10);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_release');
+            $asm->addImm(X64::RSP, 32);
+            $asm->leaRip(X64::R10, '__aot_exc');
+            $asm->movRFromMem0(X64::RCX, X64::R10);
+            $asm->subImm(X64::RSP, 32);
+            $asm->call('rt_throw');
+            $asm->addImm(X64::RSP, 32);
+            $asm->int3();
         }
         $asm->label($end);
         $this->trySlotDepth--;
