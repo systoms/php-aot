@@ -152,6 +152,22 @@ if (!$selftestShardExplicit) {
 }
 
 if ($selftestShard === 0) {
+// runExe must preserve normal exit status/output and terminate a hung child.
+$runExeProbe = runExe(PHP_BINARY, 'pe', ['-r', 'fwrite(STDOUT, "runexe-ok"); exit(7);'], 5.0);
+if ($runExeProbe['out'] !== 'runexe-ok' || $runExeProbe['code'] !== 7) {
+    throw new RuntimeException('runExe normal child exit/output mismatch');
+}
+$runExeTimedOut = false;
+try {
+    runExe(PHP_BINARY, 'pe', ['-r', 'usleep(3000000);'], 0.2);
+} catch (\\RuntimeException $runExeTimeoutException) {
+    $runExeTimedOut = strpos($runExeTimeoutException->getMessage(), 'timed out') !== false;
+}
+if (!$runExeTimedOut) {
+    throw new RuntimeException('runExe did not enforce its child-process timeout');
+}
+unset($runExeProbe, $runExeTimeoutException);
+
 // Lazy stdlib extraction must return the exact indexed function chunk, including
 // functions near the end of the embedded source, and cache the parsed node.
 $stdlibEarly = Stdlib::getFunction('is_null');
@@ -654,10 +670,18 @@ function compileSource(string $source, ?string $baseDir = null, string $target =
 }
 
 /** @return array{out:string,code:int} */
-function runExe(string $exePath, string $target = 'pe', array $args = []): array
+function runExe(
+    string $exePath,
+    string $target = 'pe',
+    array $args = [],
+    float $timeoutSeconds = 120.0
+): array
 {
     global $selftestTimingEnabled;
     $phaseStartedAt = $selftestTimingEnabled ? microtime(true) : 0.0;
+    if ($timeoutSeconds <= 0) {
+        throw new \\InvalidArgumentException('runExe timeout must be greater than zero');
+    }
     if ($target === 'elf') {
         @chmod($exePath, 0755);
     }
@@ -670,26 +694,63 @@ function runExe(string $exePath, string $target = 'pe', array $args = []): array
     }
     $outHandle = fopen($outFile, 'wb');
     if ($outHandle === false) {
-        throw new \RuntimeException("could not open output file {$outFile}");
+        throw new \\RuntimeException("could not open output file {$outFile}");
     }
     $desc = [0 => ['pipe', 'r'], 1 => $outHandle, 2 => $outHandle];
     $pipes = [];
     $proc = proc_open($cmd, $desc, $pipes);
     if (!is_resource($proc)) {
         fclose($outHandle);
-        throw new \RuntimeException("could not launch {$exePath}");
+        @unlink($outFile);
+        throw new \\RuntimeException("could not launch {$exePath}");
     }
     fclose($pipes[0]);
-    $code = proc_close($proc);
+
+    $deadline = microtime(true) + $timeoutSeconds;
+    $exitCode = null;
+    $timedOut = false;
+    while (true) {
+        $status = proc_get_status($proc);
+        if (!$status['running']) {
+            if (isset($status['exitcode']) && $status['exitcode'] >= 0) {
+                $exitCode = $status['exitcode'];
+            }
+            break;
+        }
+        if (microtime(true) >= $deadline) {
+            $timedOut = true;
+            proc_terminate($proc);
+            $terminateDeadline = microtime(true) + 2.0;
+            do {
+                usleep(10000);
+                $status = proc_get_status($proc);
+                if (!$status['running']) {
+                    break;
+                }
+            } while (microtime(true) < $terminateDeadline);
+            if ($status['running']) {
+                proc_terminate($proc, 9);
+            }
+            break;
+        }
+        usleep(10000);
+    }
+
+    $closeCode = proc_close($proc);
     fclose($outHandle);
     $out = is_file($outFile) ? file_get_contents($outFile) : '';
     @unlink($outFile);
+    if ($timedOut) {
+        throw new \\RuntimeException(
+            sprintf('native fixture timed out after %.3fs: %s', $timeoutSeconds, $exePath)
+        );
+    }
+    $code = $exitCode ?? $closeCode;
     // Normalize CRLF to LF for portable comparison.
-    $out = str_replace("\r\n", "\n", $out);
+    $out = str_replace("\\r\\n", "\\n", $out);
     recordSelftestPhase('native_execution', $phaseStartedAt);
     return ['out' => $out, 'code' => $code];
 }
-
 /**
  * Execute the PE-only standalone bump allocator/free path in a tiny native
  * harness. This exercises the emitted Runtime helpers rather than only
