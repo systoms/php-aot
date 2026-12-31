@@ -1797,6 +1797,7 @@ final class GeneratorRuntime
         $asm->addImm(X64::RSP, 32);
         $asm->int3();
         $asm->label('rt_gen_send_fresh_old_released');
+        $asm->movRFromBp(X64::R10, -8);   // restore generator after guarded release
         $asm->movRR(X64::RCX, X64::R10);
         $asm->zero(X64::R11);
         $asm->movMem32FromR(X64::RCX, self::OFF_ACTION, X64::R11);
@@ -1831,6 +1832,7 @@ final class GeneratorRuntime
         $asm->addImm(X64::RSP, 32);
         $asm->int3();
         $asm->label('rt_gen_send_suspended_old_released');
+        $asm->movRFromBp(X64::R10, -8);   // restore generator after guarded release
         $asm->movRR(X64::RCX, X64::R10);
         $asm->zero(X64::R11);
         $asm->movMem32FromR(X64::RCX, self::OFF_ACTION, X64::R11);
@@ -1908,6 +1910,7 @@ final class GeneratorRuntime
         $asm->addImm(X64::RSP, 32);
         $asm->int3();
         $asm->label('rt_gen_throw_old_released');
+        $asm->movRFromBp(X64::R10, -8);   // restore generator after guarded release
         // rt_release clobbers RCX; restore the generator before touching
         // its action/primed fields below.
         $asm->movRR(X64::RCX, X64::R10);
