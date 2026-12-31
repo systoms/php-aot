@@ -869,9 +869,18 @@ final class Runtime
         $asm->sarImm(X64::RCX, 1);              // prop count
         $asm->movToBp(-8, X64::RCX);            // n
         // size = object header + property slots.
+        // Reject counts that cannot be represented as an allocation size
+        // before shifting; otherwise the byte count can wrap to a small value.
+        $asm->testRR(X64::RCX, X64::RCX);
+        $asm->jl('rt_oom');
+        $asm->movRR(X64::R11, X64::RCX);
+        $asm->shrImm(X64::R11, 61);
+        $asm->testRR(X64::R11, X64::R11);
+        $asm->jne('rt_oom');
         $asm->movRR(X64::R10, X64::RCX);
         $asm->shlImm(X64::R10, 3);
         $asm->addImm(X64::R10, Value::OBJECT_HEADER_SIZE);
+        $asm->jb('rt_oom');
         $asm->movRR(X64::RCX, X64::R10);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc_bump');
@@ -4202,9 +4211,17 @@ final class Runtime
         $asm->sarImm(X64::RCX, 1);              // cap count
         $asm->movToBp(-8, X64::RCX);
         // size = closure code-pointer header + refs/capCount + capture slots.
+        // Keep capture-slot sizing in range before allocating or iterating.
+        $asm->testRR(X64::RCX, X64::RCX);
+        $asm->jl('rt_oom');
+        $asm->movRR(X64::R11, X64::RCX);
+        $asm->shrImm(X64::R11, 61);
+        $asm->testRR(X64::R11, X64::R11);
+        $asm->jne('rt_oom');
         $asm->movRR(X64::R10, X64::RCX);
         $asm->shlImm(X64::R10, 3);
         $asm->addImm(X64::R10, Value::CLOSURE_CAPTURES_OFFSET);
+        $asm->jb('rt_oom');
         $asm->movRR(X64::RCX, X64::R10);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc_bump');
@@ -7186,6 +7203,7 @@ final class Runtime
 
         $asm->movRR(X64::RCX, X64::RDX);
         $asm->addImm(X64::RCX, 25);              // 16 header + 1 NUL + 8 refs
+        $asm->jb('rt_new_string_alloc_fail');
         $asm->subImm(X64::RSP, 32);              // shadow, keep aligned
         $asm->call('rt_alloc');
         $asm->addImm(X64::RSP, 32);
@@ -7282,7 +7300,9 @@ final class Runtime
 
         $asm->movRR(X64::RCX, X64::R10);
         $asm->addRR(X64::RCX, X64::R11);
+        $asm->jb('rt_concat_fail_alloc');        // combined length overflow
         $asm->addImm(X64::RCX, 25);              // +16 header +1 NUL +8 refs
+        $asm->jb('rt_concat_fail_alloc');        // object-size overflow
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_alloc');
         $asm->addImm(X64::RSP, 32);
