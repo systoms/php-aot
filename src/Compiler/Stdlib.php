@@ -16510,6 +16510,14 @@ function crypt($string, $salt) {
 function get_current_user() {
     $u = getenv('USERNAME');
     if ($u === false || $u === '') $u = getenv('USER');
+    if ($u === false || $u === '') {
+        if (function_exists('posix_geteuid')) {
+            $entry = posix_getpwuid(posix_geteuid());
+            if (is_array($entry) && isset($entry['name']) && $entry['name'] !== '') {
+                $u = $entry['name'];
+            }
+        }
+    }
     return ($u === false) ? '' : $u;
 }
 function get_cfg_var($option) {
