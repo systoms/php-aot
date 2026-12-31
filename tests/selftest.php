@@ -1098,6 +1098,74 @@ function runContainerSizeOverflowRuntimeProbe(string $dir): void
 }
 
 /**
+ * Verify array capacity hints and growth reject values that cannot be
+ * represented by the u32 capacity field before allocation or buffer access.
+ */
+function runArrayCapacityOverflowRuntimeProbe(string $dir): void
+{
+    foreach (['new', 'set', 'append'] as $case) {
+        $asm = new X64();
+        $data = new DataSection();
+        $data->add(str_repeat("\\0", 8), '__aot_class_table');
+        $data->add(str_repeat("\\0", 8), '__aot_class_props');
+        Runtime::emit($asm, $data, 'pe');
+
+        $asm->label('_start');
+        $asm->subImm(X64::RSP, 40);
+        if ($case === 'new') {
+            // Tagged 2^32: the decoded capacity cannot fit the u32 header.
+            $asm->movImm(X64::RCX, (1 << 33) + 1);
+            $asm->call('rt_array_new');
+        } else {
+            // Start with a valid one-slot array, then model a full array at
+            // capacity 2^31. The growth path must reject before shifting or
+            // touching the undersized backing buffer.
+            $asm->movImm(X64::RCX, 1);
+            $asm->call('rt_array_new');
+            $asm->movRR(X64::R12, X64::RAX);
+            $asm->movImm(X64::R11, 0x80000000);
+            $asm->movMem32FromR(X64::R12, 8, X64::R11);   // count
+            $asm->movMem32FromR(X64::R12, 16, X64::R11);  // capacity
+            if ($case === 'set') {
+                $asm->movImm(X64::R11, 0x100000001);
+                $asm->movMem32FromR(X64::R12, 48, X64::R11); // nextKey
+                $asm->movRR(X64::RCX, X64::R12);
+                $asm->movImm(X64::RDX, 0x100000001); // tagged key = count
+                $asm->movImm(X64::R8, 41);
+                $asm->call('rt_array_set');
+            } else {
+                $asm->movRR(X64::RCX, X64::R12);
+                $asm->movImm(X64::RDX, 41);
+                $asm->call('rt_array_append_arr');
+            }
+        }
+        $asm->movImm(X64::RCX, 41);
+        $asm->callIndirectRip('ExitProcess');
+        $asm->byte(0xCC);
+
+        $imports = Runtime::imports('pe');
+        $code = $asm->code();
+        $layout = PE::layout($imports, strlen($code));
+        $overrides = $layout['iatRvas'];
+        $dataBase = $layout['rdataRva'] + $layout['userDataOffset'];
+        foreach ($data->offsets() as $label => $offset) {
+            $overrides[$label] = $dataBase + $offset;
+        }
+        $asm->link(0x1000, $overrides);
+        $binary = PE::build($asm->code(), $imports, $data->blob(), $layout['iatRvas'], $asm->labels()['_start']);
+        $exe = $dir . '/array_capacity_overflow_' . $case . '.exe';
+        if (file_put_contents($exe, $binary) !== strlen($binary)) {
+            throw new RuntimeException('could not write array capacity overflow probe executable');
+        }
+        $result = runExe($exe, 'pe');
+        @unlink($exe);
+        if ($result['code'] !== 254) {
+            throw new RuntimeException('array capacity overflow probe (' . $case . ') expected exit code 254, got ' . $result['code']);
+        }
+    }
+}
+
+/**
  * Verify the Runtime's non-returning OOM path reaches the platform exit helper.
  */
 function runOomRuntimeProbe(string $dir): void
@@ -14794,6 +14862,7 @@ if ($selftestShard === 0 && $selftestTarget === 'pe') {
         $pass++;
         runAllocatorOverflowRuntimeProbe($dir);
         runContainerSizeOverflowRuntimeProbe($dir);
+        runArrayCapacityOverflowRuntimeProbe($dir);
         echo "PASS  container_size_overflow_guards\n";
         echo "PASS  allocator_overflow_failure_paths\n";
         $pass++;

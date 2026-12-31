@@ -7965,6 +7965,11 @@ final class Runtime
         // to the next power of two as before.
         $asm->sarImm(X64::RCX, 1);
         $asm->movRR(X64::R10, X64::RCX);
+        $asm->cmpImm(X64::R10, 0);
+        $asm->jl('rt_oom');
+        $asm->movImm(X64::RAX, 0xFFFFFFFF);
+        $asm->cmpRR(X64::R10, X64::RAX);
+        $asm->ja('rt_oom');                         // capacity field is u32
         $asm->testRR(X64::R10, X64::R10);
         $asm->jne('rt_array_new_capdone');
         $asm->movImm(X64::R10, 1);
@@ -8541,6 +8546,9 @@ final class Runtime
         $asm->movRFromBp(X64::R10, -32);               // count
         $asm->cmpRR(X64::R10, X64::R11);
         $asm->jl('rt_array_set_no_grow');
+        $asm->movImm(X64::RAX, 0x80000000);
+        $asm->testRR(X64::R11, X64::RAX);
+        $asm->jne('rt_oom');                         // capacity is stored as u32
         $asm->shlImm(X64::R11, 1);                     // new capacity
         $asm->movToBp(-64, X64::R11);
         // Entries initially live inline right after the 64-byte header; such
@@ -8941,6 +8949,9 @@ final class Runtime
         $asm->movRFromBp(X64::R9, -32);                // count
         $asm->cmpRR(X64::R9, X64::R11);
         $asm->jl('rt_array_append_arr_nogrow');
+        $asm->movImm(X64::RAX, 0x80000000);
+        $asm->testRR(X64::R11, X64::RAX);
+        $asm->jne('rt_oom');                         // capacity is stored as u32
         $asm->shlImm(X64::R11, 1);
         $asm->movToBp(-40, X64::R11);                  // new capacity
         // Inline entries (header + 64) cannot be HeapReAlloc'ed; move them to
