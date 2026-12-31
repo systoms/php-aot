@@ -4545,6 +4545,28 @@ SRC, "0x,-0x,INFx,-INFx,NANx,|INFr", 0],
     'tryfinally' => ["<?php try { echo \"a\"; } finally { echo \"b\"; }", "ab", 0],
     'catchfinally' => ["<?php try { throw \"x\"; } catch (Exception \$e) { echo \"c\"; } finally { echo \"f\"; }", "cf", 0],
     'nestedtry' => ["<?php try { try { throw \"in\"; } finally { echo \"f\"; } } catch (Exception \$e) { echo \$e; }", "fin", 0],
+    'catch_binding_destructor_exception_runs_finally' => [<<<'SRC'
+<?php
+class CatchBindingOldValue {
+    public function __destruct() {
+        echo 'old-dtor|';
+        throw new RuntimeException('replacement');
+    }
+}
+$e = new CatchBindingOldValue();
+try {
+    try {
+        throw new RuntimeException('original');
+    } catch (Exception $e) {
+        echo 'catch-body|';
+    } finally {
+        echo 'finally|';
+    }
+} catch (Exception $outer) {
+    echo 'outer:' . $outer->getMessage();
+}
+SRC
+, 'old-dtor|finally|outer:replacement', 0],
     'nested_finally_caught_exception_preserves_pending_outer_exception' => [<<<'SRC'
 <?php
 try {

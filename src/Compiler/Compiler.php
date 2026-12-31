@@ -16520,6 +16520,17 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
             // Catch bodies.
             foreach ($catches as [$catch, $bodyLabel]) {
                 $asm->label($bodyLabel);
+                if ($hasFinally) {
+                    // Install finally before binding the catch variable: replacing
+                    // an existing local can run its destructor, which may throw.
+                    $asm->leaRip(X64::RCX, $finallyExc);
+                    $asm->zero(X64::RDX); // ordinary exception continuation only
+                    $asm->subImm(X64::RSP, 32);
+                    $asm->call('rt_try_push');
+                    $asm->addImm(X64::RSP, 32);
+                    $this->tryDepth = $outerDepth + 1;
+                    $this->finallyByDepth[$outerDepth + 1] = $node->finally->stmts;
+                }
                 if ($catch->var instanceof Expr\Variable && is_string($catch->var->name)) {
                     $s->declare($catch->var->name);
                     $asm->movRFromBp(X64::RAX, $excSlot);
@@ -16547,14 +16558,6 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
                     $s->setType($catch->var->name, $catchType);
                 }
                 if ($hasFinally) {
-                    // Exceptions inside catch still need to run finally.
-                    $asm->leaRip(X64::RCX, $finallyExc);
-                    $asm->zero(X64::RDX); // ordinary exception continuation only
-                    $asm->subImm(X64::RSP, 32);
-                    $asm->call('rt_try_push');
-                    $asm->addImm(X64::RSP, 32);
-                    $this->tryDepth = $outerDepth + 1;
-                    $this->finallyByDepth[$outerDepth + 1] = $node->finally->stmts;
                     $this->compileStatements($catch->stmts);
                     unset($this->finallyByDepth[$outerDepth + 1]);
                     $this->emitTryPops($outerDepth);
