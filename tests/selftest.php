@@ -11946,6 +11946,18 @@ echo "fin";
 SRC
 , 'D(a);|D(b);|D(o);D(c);|R(r);keep;gone;|TD;caught:boom;|in;D(local);|GF;D(gen);|finD(end);', 0],
 
+    'multiple_frame_destructor_cleanup' => [<<<'SRC'
+<?php
+class CleanupThrows { function __destruct(){ echo "A;"; throw new Exception("cleanup"); } }
+class CleanupNormal { function __destruct(){ echo "B;"; } }
+function cleanupFrame() {
+    $first = new CleanupThrows();
+    $second = new CleanupNormal();
+}
+try { cleanupFrame(); } catch (Exception $e) { echo "caught:", $e->getMessage(); }
+SRC
+, 'B;A;caught:cleanup', 0],
+
     'assign_ref_releases_old_target_owner' => [<<<'SRC'
 <?php
 class RefD { public $n; function __construct($n){$this->n = $n;} function __destruct(){ echo "D(",$this->n,");"; } }

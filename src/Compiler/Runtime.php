@@ -620,7 +620,15 @@ final class Runtime
         $asm->movMem0FromR(X64::R10, X64::R11);
         $asm->testRR(X64::RCX, X64::RCX);
         $asm->je('rt_cse_done');
-        $asm->call('rt_release');
+        // Releasing the previously saved value may itself run a user
+        // destructor. Route that release through the same guard so a
+        // secondary destructor exception is chained and cleanup continues.
+        $asm->movToBp(-24, X64::RCX);
+        $asm->lea(X64::RCX, X64::RBP, -24);
+        $asm->movRFromBp(X64::RDX, -8);           // &saved exception slot
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release_slot_guard');
+        $asm->addImm(X64::RSP, 32);
         $asm->label('rt_cse_done');
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
