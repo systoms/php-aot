@@ -685,7 +685,12 @@ function runExe(
     if ($target === 'elf') {
         @chmod($exePath, 0755);
     }
-    $outFile = $exePath . '.out';
+    // The executable may live in a read-only installation directory (for example,
+    // /usr/bin/php8.6 on Linux). Keep captured output in the writable temp directory.
+    $outFile = tempnam(sys_get_temp_dir(), 'php-aot-');
+    if ($outFile === false) {
+        throw new \RuntimeException('could not create temporary output file for native fixture');
+    }
     // Launch directly without cmd.exe/sh: array command + one shared output
     // handle preserves the previous `> out 2>&1` semantics at lower cost.
     $cmd = [$exePath];
@@ -694,6 +699,7 @@ function runExe(
     }
     $outHandle = fopen($outFile, 'wb');
     if ($outHandle === false) {
+        @unlink($outFile);
         throw new \RuntimeException("could not open output file {$outFile}");
     }
     $desc = [0 => ['pipe', 'r'], 1 => $outHandle, 2 => $outHandle];
