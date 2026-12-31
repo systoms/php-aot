@@ -1130,32 +1130,48 @@ final class GeneratorRuntime
         // (strings are copy-on-write keyed on this count).
         $asm->movToBp(-40, X64::R11);
 
-        // Replace the generator-owned key/current slots without leaking the
-        // previous yielded values' reference-count owners. Keep the incoming
-        // values in frame locals across rt_release/rt_share calls.
+        // Replace key/current owners transactionally: publish each new slot
+        // before releasing the detached old value. Share one saved-exception
+        // slot so a finalizer exception cannot interrupt cleanup of the pair.
         $asm->movRFromBp(X64::R10, -8);
-        $asm->movRFromMem32(X64::RCX, X64::R10, self::OFF_KEY);
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
-        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromMem32(X64::RAX, X64::R10, self::OFF_KEY);
+        $asm->movToBp(-48, X64::RAX);
         $asm->movRFromBp(X64::RCX, -40);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_share');
         $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::R10, -8);
         $asm->movMem32FromR(X64::R10, self::OFF_KEY, X64::RAX);
+        $asm->lea(X64::RCX, X64::RBP, -48);
+        $asm->lea(X64::RDX, X64::RBP, -56);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release_slot_guard');
+        $asm->addImm(X64::RSP, 32);
 
         $asm->movRFromBp(X64::R10, -8);
-        $asm->movRFromMem32(X64::RCX, X64::R10, self::OFF_CUR);
-        $asm->subImm(X64::RSP, 32);
-        $asm->call('rt_release');
-        $asm->addImm(X64::RSP, 32);
+        $asm->movRFromMem32(X64::RAX, X64::R10, self::OFF_CUR);
+        $asm->movToBp(-64, X64::RAX);
         $asm->movRFromBp(X64::RCX, -16);
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_share');
         $asm->addImm(X64::RSP, 32);
         $asm->movRFromBp(X64::R10, -8);
         $asm->movMem32FromR(X64::R10, self::OFF_CUR, X64::RAX);
+        $asm->lea(X64::RCX, X64::RBP, -64);
+        $asm->lea(X64::RDX, X64::RBP, -56);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_release_slot_guard');
+        $asm->addImm(X64::RSP, 32);
+
+        $asm->movRFromBp(X64::RAX, -56);
+        $asm->cmpImm(X64::RAX, Value::NULL_);
+        $asm->je('rt_gen_y_slots_released');
+        $asm->lea(X64::RCX, X64::RBP, -56);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_cleanup_rethrow_exc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->int3();
+        $asm->label('rt_gen_y_slots_released');
 
         // Parameters have been bound before the body can reach yield. Release
         // the constructor-time snapshots now, rather than retaining a second

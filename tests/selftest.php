@@ -6188,6 +6188,28 @@ SRC
     'object_parameter_return_alias_survives_local_overwrite' => ['<?php class ObjectTransferBox { public $value = 1; } function passObjectThrough($value) { $alias = $value; $value = new ObjectTransferBox(); $value->value = 2; return $alias; } $source = new ObjectTransferBox(); $returned = passObjectThrough($source); $source = new ObjectTransferBox(); $returned->value = 9; echo $source->value . "|" . $returned->value;', '1|9', 0],
     'generator_object_parameter_yield_preserves_identity' => ['<?php class GeneratorObjectTransferBox { public $value = 1; } function yieldObjectTransfer($object) { yield $object; } $source = new GeneratorObjectTransferBox(); $generator = yieldObjectTransfer($source); $source = new GeneratorObjectTransferBox(); $source->value = 4; $returned = $generator->current(); $returned->value = 9; echo $source->value . "|" . $returned->value;', '4|9', 0],
     'generator_send_object_preserves_identity_across_resume' => ['<?php class GeneratorSentObjectBox { public $value = 1; } function receiveSentObject() { $received = yield "ready"; yield $received; } $source = new GeneratorSentObjectBox(); $generator = receiveSentObject(); $generator->current(); $returned = $generator->send($source); $source = new GeneratorSentObjectBox(); $source->value = 4; $returned->value = 9; echo $source->value . "|" . $returned->value;', '4|9', 0],
+    'generator_yield_replacement_destructor_exception_clears_old_slot' => [<<<'SRC'
+<?php
+class GeneratorYieldReplacementFinalizer {
+    public function __destruct() {
+        echo 'D;';
+        throw new Exception('yield-replacement-finalizer');
+    }
+}
+function generatorYieldReplacement() {
+    yield new GeneratorYieldReplacementFinalizer();
+    yield 'again';
+}
+$generator = generatorYieldReplacement();
+$generator->current();
+try {
+    $generator->next();
+} catch (Throwable $e) {
+    echo 'caught:' . $e->getMessage() . ';';
+}
+echo $generator->valid() ? 'Y' : 'N';
+SRC
+, 'D;caught:yield-replacement-finalizer;N', 0],
     'generator_next_sent_destructor_exception_clears_slot_before_release' => [<<<'SRC'
 <?php
 class GeneratorNextSentFinalizer {
