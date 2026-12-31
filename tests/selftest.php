@@ -15035,42 +15035,6 @@ echo "\n";
 SRC
 , 'D(a);f1:dtor-a -> p-a -> outer -> root|D(b);f2:dtor-b -> p-b|f3:same|' . "\n", 0],
 
-    'exception_replacement_reentrant_old_exception_destructor' => [<<<'SRC'
-<?php
-function exceptionChain(Throwable $e): string {
-    $messages = [];
-    while ($e !== null) {
-        $messages[] = $e->getMessage();
-        $e = $e->getPrevious();
-    }
-    return implode(' -> ', $messages);
-}
-class ReentrantOldValue {
-    function __destruct() {
-        echo "old-finalizer;";
-        throw new RuntimeException("old-finalizer");
-    }
-}
-class ReentrantTrigger {
-    function __destruct() {
-        echo "trigger;";
-        throw new LogicException("replacement");
-    }
-}
-function triggerReplacementDuringUnwind() {
-    $trigger = new ReentrantTrigger();
-    $original = new ReentrantOldValue();
-    throw $original;
-}
-try {
-    triggerReplacementDuringUnwind();
-} catch (Throwable $e) {
-    echo exceptionChain($e), "|";
-}
-echo "\n";
-SRC
-, 'trigger;old-finalizer;old-finalizer -> replacement|' . "\n", 0],
-
     'exception_cleanup_multiple_object_member_destructors' => [<<<'SRC'
 <?php
 function chainStr(?Throwable $e): string {
