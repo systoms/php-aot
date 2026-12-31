@@ -160,7 +160,7 @@ if ($runExeProbe['out'] !== 'runexe-ok' || $runExeProbe['code'] !== 7) {
 $runExeTimedOut = false;
 try {
     runExe(PHP_BINARY, 'pe', ['-r', 'usleep(3000000);'], 0.2);
-} catch (\\RuntimeException $runExeTimeoutException) {
+} catch (\RuntimeException $runExeTimeoutException) {
     $runExeTimedOut = strpos($runExeTimeoutException->getMessage(), 'timed out') !== false;
 }
 if (!$runExeTimedOut) {
