@@ -258,6 +258,7 @@ require '../src/Compiler/ThreadRuntime.php';
 require '../src/Compiler/SocketRuntime.php';
 require '../src/Compiler/NetRuntime.php';
 require '../src/Compiler/PdoRuntime.php';
+require '../src/Compiler/RedisRuntime.php';
 require '../src/Compiler/FloatRuntime.php';
 require '../src/Compiler/ObRuntime.php';
 require '../src/Compiler/FsMetaRuntime.php';
