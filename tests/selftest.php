@@ -14980,6 +14980,25 @@ echo 'natural=' . implode(',', array_keys($natural));
 SRC
 , 'lower=mixedid,othername|both=7:ready|obj=7:ready|upper=MIXEDID,OTHERNAME|natural=MixedId,OtherName', 0],
 
+'pdo_set_attribute_support' => [<<<'SRC'
+<?php
+$db = new PDO('sqlite::memory:');
+$case = $db->setAttribute(PDO::ATTR_CASE, PDO::CASE_LOWER);
+$errmode = $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$fetchmode = $db->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+$stringify = $db->setAttribute(PDO::ATTR_STRINGIFY_FETCHES, true);
+$readonly = $db->setAttribute(PDO::ATTR_DRIVER_NAME, 'mysql');
+$timeout = $db->setAttribute(PDO::ATTR_TIMEOUT, 3);
+$mysql = $db->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
+$unknown = $db->setAttribute(99999, true);
+echo 'supported=' . ($case && $errmode && $fetchmode && $stringify ? 'T' : 'F') . '|';
+echo 'readonly=' . var_export($readonly, true) . '|';
+echo 'timeout=' . var_export($timeout, true) . '|';
+echo 'mysql=' . var_export($mysql, true) . '|';
+echo 'unknown=' . var_export($unknown, true);
+SRC
+, 'supported=T|readonly=false|timeout=false|mysql=false|unknown=false', 0],
+
 'redis_runtime_injection' => [<<<'SRC'
 <?php
 $redis = new Redis();

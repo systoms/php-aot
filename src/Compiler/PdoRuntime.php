@@ -910,7 +910,14 @@ class PDO {
     }
 
     function setAttribute($attr, $value) {
-        $this->attrs[intval($attr)] = $value;
+        $a = intval($attr);
+        if (!in_array($a, [
+            self::ATTR_CASE,
+            self::ATTR_ERRMODE,
+            self::ATTR_DEFAULT_FETCH_MODE,
+            self::ATTR_STRINGIFY_FETCHES
+        ], true)) return false;
+        $this->attrs[$a] = $value;
         return true;
     }
 
