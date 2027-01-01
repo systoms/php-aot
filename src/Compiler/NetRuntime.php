@@ -435,6 +435,70 @@ function socket_strerror($code) {
 // ---------------------------------------------------------------------------
 // HTTP/1.1 client and server
 // ---------------------------------------------------------------------------
+function _aot_http_open($u, $timeoutMs, $options) {
+    if ($u['scheme'] === 'https') {
+        $ssl = ['verify_peer' => isset($options['verifyPeer']) ? (bool) $options['verifyPeer'] : true,
+            'verify_peer_name' => isset($options['verifyPeerName']) ? (bool) $options['verifyPeerName'] : true,
+            'peer_name' => $u['host']];
+        if (isset($options['cafile'])) $ssl['cafile'] = '' . $options['cafile'];
+        $ctx = stream_context_create(['ssl' => $ssl]);
+        $errno = 0;
+        $errstr = '';
+        $handle = stream_socket_client('ssl://' . $u['host'] . ':' . $u['port'],
+            $errno, $errstr, intval($timeoutMs) / 1000, 0, $ctx);
+        if ($handle === false) {
+            return ['error' => 'Could not connect to ' . $u['host'] . ':' . $u['port'] .
+                ' (' . ($errstr !== '' ? $errstr : 'TLS handshake failed') . ')'];
+        }
+        return ['handle' => $handle, 'fd' => 0, 'tls' => true, 'error' => ''];
+    }
+    $sock = __aot_sock_open(2, 1, 0);
+    if ($sock === false) {
+        return ['error' => 'Could not create socket: ' . socket_strerror(__aot_sock_last_error())];
+    }
+    $connected = __aot_sock_connect($sock, _aot_sock_addr(_aot_sock_ipv4($u['host']), $u['port']));
+    if ($connected !== true) {
+        $err = 'Could not connect to ' . $u['host'] . ':' . $u['port'] .
+            ' (' . socket_strerror(__aot_sock_last_error()) . ')';
+        __aot_sock_close($sock);
+        return ['error' => $err];
+    }
+    return ['handle' => 0, 'fd' => $sock, 'tls' => false, 'error' => ''];
+}
+function _aot_http_send($sock, $tls, $data) {
+    if ($tls) {
+        $w = fwrite($sock, $data);
+        return $w === strlen($data);
+    }
+    $sent = 0;
+    $total = strlen($data);
+    while ($sent < $total) {
+        $n = __aot_sock_send($sock, substr($data, $sent));
+        if ($n === false || $n <= 0) return false;
+        $sent = $sent + $n;
+    }
+    return true;
+}
+function _aot_http_ready($sock, $tls, $timeoutMs) {
+    if ($tls) {
+        $r = [$sock];
+        $w = [];
+        $e = [];
+        $sec = intdiv(intval($timeoutMs), 1000);
+        $usec = (intval($timeoutMs) % 1000) * 1000;
+        return stream_select($r, $w, $e, $sec, $usec) > 0 ? 1 : 0;
+    }
+    return __aot_sock_poll($sock, $timeoutMs);
+}
+function _aot_http_recv($sock, $tls, $length) {
+    if ($tls) return fread($sock, $length);
+    return __aot_sock_recv($sock, $length);
+}
+function _aot_http_close($sock, $tls) {
+    if ($tls) fclose($sock);
+    else __aot_sock_close($sock);
+}
+
 class Http {
     static function parseUrl($url) {
         $scheme = 'http';
@@ -465,7 +529,7 @@ class Http {
             }
         }
         $host = $rest;
-        $port = 80;
+        $port = $scheme === 'https' ? 443 : 80;
         if (strlen($host) > 0 && $host[0] === '[') {
             $end = strpos($host, ']');
             if ($end !== false) {
@@ -531,27 +595,21 @@ class Http {
         $curBody = $body;
         for ($redirect = 0; $redirect <= $maxRedirects; $redirect = $redirect + 1) {
             $u = Http::parseUrl($curUrl);
-            if ($u['scheme'] !== 'http') {
+            if ($u['scheme'] !== 'http' && $u['scheme'] !== 'https') {
                 $result['error'] = 'Unsupported URL scheme: ' . $u['scheme'];
                 return $result;
             }
-            $ip = _aot_sock_ipv4($u['host']);
-            if ($ip === false) {
+            $tls = ($u['scheme'] === 'https');
+            if (!$tls && _aot_sock_ipv4($u['host']) === false) {
                 $result['error'] = 'Could not resolve host: ' . $u['host'];
                 return $result;
             }
-            $sock = __aot_sock_open(2, 1, 0);
-            if ($sock === false) {
-                $result['error'] = 'Could not create socket: ' . socket_strerror(__aot_sock_last_error());
+            $opened = _aot_http_open($u, $timeoutMs, $options);
+            if ($opened['error'] !== '') {
+                $result['error'] = $opened['error'];
                 return $result;
             }
-            $connected = __aot_sock_connect($sock, _aot_sock_addr($ip, $u['port']));
-            if ($connected !== true) {
-                $result['error'] = 'Could not connect to ' . $u['host'] . ':' . $u['port'] .
-                    ' (' . socket_strerror(__aot_sock_last_error()) . ')';
-                __aot_sock_close($sock);
-                return $result;
-            }
+            $sock = $opened['handle'] !== 0 ? $opened['handle'] : $opened['fd'];
             $target = $u['path'];
             if ($u['query'] !== '') $target .= '?' . $u['query'];
             $req = $curMethod . ' ' . $target . " HTTP/1.1\r\n";
@@ -570,17 +628,10 @@ class Http {
                 $req .= 'Content-Length: ' . strlen($curBody) . "\r\n";
             }
             $req .= "\r\n" . $curBody;
-            $sent = 0;
-            $reqLen = strlen($req);
-            $sendFailed = false;
-            while ($sent < $reqLen) {
-                $n = __aot_sock_send($sock, substr($req, $sent));
-                if ($n === false || $n <= 0) { $sendFailed = true; break; }
-                $sent = $sent + $n;
-            }
+            $sendFailed = !_aot_http_send($sock, $tls, $req);
             if ($sendFailed) {
-                $result['error'] = 'Send failed: ' . socket_strerror(__aot_sock_last_error());
-                __aot_sock_close($sock);
+                $result['error'] = 'Send failed';
+                _aot_http_close($sock, $tls);
                 return $result;
             }
             // Read headers byte-wise (small) until CRLFCRLF
@@ -588,13 +639,13 @@ class Http {
             $headerLimit = 65536;
             $eof = false;
             while (strlen($head) < $headerLimit) {
-                $ready = __aot_sock_poll($sock, $timeoutMs);
+                $ready = _aot_http_ready($sock, $tls, $timeoutMs);
                 if ($ready !== 1) {
                     $result['error'] = $ready === 0 ? 'Read timed out' : 'Poll failed';
-                    __aot_sock_close($sock);
+                    _aot_http_close($sock, $tls);
                     return $result;
                 }
-                $chunk = __aot_sock_recv($sock, 1);
+                $chunk = _aot_http_recv($sock, $tls, 1);
                 if ($chunk === false || strlen($chunk) === 0) { $eof = true; break; }
                 $head .= $chunk;
                 if (strlen($head) >= 4 && substr($head, -4) === "\r\n\r\n") break;
@@ -602,7 +653,7 @@ class Http {
             $sep = strpos($head, "\r\n\r\n");
             if ($sep === false) {
                 $result['error'] = 'Malformed HTTP response';
-                __aot_sock_close($sock);
+                _aot_http_close($sock, $tls);
                 return $result;
             }
             $headLines = explode("\r\n", substr($head, 0, $sep));
@@ -635,9 +686,9 @@ class Http {
             if ($chunked) {
                 // Read full body until EOF then decode chunk framing
                 while (true) {
-                    $ready = __aot_sock_poll($sock, $timeoutMs);
+                    $ready = _aot_http_ready($sock, $tls, $timeoutMs);
                     if ($ready !== 1) break;
-                    $chunk = __aot_sock_recv($sock, 8192);
+                    $chunk = _aot_http_recv($sock, $tls, 8192);
                     if ($chunk === false || strlen($chunk) === 0) break;
                     $rawBody .= $chunk;
                 }
@@ -660,24 +711,24 @@ class Http {
             } elseif (isset($respHeaders['content-length'])) {
                 $need = intval($respHeaders['content-length']);
                 while (strlen($rawBody) < $need) {
-                    $ready = __aot_sock_poll($sock, $timeoutMs);
+                    $ready = _aot_http_ready($sock, $tls, $timeoutMs);
                     if ($ready !== 1) break;
-                    $chunk = __aot_sock_recv($sock, $need - strlen($rawBody));
+                    $chunk = _aot_http_recv($sock, $tls, $need - strlen($rawBody));
                     if ($chunk === false || strlen($chunk) === 0) break;
                     $rawBody .= $chunk;
                 }
                 $respBody = $rawBody;
             } else {
                 while (true) {
-                    $ready = __aot_sock_poll($sock, $timeoutMs);
+                    $ready = _aot_http_ready($sock, $tls, $timeoutMs);
                     if ($ready !== 1) break;
-                    $chunk = __aot_sock_recv($sock, 8192);
+                    $chunk = _aot_http_recv($sock, $tls, 8192);
                     if ($chunk === false || strlen($chunk) === 0) break;
                     $rawBody .= $chunk;
                 }
                 $respBody = $rawBody;
             }
-            __aot_sock_close($sock);
+            _aot_http_close($sock, $tls);
             $result['status'] = $status;
             $result['reason'] = $reason;
             $result['headers'] = $respHeaders;
@@ -689,12 +740,13 @@ class Http {
             if ($follow && ($status === 301 || $status === 302 || $status === 303 || $status === 307 || $status === 308)
                 && isset($respHeaders['location'])) {
                 $loc = $respHeaders['location'];
-                if (strncmp($loc, 'http://', 7) !== 0) {
+                if (strncmp($loc, 'http://', 7) !== 0 && strncmp($loc, 'https://', 8) !== 0) {
                     $base = Http::parseUrl($curUrl);
+                    $origin = $base['scheme'] . '://' . $base['host'] . ':' . $base['port'];
                     if (strncmp($loc, '/', 1) === 0) {
-                        $loc = 'http://' . $base['host'] . ':' . $base['port'] . $loc;
+                        $loc = $origin . $loc;
                     } else {
-                        $loc = 'http://' . $base['host'] . ':' . $base['port'] . $base['path'] . $loc;
+                        $loc = $origin . $base['path'] . $loc;
                     }
                 }
                 $curUrl = $loc;
@@ -908,9 +960,16 @@ class CurlHandle {
             if ($opt === 10002) $this->url = $value;
             return true;
         }
-        // Accepted but no-op options (TLS / proxy / signalling flags)
-        if ($opt === 64 || $opt === 81 || $opt === 99 || $opt === 84 || $opt === 46 ||
-            $opt === 3 || $opt === 4 || $opt === 10102 || $opt === 61 ||
+        // TLS options: verify peer/host, CA bundle, TLS version.
+        if ($opt === 64 || $opt === 81 || $opt === 10065 || $opt === 32) {
+            $names = [64 => 'ssl_verifypeer', 81 => 'ssl_verifyhost',
+                10065 => 'cainfo', 32 => 'sslversion'];
+            $this->options[$names[$opt]] = $value;
+            return true;
+        }
+        // Accepted but no-op options (proxy / signalling flags)
+        if ($opt === 99 || $opt === 84 || $opt === 46 ||
+            $opt === 3 || $opt === 4 || $opt === 61 ||
             $opt === 41 || $opt === 161 || $opt === 71 || $opt === 74 ||
             $opt === 75 || $opt === 10018) {
             return true;
@@ -946,7 +1005,7 @@ class CurlHandle {
             return false;
         }
         $u = Http::parseUrl($this->url);
-        if ($u['scheme'] !== 'http') {
+        if ($u['scheme'] !== 'http' && $u['scheme'] !== 'https') {
             $this->errno = 1;
             $this->error = 'Unsupported protocol: ' . $u['scheme'];
             return false;
@@ -988,7 +1047,12 @@ class CurlHandle {
         }
         $options = ['followLocation' => isset($this->options['followlocation']) ? $this->options['followlocation'] : false,
             'maxRedirects' => isset($this->options['maxredirs']) ? intval($this->options['maxredirs']) : 5,
-            'timeoutMs' => 5000];
+            'timeoutMs' => 5000,
+            'verifyPeer' => !isset($this->options['ssl_verifypeer']) || intval($this->options['ssl_verifypeer']) !== 0,
+            'verifyPeerName' => !isset($this->options['ssl_verifyhost']) || intval($this->options['ssl_verifyhost']) !== 0];
+        if (isset($this->options['cainfo']) && is_string($this->options['cainfo']) && $this->options['cainfo'] !== '') {
+            $options['cafile'] = $this->options['cainfo'];
+        }
         if (isset($this->options['timeout'])) $options['timeoutMs'] = intval($this->options['timeout']) * 1000;
         if (isset($this->options['timeout_ms'])) $options['timeoutMs'] = intval($this->options['timeout_ms']);
         $res = Http::request($method, $this->url, $headers, $body, $options);
@@ -998,11 +1062,18 @@ class CurlHandle {
         $this->info['size_download'] = strlen($res['body']);
         if (isset($res['headers']['content-type'])) $this->info['content_type'] = $res['headers']['content-type'];
         if ($res['error'] !== '') {
-            if (strpos($res['error'], 'resolve') !== false) $this->errno = 6;
-            elseif (strpos($res['error'], 'connect') !== false) $this->errno = 7;
-            elseif (strpos($res['error'], 'timed out') !== false) $this->errno = 28;
+            $msg = $res['error'];
+            $lower = strtolower($msg);
+            if (strpos($lower, 'certificate') !== false || strpos($lower, 'verification failed') !== false) {
+                $this->errno = 60;
+            } elseif (strpos($lower, 'tls') !== false || strpos($lower, 'ssl') !== false ||
+                strpos($lower, 'handshake') !== false) {
+                $this->errno = 35;
+            } elseif (strpos($lower, 'resolve') !== false) $this->errno = 6;
+            elseif (strpos($lower, 'connect') !== false) $this->errno = 7;
+            elseif (strpos($lower, 'timed out') !== false) $this->errno = 28;
             else $this->errno = 56;
-            $this->error = $res['error'];
+            $this->error = $msg;
             return false;
         }
         if (isset($this->options['failonerror']) && $this->options['failonerror'] && $res['status'] >= 400) {
@@ -1069,8 +1140,8 @@ function curl_unescape($ch, $string) {
 function curl_version() {
     return ['version_number' => 0, 'age' => 0, 'features' => 0,
         'ssl_version_number' => 0, 'version' => 'aot-curl/1.0',
-        'host' => 'x86_64-pc-win32', 'ssl_version' => '', 'libz_version' => '',
-        'protocols' => ['http'], 'ssl_support' => false];
+        'host' => 'x86_64-pc-win32', 'ssl_version' => 'AOT-TLS1.3', 'libz_version' => '',
+        'protocols' => ['http', 'https'], 'ssl_support' => true];
 }
 function _aot_curl_easy_strerror($code) {
     $n = intval($code);

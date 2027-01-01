@@ -2371,7 +2371,7 @@ echo bin2hex(hash_hkdf('sha256', 'key', 32, 'info', 'salt')), '|',
     bin2hex(hash_hkdf('sha1', 'key', 10, '', '')), '|', bin2hex(hash_hkdf('sha256', 'key', 40)), "\n";
 echo quoted_printable_decode("hello=20world=3D=0Aline=\r\ncont"), '|',
     bin2hex(quoted_printable_decode('=C3=A9')), '|', quoted_printable_decode('a=ZZb'), "\n";
-SRC, "md5,sha1,sha256,crc32\n900150983cd24fb0d6963f7d28e17f72|N\n9818e3306ba5ac267b5f2679fe4abd37e6cd7b54|9818e3306ba5ac267b5f2679fe4abd37e6cd7b54\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad|a52d159f262b2c6ddb724a61840befc36eb30c88877a4030b65cbe86298449c9\nae4d0c95af6b46d32d0adff928f06dd0|00e3ddfd56f6f49cb033|00e\n9ca0d662557439e3b83365f2da4626d35da195c6d9d1779f09838cf9e408966e|1673780341338b6ebb5c|80c724c4a65d79568fc3606753c192adcc24bc263286767d4410269d8093c3723668b9759f4350c2\nhello world=\nlinecont|c3a9|a=ZZb\n", 0],
+SRC, "md5,sha1,sha256,sha384,sha512,crc32\n900150983cd24fb0d6963f7d28e17f72|N\n9818e3306ba5ac267b5f2679fe4abd37e6cd7b54|9818e3306ba5ac267b5f2679fe4abd37e6cd7b54\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad|a52d159f262b2c6ddb724a61840befc36eb30c88877a4030b65cbe86298449c9\nae4d0c95af6b46d32d0adff928f06dd0|00e3ddfd56f6f49cb033|00e\n9ca0d662557439e3b83365f2da4626d35da195c6d9d1779f09838cf9e408966e|1673780341338b6ebb5c|80c724c4a65d79568fc3606753c192adcc24bc263286767d4410269d8093c3723668b9759f4350c2\nhello world=\nlinecont|c3a9|a=ZZb\n", 0],
     'mb_utf8_funcs' => [<<<'SRC'
 <?php
 mb_internal_encoding('UTF-8');
@@ -15349,7 +15349,197 @@ echo bin2hex($client['message']), '|',
     ($retry === false ? 'retry-rejected' : 'retry-accepted'), '|',
     ($invalidName === false ? 'name-rejected' : 'name-accepted');
 SRC
-, '010000800303000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000213010100005500000010000e00000b6578616d706c652e636f6d000a00040002001d000d000400020804002b0003020304003300260026001d00208520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a|5252525252525252525252525252525252525252525252525252525252525252:de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f|2d11e7fafb1d4dec6cf5146e7fe3a5a8fac34e322128d3e5f1a0ffff0bbfdae5:e4e520f8ca639e6562121a8d006bbce3e012f049744806f283e99c54cab713f3:b3c2bdc4ab2c5c70d399190184586fcf188231603e7d81cce26ccdc21bd92349:55b567473824a6bbaedf53cbbdb44a0338402b1dae2e10a6194baa4eee0d3119:861f8dece7b457114bce1aedc46ebdf7:9a70c36663da023913369bc1:d01582924f224909e5dc14b69f7ae84b:32dd764e7c22e096a4b1eddb|016ddaab3d18eb77e70d9a3a4df2c3ddae92bdc7c6530b355ee9d2d669a312a6:finished-valid:tamper-rejected|34f6eb660fafe5471a480c287f29ec6f688153423a8c35ad4c15e072c576875a:6ff9fd6ce6bb1440c1342df174ce16dec645d1170a113fd33542a60eb0628407:6d8ff71ea6a0a5846d7a5e78155673551cfb2eb47587d3a112ae74cc53569b20:979b752c88f0ec32196b4c5ed1f62510:58bf45b957b85635f12a08e3:57e906b0b8e97030a93073b2824c53ad:af798bf90d8613c23cf58f3f|session-rejected|duplicate-rejected|unknown-rejected|zero-share-rejected|retry-rejected|name-rejected', 0],
+, "010000800303000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000213010100005500000010000e00000b6578616d706c652e636f6d000a00040002001d000d000400020804002b0003020304003300260024001d00208520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a|5252525252525252525252525252525252525252525252525252525252525252:de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f|3b2457f5e0992f77b86ba3c23c18ad4d572ab14ca15e162f4f736d29c025367c:e4e520f8ca639e6562121a8d006bbce3e012f049744806f283e99c54cab713f3:5a872f8c634d73dd85e0f6d33b53d771c5f08f250655f3e67e31eab94fad7a76:ac85c9432fce7574204dbf70635e81470a1d9fa09b70e60ced3efc5d2874c59a:65c6da8989e3d9930e1087ace3d0ee82:a71755c1d60286aa0f3c51a6:ec52c696e6ff14b54ec4316ec0bfc8e2:3059ae7ddcd3eac23d1a10d5|dfc9ec50ca49a25ccd9b16691f08fad3bdebb2a389e3dd4db30b9ff0f1e31273:finished-valid:tamper-rejected|34f6eb660fafe5471a480c287f29ec6f688153423a8c35ad4c15e072c576875a:6ff9fd6ce6bb1440c1342df174ce16dec645d1170a113fd33542a60eb0628407:6d8ff71ea6a0a5846d7a5e78155673551cfb2eb47587d3a112ae74cc53569b20:979b752c88f0ec32196b4c5ed1f62510:58bf45b957b85635f12a08e3:57e906b0b8e97030a93073b2824c53ad:af798bf90d8613c23cf58f3f|session-rejected|duplicate-rejected|unknown-rejected|zero-share-rejected|retry-rejected|name-rejected", 0],
+
+'tls13_sha384_sha512_vectors' => [<<<'SRC'
+<?php
+echo hash('sha384', ''), '|', hash('sha512', 'abc'), '|',
+    hash_hmac('sha384', 'Hi There', str_repeat("\x0b", 20)), '|',
+    (in_array('sha384', hash_algos(), true) && in_array('sha512', hash_algos(), true) ? 'algs-ok' : 'algs-bad'), "\n";
+SRC
+, "38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b|ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f|afd03944d84895626b0825f4ab46907f15f9dadbe4101ec682aa034c7cebc59cfaea9ea9076ede7f4af152e8b2fa9cb6|algs-ok\n", 0],
+
+'tls13_name_constraints' => [<<<'SRC'
+<?php
+echo (_aot_x509_dns_constraint_allows('.example.test', 'api.example.test') ? 'dot-sub-ok' : 'bad'), '|',
+    (_aot_x509_dns_constraint_allows('.example.test', 'example.test') ? 'bad' : 'dot-apex-rejected'), '|',
+    (_aot_x509_dns_constraint_allows('example.test', 'a.example.test') ? 'sub-ok' : 'bad'), '|',
+    (_aot_x509_dns_constraint_allows('example.test', 'evil-example.test') ? 'bad' : 'suffix-rejected'), '|',
+    (_aot_x509_email_constraint_allows('example.test', 'a@example.test') ? 'email-ok' : 'bad'), '|',
+    (_aot_x509_email_constraint_allows('.example.test', 'a@sub.example.test') ? 'email-sub-ok' : 'bad'), '|',
+    (_aot_x509_email_constraint_allows('a@example.test', 'b@example.test') ? 'bad' : 'email-exact-rejected'), '|',
+    (_aot_x509_ip_constraint_allows("\xc0\x00\x02\x00", "\xff\xff\xff\x00", "\xc0\x00\x02\x0a") ? 'ip-ok' : 'bad'), '|',
+    (_aot_x509_ip_constraint_allows("\xc0\x00\x02\x00", "\xff\xff\xff\x00", "\xc0\x00\x03\x0a") ? 'bad' : 'ip-rejected'), "\n";
+SRC
+, "dot-sub-ok|dot-apex-rejected|sub-ok|suffix-rejected|email-ok|email-sub-ok|email-exact-rejected|ip-ok|ip-rejected\n", 0],
+
+'tls13_rsa_pss_verify' => [<<<'SRC'
+<?php
+$pub = <<<'PEM'
+-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsEXiaz5FF3eSFIwILUKI
+lhrgDz2o3IySkEM4uoyLiGheNItubn/xwJDc5QVCgU6pgvSpaZEZStr4SEGDwuO6
+QZKRnTmOctBpe2oLQuR4b0oP2oa3IHvI4JG6fWCg1gOJwoBTCL9FCP/zpe9pVTP0
+Aq26fPwUcUnY9lAnfBaIWY+hdRTn8kYj3qxHerjTFZEzF/TDxc4xA6CY0aW/TB0r
+NV1MOnqIuqSH1lXxeD+chpD1jsnP8+ramXucK6HBeGEQ6zNw73WQXmGm1B/rsVWR
+Dk4JMfsKQd90sef4kS1+X3ksrfjqSJvc9n4kQWTlRHjcfAUN4ufsBZMc2+N1KcDU
+9QIDAQAB
+-----END PUBLIC KEY-----
+PEM;
+$sig = hex2bin('465e90f1dfa51159f422a402462d6db0ee9e4ea5be21b5f5386eba4ad59773b9d052b116168138f7eb89a572280aadca4c62d69793da47201995edc3d4090fcc721ce917516349e39879d52094fb2a0c29a145325c331724d172d08fde4e27976133905187900872cb7c6fcee6cba7e490ea9a61074504cfa0f6631a9e0a2a03228f288fd5be66f9d56b2cc47525f4b8707a6fe3b3b851d09cfcc29f2493accacd821e44d0d0b9a1f20e78ab62fc9615af8176ab840e62f11ad7ea2195cb1fd643707171be1cadc41e219a632959de0c2c5fd5c13e91611e61e13aac8286434a4f6451d06254341a40cf4806ad60e3ff3937bace2cbadcf8fc0747b8a956f4f7');
+$msg = 'TLS 1.3, server CertificateVerify';
+$q = openssl_pkey_get_public($pub);
+$bad = $sig;
+$bad[4] = chr(ord($bad[4]) ^ 1);
+echo _aot_rsa_pss_verify($msg, $sig, $q, 32), '|',
+    _aot_rsa_pss_verify($msg, $bad, $q, 32), '|',
+    _aot_rsa_pss_verify($msg . 'x', $sig, $q, 32), '|',
+    _aot_rsa_pss_verify($msg, $sig, $q, 20), "\n";
+SRC
+, "1|0|0|0\n", 0],
+
+'tls13_handshake_messages_parse' => [<<<'SRC'
+<?php
+$rootDer = _aot_tls13_cert_chain_ders(<<<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIDHzCCAgegAwIBAgIUFfXJGWmWvM/cVSlp7s/9d32vUEswDQYJKoZIhvcNAQEM
+BQAwFzEVMBMGA1UEAwwMVGVzdCBSb290IENBMB4XDTI3MDEwMTA3MjYzMVoXDTM2
+MTIyOTA3MjYzMVowFzEVMBMGA1UEAwwMVGVzdCBSb290IENBMIIBIjANBgkqhkiG
+9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqIr9344kaAvJKwr7TVawIuKQXJczapyl0hpc
+1tM8v14nRpannaag7nSCGh1pCc80TqP45ECrJ7MJrfmtZ7YA6EScOjOx151oREjf
+0di+oC3LpFhuahKvjlwdDhWL1CIE4Sca7E7gcG56cQWghkVr7y8PIGbm/LoHBePa
+IMmAWxUkjP4N4FjjFIWo8AqA5ynJAmyM1+ycnUnBX18VN72Hwr8dCu262wYEXdx+
+MuiyRcHOWA7p05ViFJ/5uhR+37/LJU4fgDE+oOVOH9GU3z0nfdiRSrtztCCJXDrL
+m2EQ+Zz00wrcDo8VVeExYNvNcIUvlQM4Mr+mw3c7+JrxsnSUpQIDAQABo2MwYTAf
+BgNVHSMEGDAWgBRjcHlyRV2RXcFh46R03wuroSVlszAPBgNVHRMBAf8EBTADAQH/
+MA4GA1UdDwEB/wQEAwIBBjAdBgNVHQ4EFgQUY3B5ckVdkV3BYeOkdN8Lq6ElZbMw
+DQYJKoZIhvcNAQEMBQADggEBADc9yIYQm4Q8XqWhCS+sfi95ewD2zYsy2h/WyAMC
+nbqxliIlSmXTC3tWLf2r/WCakGa/ZeNCTa2S+ZlCWiojxRoTIxuxBWNXYTbIYPzr
+Tq74XvDKK36xLxpahW/SCsxOrNpX9UgPUei0Vdg1WeYkIg2jdXCjY/JyGGyRGP0u
+rFWv8hPKpPDHcFUfvJcy1JbqrSpH3d5zzIG9x6ndGaDLLntoTzn280C37anrmjF5
+8PxahRf2JWHeyfGOVoxUqfTS5Vy8bGVpZ4Hl5R2JgLV2pqmqzJx3mO7NN90u7nAp
+Ru99zKk9NDBs376K42hPT9F/+4zJFWBxJY9x5KZKnwCkNpc=
+-----END CERTIFICATE-----
+PEM
+);
+$ch = _aot_tls13_build_client_hello_ex('example.com', str_repeat('C', 32), str_repeat('K', 32), 'cookie-bytes');
+$parsed = _aot_tls13_parse_client_hello($ch['message']);
+$certMsg = _aot_tls13_build_certificate_message($rootDer);
+$certDers = _aot_tls13_parse_certificate($certMsg);
+$cv = _aot_tls13_build_certificate_verify(0x0804, str_repeat('S', 32));
+$cvParsed = _aot_tls13_parse_certificate_verify($cv);
+$fin = _aot_tls13_build_finished(str_repeat('T', 32), str_repeat('H', 32));
+$hs = str_repeat('X', 16);
+echo bin2hex($parsed['server_name']), ':', $parsed['cookie'], ':', bin2hex($parsed['key_share']), '|',
+    count($certDers), ':', ($certDers[0] === $rootDer[0] ? 'der-match' : 'bad-der'), '|',
+    $cvParsed['scheme'], ':', bin2hex(substr($cvParsed['signature'], 0, 4)), '|',
+    bin2hex(substr($fin, 0, 8)), '|',
+    bin2hex(substr(_aot_tls13_certificate_verify_content(str_repeat('H', 32), true), 64, 33)), '|',
+    hash('sha256', $hs, true) === _aot_tls13_transcript_hash(['transcript' => $hs]) ? 'th-ok' : 'th-bad', "\n";
+SRC
+, "6578616d706c652e636f6d:cookie-bytes:95f4eafe1fe1b695e4bd27fc3838c527b1945afc455ee2b0e0f81bdffbadce24|1:der-match|2052:53535353|1400002041612174|544c5320312e332c20736572766572204365727469666963617465566572696679|th-ok\n", 0],
+
+'tls13_certificate_chain_unordered' => [<<<'SRC'
+<?php
+$root = <<<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIDHzCCAgegAwIBAgIUFfXJGWmWvM/cVSlp7s/9d32vUEswDQYJKoZIhvcNAQEM
+BQAwFzEVMBMGA1UEAwwMVGVzdCBSb290IENBMB4XDTI3MDEwMTA3MjYzMVoXDTM2
+MTIyOTA3MjYzMVowFzEVMBMGA1UEAwwMVGVzdCBSb290IENBMIIBIjANBgkqhkiG
+9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqIr9344kaAvJKwr7TVawIuKQXJczapyl0hpc
+1tM8v14nRpannaag7nSCGh1pCc80TqP45ECrJ7MJrfmtZ7YA6EScOjOx151oREjf
+0di+oC3LpFhuahKvjlwdDhWL1CIE4Sca7E7gcG56cQWghkVr7y8PIGbm/LoHBePa
+IMmAWxUkjP4N4FjjFIWo8AqA5ynJAmyM1+ycnUnBX18VN72Hwr8dCu262wYEXdx+
+MuiyRcHOWA7p05ViFJ/5uhR+37/LJU4fgDE+oOVOH9GU3z0nfdiRSrtztCCJXDrL
+m2EQ+Zz00wrcDo8VVeExYNvNcIUvlQM4Mr+mw3c7+JrxsnSUpQIDAQABo2MwYTAf
+BgNVHSMEGDAWgBRjcHlyRV2RXcFh46R03wuroSVlszAPBgNVHRMBAf8EBTADAQH/
+MA4GA1UdDwEB/wQEAwIBBjAdBgNVHQ4EFgQUY3B5ckVdkV3BYeOkdN8Lq6ElZbMw
+DQYJKoZIhvcNAQEMBQADggEBADc9yIYQm4Q8XqWhCS+sfi95ewD2zYsy2h/WyAMC
+nbqxliIlSmXTC3tWLf2r/WCakGa/ZeNCTa2S+ZlCWiojxRoTIxuxBWNXYTbIYPzr
+Tq74XvDKK36xLxpahW/SCsxOrNpX9UgPUei0Vdg1WeYkIg2jdXCjY/JyGGyRGP0u
+rFWv8hPKpPDHcFUfvJcy1JbqrSpH3d5zzIG9x6ndGaDLLntoTzn280C37anrmjF5
+8PxahRf2JWHeyfGOVoxUqfTS5Vy8bGVpZ4Hl5R2JgLV2pqmqzJx3mO7NN90u7nAp
+Ru99zKk9NDBs376K42hPT9F/+4zJFWBxJY9x5KZKnwCkNpc=
+-----END CERTIFICATE-----
+PEM;
+$inter = <<<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIDZTCCAk2gAwIBAgIUVMsc6RlMfsSy7v5d5R3JFrMNe2QwDQYJKoZIhvcNAQEM
+BQAwFzEVMBMGA1UEAwwMVGVzdCBSb290IENBMB4XDTI3MDEwMTA3NDMzOVoXDTMx
+MTIzMTA3NDMzOVowHzEdMBsGA1UEAwwUVGVzdCBJbnRlcm1lZGlhdGUgQ0EwggEi
+MA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDoA0IBstos+Q+t9g4eTYZepW4i
+igwrUaBzSTI+Yd/f7QH6mYxnzddaMD7SQ+0n57v7+KRne3Vb00zT8uclyNQ9/eg6
+4YuKJ+f3szAaBz3nmTi55BSj65oBflRH/KAZG8HE3iaaHSGRAzFmg6W8yCMbzo2B
+bGfjoS97ltiNzayUPQ/UOLjJ54xpXbLQ05XcwlXKliSL5Iu6gBVSoQMR75USo365
+ww4Ff3S6Vi5MMZfvxEM4oUgo7lLJMBY/7KDVNg0x38uTZ8RAeJnRwDwMrYymsON2
+SLiYva2iimGuY+4FIYZE8N2pMgamVtVpZYkSVRwT2RxhfVlOH+05kDsijljPAgMB
+AAGjgaAwgZ0wEgYDVR0TAQH/BAgwBgEB/wIBADAOBgNVHQ8BAf8EBAMCAQYwHQYD
+VR0OBBYEFNoXX27KN+z9DgtEffKogCoq5H7xMB8GA1UdIwQYMBaAFGNweXJFXZFd
+wWHjpHTfC6uhJWWzMDcGA1UdHgEB/wQtMCugKTAPgg0uZXhhbXBsZS50ZXN0MAqH
+CH8AAAD/AAAAMAqHCMAAAgD///8AMA0GCSqGSIb3DQEBDAUAA4IBAQBylM3aFjvl
+C3NOI8yDeiFXX6ck4HDQKkQ3Pksz5grKPQlSQWUS5FoNiTFpH/WXqNR8+x+tfcmt
+LqQHlrnet+qoD7yzgLXIXRjTY/cc11v+euF1vMOec/GPa13vHFQVdM6jtbwbhKm2
+KzXMMKCcfOu5bR64yQ7fppw6Km5f2zTSgXFGqfP1v3v2LpKGPe7xENRXXjTX36ig
+bcIUC/R47b0GThGwUQgn3OENkov7FmIgiXEOU+KjCU1TpFFMLS2aQGFkWPWdTHmw
+wuFJV0bg5MS3SU00fbg4s446TvnOSTt/o56/vCu2A3q+xqvMRjRnvRc55bBQ9zzs
+Sl39IHNidGhR
+-----END CERTIFICATE-----
+PEM;
+$decoy = <<<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIDKjCCAhKgAwIBAgIUVMsc6RlMfsSy7v5d5R3JFrMNe2MwDQYJKoZIhvcNAQEL
+BQAwFzEVMBMGA1UEAwwMVGVzdCBSb290IENBMB4XDTI3MDEwMTA3Mjg1N1oXDTMx
+MTIzMTA3Mjg1N1owHzEdMBsGA1UEAwwUVGVzdCBJbnRlcm1lZGlhdGUgQ0EwggEi
+MA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCd/H5Tqu/hhPqJGo4yD3DspGlS
+e3LwxpZq7zsrbUxgc6qCYbQamVzV4xjUlIzJf/e/5xS9UtT5QxcfM63XDLlUSuiT
+mtk8ymK3S8EQ8uXfrEsfbo56VfqnVZIBhpmw8X93SfCVV/VMaFI0OkVCEcge01Dw
+iob1P4svlhO5G82QoGRzn14Yv9DkU2xKYM7OM6c31UCqPv4vwZ4WwZd0KlXz/vLn
+rbdOZLKhjrAIDaJurFT9jPP+cX/rVSiuAo69uO5JvGuWS4uv08nBFW6FQejlHkNn
+vMXNQeTQXzo87CQl9JcD5C66CZvHcVDBM2UJQlhsW81R4P4c3rDF0OyNN8vlAgMB
+AAGjZjBkMBIGA1UdEwEB/wQIMAYBAf8CAQAwDgYDVR0PAQH/BAQDAgIEMB0GA1Ud
+DgQWBBS/sGz87f3UxvFkAxeR8+CLm1R61jAfBgNVHSMEGDAWgBRjcHlyRV2RXcFh
+46R03wuroSVlszANBgkqhkiG9w0BAQsFAAOCAQEAUXn204m2xWGbJgsKiLdkY3n2
+9DhqKBAW0rTUVmtGv/tb/L8HLeCUb8VdjBmXHPdEZ7q0ANUF2W8HJfXZBm5MYepA
+pyE4ShWACNCGyM/uQ1MUiTNlGEJmhihVKpYQtrfMlDeDQJboGBeQTKtmOav0xkbF
+7JSONigZ5kkX8x2p2a3snQPZ9l1J8wdaUXsvPX0M/KXMT/vzvKIr/YJ65iBbJBe4
+Ai9Hbv2OtSDQUaDU8Ql/wKF6ZB8WO5ikMmLh+yItGzvA18ZgHrhcL7NRIGcN5lJU
+OC0NuTXXdaL6XI3Fph04BJgbdyaAlzjgOgJuRPiCez+knHdp48HynYjGG3fXhw==
+-----END CERTIFICATE-----
+PEM;
+$leaf = <<<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIDaDCCAlCgAwIBAgIUF1hESUMgoxR7Li+zG2h5rviB/bQwDQYJKoZIhvcNAQEL
+BQAwHzEdMBsGA1UEAwwUVGVzdCBJbnRlcm1lZGlhdGUgQ0EwHhcNMjcwMTAxMDc0
+MzM5WhcNMjgwMTAxMDc0MzM5WjAbMRkwFwYDVQQDDBBhcGkuZXhhbXBsZS50ZXN0
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApnCoFkkN3lDLmjHzj/aC
+0EUU/+jP/gptYi+ZT2Rr66koNi3hIgeRn49aFIKdBl4pSc7fvANTZEUQOKslEiN7
+s9T2Fx1HXjtS1atLr13o4QbX0IxKyRuFKeJgNPcm/RbkhKCkfdvBtBwIfj6m9czQ
+nn19p/wDNHIaTg+a22V6D63qxXcydGYSmeFKcyeK7PYYoc773rE/gLkD3MIrwNgi
+8wgzn19PDGd8/3cWWy3a+RVsW0MYgoPkUOmNWJdyQgelC0PascR+VsbfFQjy+VvA
+uayCuMIM95391pmggv4hDwrv2DwBvkA0lAIu7O94EuX3pQmqdL+s/E5SeQHB0W1A
+KwIDAQABo4GfMIGcMAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMBMGA1Ud
+JQQMMAoGCCsGAQUFBwMBMCcGA1UdEQQgMB6CEGFwaS5leGFtcGxlLnRlc3SHBH8A
+AAGHBMAAAgowHQYDVR0OBBYEFLnM3t7EwP+Shp6Ta82e373Y2mcLMB8GA1UdIwQY
+MBaAFNoXX27KN+z9DgtEffKogCoq5H7xMA0GCSqGSIb3DQEBCwUAA4IBAQA+snLc
+cswntuhP8fz18rKok4qkewZt4byGu4/dTh+hlI3R3MsKc1/z+EBlALEAkkHENUrP
+nu2+HhxR8NP1nmKACv4fQp8EgF3Oh2gFYzVr0JpqGn97dIYMsD53+v/9+8IAyeio
+EZjs3bnfnEZZxn/55bQaQMK80JvwD8eZ4poiOld/tVlNBfpS73GE4zCWOb6tpSDl
+Pl6rM/+uhwKKHvfefN0L8r5ZNLJ/zN2YKWFeMlzESS4AZt1kNSgDaJtSgyKEZpGt
+dooP4hGTCilRAlzcAATuhUrYsjntoIvTVOX8H7+Yl9ERDYt61aU7UOEgPWR9j8z1
+oFUJEEWbtut6bvPl
+-----END CERTIFICATE-----
+PEM;
+$a = [$root];
+echo (_aot_tls13_verify_certificate_chain([$leaf, $inter], $a, 'api.example.test') ? 'ordered-ok' : 'FAIL'), '|',
+    (_aot_tls13_verify_certificate_chain([$leaf, $decoy, $inter], $a, 'api.example.test') ? 'backtrack-ok' : 'FAIL'), '|',
+    (_aot_tls13_verify_certificate_chain([$inter, $leaf], $a, 'api.example.test') ? 'FAIL' : 'leaf-first-required'), '|',
+    (_aot_tls13_verify_certificate_chain([$leaf, $inter], $a, '192.0.2.10') ? 'ip-ok' : 'FAIL'), '|',
+    (_aot_tls13_verify_certificate_chain([$leaf, $inter], $a, 'evil.example.test') ? 'FAIL' : 'host-rejected'), '|',
+    (_aot_tls13_verify_certificate_chain([$leaf], $a, 'api.example.test') ? 'FAIL' : 'missing-inter-rejected'), '|',
+    (_aot_tls13_verify_certificate_chain([$leaf, $decoy], $a, 'api.example.test') ? 'FAIL' : 'decoy-rejected'), '|',
+    (_aot_tls13_verify_certificate_chain([$leaf, $inter], $a, 'api.example.test', 0) ? 'FAIL' : 'expired-rejected'), "\n";
+SRC
+, "ordered-ok|backtrack-ok|leaf-first-required|ip-ok|host-rejected|missing-inter-rejected|decoy-rejected|expired-rejected\n", 0],
 
 'pdo_mysql_connection_refusal' => [<<<'SRC'
 <?php

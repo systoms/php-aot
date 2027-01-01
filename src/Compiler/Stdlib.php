@@ -6393,15 +6393,164 @@ function _aot_sha256_raw($msg) {
     for ($i = 0; $i < 8; $i++) $out = $out . _aot_be32($H[$i]);
     return $out;
 }
+// 64-bit words are represented as [hi32, lo32] pairs of unsigned 32-bit
+// integers so that SHA-512 arithmetic never relies on signed int64 overflow
+// (which would promote to float in PHP).
+function _aot_u64_be($bytes, $off) {
+    $hi = (ord($bytes[$off]) << 24) | (ord($bytes[$off + 1]) << 16) |
+        (ord($bytes[$off + 2]) << 8) | ord($bytes[$off + 3]);
+    $lo = (ord($bytes[$off + 4]) << 24) | (ord($bytes[$off + 5]) << 16) |
+        (ord($bytes[$off + 6]) << 8) | ord($bytes[$off + 7]);
+    return [$hi, $lo];
+}
+function _aot_u64_bytes($w) {
+    return _aot_be32($w[0]) . _aot_be32($w[1]);
+}
+function _aot_u64_add4($a, $b, $c, $d) {
+    $lo = $a[1] + $b[1] + $c[1] + $d[1];
+    $hi = $a[0] + $b[0] + $c[0] + $d[0] + intdiv($lo, 4294967296);
+    return [$hi % 4294967296, $lo % 4294967296];
+}
+function _aot_u64_xor($a, $b) {
+    return [$a[0] ^ $b[0], $a[1] ^ $b[1]];
+}
+function _aot_u64_and($a, $b) {
+    return [$a[0] & $b[0], $a[1] & $b[1]];
+}
+function _aot_u64_not($a) {
+    return [$a[0] ^ 0xFFFFFFFF, $a[1] ^ 0xFFFFFFFF];
+}
+function _aot_u64_shr($a, $n) {
+    if ($n === 0) return $a;
+    if ($n === 32) return [0, $a[0]];
+    if ($n > 32) return _aot_u64_shr([0, $a[0]], $n - 32);
+    $mask = (1 << $n) - 1;
+    return [$a[0] >> $n, ($a[1] >> $n) | (($a[0] & $mask) << (32 - $n))];
+}
+function _aot_u64_rotr_small($a, $n) {
+    $mask = (1 << $n) - 1;
+    return [(($a[0] >> $n) | (($a[1] & $mask) << (32 - $n))) & 0xFFFFFFFF,
+        (($a[1] >> $n) | (($a[0] & $mask) << (32 - $n))) & 0xFFFFFFFF];
+}
+function _aot_u64_rotl_small($a, $n) {
+    $r = 32 - $n;
+    $mask = (1 << $n) - 1;
+    return [(($a[0] << $n) | (($a[1] >> $r) & $mask)) & 0xFFFFFFFF,
+        (($a[1] << $n) | (($a[0] >> $r) & $mask)) & 0xFFFFFFFF];
+}
+function _aot_u64_rotr($a, $n) {
+    if ($n === 0) return $a;
+    if ($n === 32) return [$a[1], $a[0]];
+    if ($n < 32) return _aot_u64_rotr_small($a, $n);
+    return _aot_u64_rotl_small($a, 64 - $n);
+}
+function _aot_sha512_raw($msg, $is384 = false) {
+    static $K = null;
+    if ($K === null) {
+        $K = [
+            [0x428A2F98, 0xD728AE22], [0x71374491, 0x23EF65CD], [0xB5C0FBCF, 0xEC4D3B2F], [0xE9B5DBA5, 0x8189DBBC],
+            [0x3956C25B, 0xF348B538], [0x59F111F1, 0xB605D019], [0x923F82A4, 0xAF194F9B], [0xAB1C5ED5, 0xDA6D8118],
+            [0xD807AA98, 0xA3030242], [0x12835B01, 0x45706FBE], [0x243185BE, 0x4EE4B28C], [0x550C7DC3, 0xD5FFB4E2],
+            [0x72BE5D74, 0xF27B896F], [0x80DEB1FE, 0x3B1696B1], [0x9BDC06A7, 0x25C71235], [0xC19BF174, 0xCF692694],
+            [0xE49B69C1, 0x9EF14AD2], [0xEFBE4786, 0x384F25E3], [0x0FC19DC6, 0x8B8CD5B5], [0x240CA1CC, 0x77AC9C65],
+            [0x2DE92C6F, 0x592B0275], [0x4A7484AA, 0x6EA6E483], [0x5CB0A9DC, 0xBD41FBD4], [0x76F988DA, 0x831153B5],
+            [0x983E5152, 0xEE66DFAB], [0xA831C66D, 0x2DB43210], [0xB00327C8, 0x98FB213F], [0xBF597FC7, 0xBEEF0EE4],
+            [0xC6E00BF3, 0x3DA88FC2], [0xD5A79147, 0x930AA725], [0x06CA6351, 0xE003826F], [0x14292967, 0x0A0E6E70],
+            [0x27B70A85, 0x46D22FFC], [0x2E1B2138, 0x5C26C926], [0x4D2C6DFC, 0x5AC42AED], [0x53380D13, 0x9D95B3DF],
+            [0x650A7354, 0x8BAF63DE], [0x766A0ABB, 0x3C77B2A8], [0x81C2C92E, 0x47EDAEE6], [0x92722C85, 0x1482353B],
+            [0xA2BFE8A1, 0x4CF10364], [0xA81A664B, 0xBC423001], [0xC24B8B70, 0xD0F89791], [0xC76C51A3, 0x0654BE30],
+            [0xD192E819, 0xD6EF5218], [0xD6990624, 0x5565A910], [0xF40E3585, 0x5771202A], [0x106AA070, 0x32BBD1B8],
+            [0x19A4C116, 0xB8D2D0C8], [0x1E376C08, 0x5141AB53], [0x2748774C, 0xDF8EEB99], [0x34B0BCB5, 0xE19B48A8],
+            [0x391C0CB3, 0xC5C95A63], [0x4ED8AA4A, 0xE3418ACB], [0x5B9CCA4F, 0x7763E373], [0x682E6FF3, 0xD6B2B8A3],
+            [0x748F82EE, 0x5DEFB2FC], [0x78A5636F, 0x43172F60], [0x84C87814, 0xA1F0AB72], [0x8CC70208, 0x1A6439EC],
+            [0x90BEFFFA, 0x23631E28], [0xA4506CEB, 0xDE82BDE9], [0xBEF9A3F7, 0xB2C67915], [0xC67178F2, 0xE372532B],
+            [0xCA273ECE, 0xEA26619C], [0xD186B8C7, 0x21C0C207], [0xEADA7DD6, 0xCDE0EB1E], [0xF57D4F7F, 0xEE6ED178],
+            [0x06F067AA, 0x72176FBA], [0x0A637DC5, 0xA2C898A6], [0x113F9804, 0xBEF90DAE], [0x1B710B35, 0x131C471B],
+            [0x28DB77F5, 0x23047D84], [0x32CAAB7B, 0x40C72493], [0x3C9EBE0A, 0x15C9BEBC], [0x431D67C4, 0x9C100D4C],
+            [0x4CC5D4BE, 0xCB3E42B6], [0x597F299C, 0xFC657E2A], [0x5FCB6FAB, 0x3AD6FAEC], [0x6C44198C, 0x4A475817],
+        ];
+    }
+    $len = strlen($msg);
+    $bitLen = $len * 8;
+    $msg = $msg . chr(0x80);
+    $rem = strlen($msg) % 128;
+    $pad = $rem <= 112 ? 112 - $rem : 240 - $rem;
+    $msg = $msg . str_repeat("\0", $pad);
+    $msg = $msg . _aot_be32(0) . _aot_be32(0) .
+        _aot_be32(intdiv($bitLen, 4294967296)) . _aot_be32($bitLen % 4294967296);
+    if ($is384) {
+        $H = [
+            [0xCBBB9D5D, 0xC1059ED8], [0x629A292A, 0x367CD507],
+            [0x9159015A, 0x3070DD17], [0x152FECD8, 0xF70E5939],
+            [0x67332667, 0xFFC00B31], [0x8EB44A87, 0x68581511],
+            [0xDB0C2E0D, 0x64F98FA7], [0x47B5481D, 0xBEFA4FA4],
+        ];
+    } else {
+        $H = [
+            [0x6A09E667, 0xF3BCC908], [0xBB67AE85, 0x84CAA73B],
+            [0x3C6EF372, 0xFE94F82B], [0xA54FF53A, 0x5F1D36F1],
+            [0x510E527F, 0xADE682D1], [0x9B05688C, 0x2B3E6C1F],
+            [0x1F83D9AB, 0xFB41BD6B], [0x5BE0CD19, 0x137E2179],
+        ];
+    }
+    $total = strlen($msg);
+    for ($off = 0; $off < $total; $off = $off + 128) {
+        $w = [];
+        for ($i = 0; $i < 16; $i++) $w[$i] = _aot_u64_be($msg, $off + $i * 8);
+        for ($i = 16; $i < 80; $i++) {
+            $s0 = _aot_u64_xor(_aot_u64_xor(_aot_u64_rotr($w[$i - 15], 1),
+                _aot_u64_rotr($w[$i - 15], 8)), _aot_u64_shr($w[$i - 15], 7));
+            $s1 = _aot_u64_xor(_aot_u64_xor(_aot_u64_rotr($w[$i - 2], 19),
+                _aot_u64_rotr($w[$i - 2], 61)), _aot_u64_shr($w[$i - 2], 6));
+            $w[$i] = _aot_u64_add4($w[$i - 16], $s0, $w[$i - 7], $s1);
+        }
+        $a = $H[0]; $b = $H[1]; $c = $H[2]; $d = $H[3];
+        $e = $H[4]; $f = $H[5]; $g = $H[6]; $h = $H[7];
+        for ($i = 0; $i < 80; $i++) {
+            $S1 = _aot_u64_xor(_aot_u64_xor(_aot_u64_rotr($e, 14),
+                _aot_u64_rotr($e, 18)), _aot_u64_rotr($e, 41));
+            $ch = _aot_u64_xor(_aot_u64_and($e, $f), _aot_u64_and(_aot_u64_not($e), $g));
+            $t1 = _aot_u64_add4($h, $S1, $ch, $K[$i]);
+            $t1 = _aot_u64_add4($t1, $w[$i], [0, 0], [0, 0]);
+            $S0 = _aot_u64_xor(_aot_u64_xor(_aot_u64_rotr($a, 28),
+                _aot_u64_rotr($a, 34)), _aot_u64_rotr($a, 39));
+            $maj = _aot_u64_xor(_aot_u64_xor(_aot_u64_and($a, $b),
+                _aot_u64_and($a, $c)), _aot_u64_and($b, $c));
+            $t2 = _aot_u64_add4($S0, $maj, [0, 0], [0, 0]);
+            $h = $g; $g = $f; $f = $e;
+            $e = _aot_u64_add4($d, $t1, [0, 0], [0, 0]);
+            $d = $c; $c = $b; $b = $a;
+            $a = _aot_u64_add4($t1, $t2, [0, 0], [0, 0]);
+        }
+        $H[0] = _aot_u64_add4($H[0], $a, [0, 0], [0, 0]);
+        $H[1] = _aot_u64_add4($H[1], $b, [0, 0], [0, 0]);
+        $H[2] = _aot_u64_add4($H[2], $c, [0, 0], [0, 0]);
+        $H[3] = _aot_u64_add4($H[3], $d, [0, 0], [0, 0]);
+        $H[4] = _aot_u64_add4($H[4], $e, [0, 0], [0, 0]);
+        $H[5] = _aot_u64_add4($H[5], $f, [0, 0], [0, 0]);
+        $H[6] = _aot_u64_add4($H[6], $g, [0, 0], [0, 0]);
+        $H[7] = _aot_u64_add4($H[7], $h, [0, 0], [0, 0]);
+    }
+    $out = '';
+    $words = $is384 ? 6 : 8;
+    for ($i = 0; $i < $words; $i++) $out = $out . _aot_u64_bytes($H[$i]);
+    return $out;
+}
 function _aot_hash_raw($algo, $data) {
     $algo = strtolower('' . $algo);
     if ($algo === 'md5') return _aot_md5_raw($data);
     if ($algo === 'sha1') return _aot_sha1_raw($data);
     if ($algo === 'sha256') return _aot_sha256_raw($data);
+    if ($algo === 'sha512') return _aot_sha512_raw($data);
+    if ($algo === 'sha384') return _aot_sha512_raw($data, true);
     if ($algo === 'crc32') {
         return _aot_crc32_php($data);
     }
     return null;
+}
+function _aot_hash_block_size($algo) {
+    if ($algo === 'sha384' || $algo === 'sha512') return 128;
+    return 64;
 }
 function md5($string, $raw_output = false) {
     $r = _aot_md5_raw('' . $string);
@@ -6418,7 +6567,7 @@ function hash($algo, $data, $raw_output = false) {
 }
 function hash_hmac($algo, $data, $key, $raw_output = false) {
     $algo = strtolower('' . $algo);
-    $block = 64;
+    $block = _aot_hash_block_size($algo);
     $key = '' . $key;
     if (strlen($key) > $block) {
         $key = _aot_hash_raw($algo, $key);
@@ -9023,6 +9172,7 @@ function fread($handle, $length) {
     $n = intval($length);
     if ($n <= 0) return false;
     if (!empty($st['sock'])) {
+        if (isset($st['tls'])) _aot_tls_fill_rbuf($handle, $st);
         $buf = $st['rbuf'];
         if (strlen($buf) > 0) {
             $take = strlen($buf);
@@ -9033,6 +9183,7 @@ function fread($handle, $length) {
             return $out;
         }
         if (!empty($st['eof'])) return '';
+        if (isset($st['tls'])) return '';
         $r = __aot_sock_recv($st['fd'], $n);
         if (!is_string($r) || $r === '') {
             $st['eof'] = true;
@@ -9061,6 +9212,7 @@ function fwrite($handle, $data, $length = null) {
         $s = substr($s, 0, $n);
     }
     if (!empty($st['sock'])) {
+        if (isset($st['tls'])) return _aot_tls_stream_write($handle, $s);
         $total = 0;
         $off = 0;
         $lenS = strlen($s);
@@ -9100,6 +9252,7 @@ function fclose($handle) {
     $st = _aot_fh_get($handle);
     if (!is_array($st) || !empty($st['closed'])) return false;
     if (!empty($st['sock'])) {
+        _aot_tls_close_notify($st);
         __aot_sock_close($st['fd']);
         $st['closed'] = true;
         _aot_fh_set($handle, $st);
@@ -9122,6 +9275,7 @@ function fgets($handle, $length = null) {
             if ($max <= 0) return false;
         }
         while (true) {
+            if (isset($st['tls'])) _aot_tls_fill_rbuf($handle, $st);
             $buf = $st['rbuf'];
             $nl = strpos($buf, "\n");
             if ($nl !== false) {
@@ -9151,6 +9305,7 @@ function fgets($handle, $length = null) {
                 _aot_fh_set($handle, $st);
                 return $out;
             }
+            if (isset($st['tls'])) continue;
             $r = __aot_sock_recv($st['fd'], 8192);
             if (!is_string($r) || $r === '') {
                 $st['eof'] = true;
@@ -9186,6 +9341,7 @@ function fgetc($handle) {
     if (!_aot_fh_valid($st) || !$st['read']) return false;
     if (!empty($st['sock'])) {
         while (true) {
+            if (isset($st['tls'])) _aot_tls_fill_rbuf($handle, $st);
             $buf = $st['rbuf'];
             if ($buf !== '') {
                 $c = $buf[0];
@@ -9194,6 +9350,7 @@ function fgetc($handle) {
                 return $c;
             }
             if (!empty($st['eof'])) return false;
+            if (isset($st['tls'])) continue;
             $r = __aot_sock_recv($st['fd'], 1);
             if (!is_string($r) || $r === '') {
                 $st['eof'] = true;
@@ -9214,7 +9371,10 @@ function fgetc($handle) {
 function feof($handle) {
     $st = _aot_fh_get($handle);
     if (!_aot_fh_valid($st)) return true;
-    if (!empty($st['sock'])) return !empty($st['eof']) && $st['rbuf'] === '';
+    if (!empty($st['sock'])) {
+        if (isset($st['tls']['app_buf']) && strlen($st['tls']['app_buf']) > 0) return false;
+        return !empty($st['eof']) && $st['rbuf'] === '';
+    }
     return $st['pos'] >= strlen($st['data']);
 }
 
@@ -10344,7 +10504,7 @@ function hash_copy($context) {
     return _aot_hash_op(3, intval($context));
 }
 function hash_algos() {
-    return ['md5', 'sha1', 'sha256', 'crc32'];
+    return ['md5', 'sha1', 'sha256', 'sha384', 'sha512', 'crc32'];
 }
 function _aot_xor_bytes($a, $b) {
     $n = strlen($a);
@@ -11692,6 +11852,13 @@ function password_algos() {
 // ---------------------------------------------------------------------------
 function fsockopen($hostname, $port = -1, &$error_code = null, &$error_message = null, $timeout = null) {
     $host = '' . $hostname;
+    $useTls = false;
+    if (strncmp($host, 'ssl://', 6) === 0 || strncmp($host, 'tls://', 6) === 0) {
+        $useTls = true;
+        $host = substr($host, 6);
+    } elseif (strncmp($host, 'tcp://', 6) === 0) {
+        $host = substr($host, 6);
+    }
     $portn = intval($port);
     if ($host === '') {
         $error_code = 0;
@@ -11724,9 +11891,17 @@ function fsockopen($hostname, $port = -1, &$error_code = null, &$error_message =
     }
     $st = ['path' => '', 'data' => '', 'pos' => 0, 'read' => true, 'write' => true,
         'append' => false, 'closed' => false, 'sock' => true, 'fd' => $fd,
-        'rbuf' => '', 'eof' => false, 'mode' => 'r+',
-        'uri' => 'tcp://' . $host . ':' . $portn];
-    return _aot_fs_op(0, $st);
+        'rbuf' => '', 'eof' => false, 'mode' => 'r+', 'timeout_ms' => $timeout === null ? 30000 : intval($timeout) * 1000,
+        'uri' => ($useTls ? 'ssl://' : 'tcp://') . $host . ':' . $portn];
+    $handle = _aot_fs_op(0, $st);
+    if ($useTls && !_aot_tls13_enable_on_handle($handle, 'client', null, $host)) {
+        $errSt = _aot_fh_get($handle);
+        $error_code = 0;
+        $error_message = isset($errSt['tls_error']) ? '' . $errSt['tls_error'] : 'TLS handshake failed';
+        fclose($handle);
+        return false;
+    }
+    return $handle;
 }
 function pfsockopen($hostname, $port = -1, &$error_code = null, &$error_message = null, $timeout = null) {
     return fsockopen($hostname, $port, $error_code, $error_message, $timeout);
@@ -11762,6 +11937,32 @@ function stream_socket_client($address, &$error_code = null, &$error_message = n
                 'append' => false, 'closed' => false, 'sock' => true, 'fd' => $fd,
                 'rbuf' => '', 'eof' => false, 'mode' => 'r+', 'uri' => 'unix://' . $a,
             ]);
+        }
+        if ($scheme === 'ssl' || $scheme === 'tls') {
+            $colon = strrpos($a, ':');
+            if ($colon === false) {
+                $error_code = 0; $error_message = 'Missing port';
+                return false;
+            }
+            $host = substr($a, 0, $colon);
+            $port = intval(substr($a, $colon + 1));
+            if ($host === '' || $port <= 0) {
+                $error_code = 0; $error_message = 'Invalid address';
+                return false;
+            }
+            $handle = fsockopen('tcp://' . $host, $port, $error_code, $error_message, $timeout);
+            if ($handle === false) return false;
+            if (!_aot_tls13_enable_on_handle($handle, 'client', $context, $host)) {
+                $errSt = _aot_fh_get($handle);
+                $error_code = 0;
+                $error_message = isset($errSt['tls_error']) ? '' . $errSt['tls_error'] : 'TLS handshake failed';
+                fclose($handle);
+                return false;
+            }
+            $sslSt = _aot_fh_get($handle);
+            if (isset($sslSt['uri'])) $sslSt['uri'] = 'ssl://' . $host . ':' . $port;
+            _aot_fh_set($handle, $sslSt);
+            return $handle;
         }
         if ($scheme !== 'tcp' && $scheme !== 'udp') {
             $error_code = 0;
@@ -12166,7 +12367,7 @@ function _aot_tls13_build_client_hello($serverName, $clientRandom, $sessionId, $
     $extensions .= _aot_tls13_extension(10, "\0\x02\x00\x1d");
     $extensions .= _aot_tls13_extension(13, "\0\x02\x08\x04");
     $extensions .= _aot_tls13_extension(43, "\x02\x03\x04");
-    $keyShareData = "\0\x26\x00\x1d\x00\x20" . $publicKey;
+    $keyShareData = "\0\x24\x00\x1d\x00\x20" . $publicKey;
     $extensions .= _aot_tls13_extension(51, $keyShareData);
     $extensionsLength = _aot_tls13_u16(strlen($extensions));
     if ($extensionsLength === false) return false;
@@ -12403,6 +12604,842 @@ function _aot_tls13_record_open($key, $iv, $sequence, $record) {
     $padding = strlen($inner) - $last - 1;
     if ($contentType < 20 || $contentType > 23 || $last > 16384) return false;
     return ['type' => $contentType, 'data' => substr($inner, 0, $last)];
+}
+
+// ---------------------------------------------------------------------------
+// TLS 1.3 protocol state machine (RFC 8446), built on the primitives above.
+// A connection state is a plain array so that every stage can also be tested
+// without a live socket.  Application I/O goes through _aot_tls13_read /
+// _aot_tls13_write; see stream_socket_enable_crypto() for the integration.
+// ---------------------------------------------------------------------------
+function _aot_tls13_state_init($fd, $role, $opts = []) {
+    if (!is_int($fd) || ($role !== 'client' && $role !== 'server')) return false;
+    if (!is_array($opts)) $opts = [];
+    $timeout = isset($opts['timeout_ms']) ? intval($opts['timeout_ms']) : 30000;
+    if ($timeout < 100) $timeout = 30000;
+    return [
+        'fd' => $fd, 'role' => $role, 'state' => 'handshake', 'error' => '',
+        'timeout_ms' => $timeout, 'hostname' => isset($opts['hostname']) ? '' . $opts['hostname'] : '',
+        'verify_peer' => isset($opts['verify_peer']) ? (bool) $opts['verify_peer'] : true,
+        'verify_peer_name' => isset($opts['verify_peer_name']) ? (bool) $opts['verify_peer_name'] : true,
+        'anchors' => isset($opts['anchors']) && is_array($opts['anchors']) ? $opts['anchors'] : [],
+        'local_cert' => isset($opts['local_cert']) ? '' . $opts['local_cert'] : '',
+        'local_pk' => isset($opts['local_pk']) ? '' . $opts['local_pk'] : '',
+        'now' => isset($opts['now']) ? intval($opts['now']) : time(),
+        'transcript' => '', 'record_buf' => '', 'handshake_buf' => '',
+        'app_buf' => '', 'read_keys' => null, 'write_keys' => null,
+        'read_ap_secret' => '', 'write_ap_secret' => '',
+        'handshake_secret' => '', 'c_hs_secret' => '', 's_hs_secret' => '',
+        'c_ap_secret' => '', 's_ap_secret' => '',
+        'client_hello' => null, 'client_random' => '', 'server_random' => '',
+        'session_id' => '', 'client_key' => '', 'server_key' => '',
+        'client_share' => '', 'server_share' => '', 'cookie' => '',
+        'peer_cert' => '', 'peer_leaf_pub' => '',
+        'sent_client_finished' => false, 'got_server_finished' => false,
+        'got_client_finished' => false, 'closed' => false,
+    ];
+}
+function _aot_tls13_transcript_hash($st) {
+    return hash('sha256', isset($st['transcript']) ? $st['transcript'] : '', true);
+}
+function _aot_tls13_send_raw($fd, $data, $timeout) {
+    $total = strlen($data);
+    $sent = 0;
+    while ($sent < $total) {
+        $n = __aot_sock_send($fd, substr($data, $sent));
+        if ($n === false || $n <= 0) return false;
+        $sent = $sent + $n;
+    }
+    return true;
+}
+function _aot_tls13_send_record($st, $type, $data, $encrypted, &$err) {
+    $fd = $st['fd'];
+    if ($encrypted) {
+        $keys = $st['write_keys'];
+        if (!is_array($keys)) { $err = 'tls: no write keys'; return false; }
+        $record = _aot_tls13_record_seal($keys['key'], $keys['iv'], $keys['seq'], $type, $data, 0);
+        if ($record === false) { $err = 'tls: seal failed'; return false; }
+        $keys['seq'] = $keys['seq'] + 1;
+        $st['write_keys'] = $keys;
+    } else {
+        $len = _aot_tls13_u16(strlen($data));
+        if ($len === false || strlen($data) > 16384) { $err = 'tls: plaintext record too large'; return false; }
+        $record = chr($type) . "\x03\x01" . $len . $data;
+    }
+    if (!_aot_tls13_send_raw($fd, $record, $st['timeout_ms'])) { $err = 'tls: send failed'; return false; }
+    return $st;
+}
+function _aot_tls13_recv_record($st, &$err) {
+    $fd = $st['fd'];
+    $timeout = $st['timeout_ms'];
+    for ($attempt = 0; $attempt < 64; $attempt++) {
+        $feed = _aot_tls13_record_buffer_feed($st['record_buf'], '');
+        if ($feed === false) { $err = 'tls: malformed record framing'; return false; }
+        $st['record_buf'] = $feed['buffer'];
+        if (count($feed['records']) > 0) {
+            $record = $feed['records'][0];
+            $rest = '';
+            for ($i = 1; $i < count($feed['records']); $i++) $rest = $rest . $feed['records'][$i];
+            $st['record_buf'] = $rest . $st['record_buf'];
+            $type = ord($record[0]);
+            if ($type === 20) continue; // ChangeCipherSpec is a no-op in TLS 1.3
+            if ($type === 23) {
+                $keys = $st['read_keys'];
+                if (!is_array($keys)) { $err = 'tls: unexpected encrypted record'; return false; }
+                $opened = _aot_tls13_record_open($keys['key'], $keys['iv'], $keys['seq'], $record);
+                if ($opened === false) { $err = 'tls: record authentication failed'; return false; }
+                $keys['seq'] = $keys['seq'] + 1;
+                $st['read_keys'] = $keys;
+                $type = $opened['type'];
+                $data = $opened['data'];
+                if ($type === 21) {
+                    if (strlen($data) < 2) { $err = 'tls: truncated alert'; return false; }
+                    $desc = ord($data[1]);
+                    if (ord($data[0]) === 2 || $desc === 0) {
+                        $st['closed'] = true;
+                        $err = $desc === 0 ? 'tls: close_notify' : 'tls: fatal alert ' . $desc;
+                        return ['state' => $st, 'type' => 0, 'data' => ''];
+                    }
+                    continue;
+                }
+                return ['state' => $st, 'type' => $type, 'data' => $data];
+            }
+            if ($type === 21) {
+                $data = substr($record, 5);
+                if (strlen($data) < 2) { $err = 'tls: truncated alert'; return false; }
+                $desc = ord($data[1]);
+                $st['closed'] = true;
+                $err = $desc === 0 ? 'tls: close_notify' : 'tls: fatal alert ' . $desc;
+                return ['state' => $st, 'type' => 0, 'data' => ''];
+            }
+            if ($type === 22) {
+                return ['state' => $st, 'type' => 22, 'data' => substr($record, 5)];
+            }
+            $err = 'tls: unexpected record type ' . $type;
+            return false;
+        }
+        $ready = __aot_sock_poll($fd, $timeout);
+        if ($ready !== 1) { $err = 'tls: read timed out or poll failed'; return false; }
+        $chunk = __aot_sock_recv($fd, 16384);
+        if ($chunk === false || $chunk === '') { $err = 'tls: peer closed connection'; return false; }
+        $st['record_buf'] = $st['record_buf'] . $chunk;
+    }
+    $err = 'tls: too many control records';
+    return false;
+}
+function _aot_tls13_next_handshake($st, &$err) {
+    for ($attempt = 0; $attempt < 64; $attempt++) {
+        $feed = _aot_tls13_handshake_buffer_feed($st['handshake_buf'], '');
+        if ($feed === false) { $err = 'tls: malformed handshake framing'; return false; }
+        $st['handshake_buf'] = $feed['buffer'];
+        if (count($feed['messages']) > 0) {
+            $msg = $feed['messages'][0];
+            $rest = '';
+            for ($i = 1; $i < count($feed['messages']); $i++) $rest = $rest . $feed['messages'][$i];
+            $st['handshake_buf'] = $rest . $st['handshake_buf'];
+            return ['state' => $st, 'message' => $msg, 'type' => ord($msg[0])];
+        }
+        $rec = _aot_tls13_recv_record($st, $err);
+        if ($rec === false) return false;
+        if (!is_array($rec) || $rec['type'] === 0) return null; // alert / close_notify
+        $st = $rec['state'];
+        if ($rec['type'] === 22) {
+            $st['handshake_buf'] = $st['handshake_buf'] . $rec['data'];
+        } elseif ($rec['type'] === 23) {
+            $st['app_buf'] = $st['app_buf'] . $rec['data'];
+        }
+    }
+    $err = 'tls: handshake message loop limit';
+    return false;
+}
+
+function _aot_tls13_read_u24($bytes, $offset) {
+    if (!is_string($bytes) || !is_int($offset) || $offset < 0 || $offset + 3 > strlen($bytes)) return false;
+    return (ord($bytes[$offset]) << 16) | (ord($bytes[$offset + 1]) << 8) | ord($bytes[$offset + 2]);
+}
+function _aot_tls13_parse_extensions_list($data) {
+    $out = [];
+    $len = strlen($data);
+    $pos = 0;
+    while ($pos < $len) {
+        if ($pos + 4 > $len) return false;
+        $type = _aot_tls13_read_u16($data, $pos);
+        $elen = _aot_tls13_read_u16($data, $pos + 2);
+        if ($type === false || $elen === false || $pos + 4 + $elen > $len) return false;
+        $out[$type] = substr($data, $pos + 4, $elen);
+        $pos = $pos + 4 + $elen;
+    }
+    return $out;
+}
+function _aot_tls13_parse_client_hello($msg) {
+    if (!is_string($msg) || strlen($msg) < 4 || ord($msg[0]) !== 1) return false;
+    $bodyLen = _aot_tls13_read_u24($msg, 1);
+    if ($bodyLen === false || $bodyLen !== strlen($msg) - 4 || substr($msg, 4, 2) !== "\x03\x03") return false;
+    $body = substr($msg, 4);
+    $random = substr($body, 2, 32);
+    $pos = 34;
+    $sidLen = ord($body[$pos]);
+    $pos++;
+    if ($sidLen > 32 || $pos + $sidLen + 3 > strlen($body)) return false;
+    $sessionId = substr($body, $pos, $sidLen);
+    $pos += $sidLen;
+    $suitesLen = _aot_tls13_read_u16($body, $pos);
+    if ($suitesLen === false || $suitesLen < 2 || $suitesLen % 2 !== 0 ||
+        $pos + 2 + $suitesLen + 1 > strlen($body)) return false;
+    $pos += 2;
+    $suites = [];
+    for ($i = 0; $i < $suitesLen; $i += 2) $suites[] = _aot_tls13_read_u16($body, $pos + $i);
+    $pos += $suitesLen;
+    $compLen = ord($body[$pos]);
+    $pos++;
+    if ($compLen < 1 || $pos + $compLen + 2 > strlen($body)) return false;
+    $pos += $compLen;
+    $extLen = _aot_tls13_read_u16($body, $pos);
+    if ($extLen === false || $pos + 2 + $extLen !== strlen($body)) return false;
+    $exts = _aot_tls13_parse_extensions_list(substr($body, $pos + 2));
+    if ($exts === false) return false;
+    if (!isset($exts[43]) || $exts[43] !== "\x02\x03\x04") return false;
+    if (!isset($exts[51])) return false;
+    $shareData = $exts[51];
+    $listLen = _aot_tls13_read_u16($shareData, 0);
+    if ($listLen === false || 2 + $listLen !== strlen($shareData)) return false;
+    $keyShare = false;
+    $p = 2;
+    while ($p < 2 + $listLen) {
+        if ($p + 4 > 2 + $listLen) return false;
+        $group = _aot_tls13_read_u16($shareData, $p);
+        $klen = _aot_tls13_read_u16($shareData, $p + 2);
+        if ($group === false || $klen === false || $p + 4 + $klen > 2 + $listLen) return false;
+        if ($group === 29 && $klen === 32) $keyShare = substr($shareData, $p + 4, 32);
+        $p += 4 + $klen;
+    }
+    if ($keyShare === false || !in_array(0x1301, $suites, true)) return false;
+    $serverName = '';
+    if (isset($exts[0])) {
+        $sn = _aot_tls13_parse_extensions_list("\x00\x00" . $exts[0]);
+        if (is_array($sn) && isset($sn[0]) && strlen($sn[0]) >= 3) $serverName = substr($sn[0], 3);
+    }
+    $cookie = '';
+    if (isset($exts[33])) {
+        $clen = _aot_tls13_read_u16($exts[33], 0);
+        if ($clen !== false && 2 + $clen === strlen($exts[33])) $cookie = substr($exts[33], 2);
+    }
+    return ['random' => $random, 'session_id' => $sessionId, 'cipher_suites' => $suites,
+        'extensions' => $exts, 'key_share' => $keyShare, 'server_name' => $serverName,
+        'cookie' => $cookie];
+}
+function _aot_tls13_u16_list($bytes) {
+    $out = [];
+    $n = strlen($bytes);
+    for ($i = 0; $i + 2 <= $n; $i += 2) $out[] = (ord($bytes[$i]) << 8) | ord($bytes[$i + 1]);
+    return $out;
+}
+function _aot_tls13_build_server_hello($serverRandom, $sessionId, $serverShare) {
+    if (!is_string($serverRandom) || strlen($serverRandom) !== 32 ||
+        !is_string($sessionId) || strlen($sessionId) > 32 ||
+        !is_string($serverShare) || strlen($serverShare) !== 32) return false;
+    $exts = _aot_tls13_extension(43, "\x03\x04") .
+        _aot_tls13_extension(51, "\x00\x1d\x00\x20" . $serverShare);
+    $body = "\x03\x03" . $serverRandom . chr(strlen($sessionId)) . $sessionId .
+        "\x13\x01\x00" . _aot_tls13_u16(strlen($exts)) . $exts;
+    return _aot_tls13_frame_handshake(2, $body);
+}
+function _aot_tls13_install_handshake_keys(&$st, $sharedSecret, $clientHelloMsg, $serverHelloMsg, $transcriptOverride = null) {
+    $emptyHash = hash('sha256', '', true);
+    $transcriptHash = $transcriptOverride !== null ? $transcriptOverride : hash('sha256', $clientHelloMsg . $serverHelloMsg, true);
+    $early = _aot_tls13_hkdf_extract(str_repeat("\0", 32), str_repeat("\0", 32));
+    $derived = _aot_tls13_derive_secret($early, 'derived', $emptyHash);
+    $handshakeSecret = _aot_tls13_hkdf_extract($derived, $sharedSecret);
+    if ($early === false || $derived === false || $handshakeSecret === false) return false;
+    $cSecret = _aot_tls13_derive_secret($handshakeSecret, 'c hs traffic', $transcriptHash);
+    $sSecret = _aot_tls13_derive_secret($handshakeSecret, 's hs traffic', $transcriptHash);
+    $ck = _aot_tls13_traffic_keys($cSecret);
+    $sk = _aot_tls13_traffic_keys($sSecret);
+    if ($cSecret === false || $sSecret === false || $ck === false || $sk === false) return false;
+    $ck['seq'] = 0; $sk['seq'] = 0;
+    $st['handshake_secret'] = $handshakeSecret;
+    $st['c_hs_secret'] = $cSecret;
+    $st['s_hs_secret'] = $sSecret;
+    if ($st['role'] === 'client') {
+        $st['write_keys'] = $ck;
+        $st['read_keys'] = $sk;
+    } else {
+        $st['read_keys'] = $ck;
+        $st['write_keys'] = $sk;
+    }
+    return true;
+}
+function _aot_tls13_application_keys_split($handshakeSecret, $serverFinishedHash, $clientFinishedHash) {
+    if (!is_string($handshakeSecret) || strlen($handshakeSecret) !== 32 ||
+        !is_string($serverFinishedHash) || strlen($serverFinishedHash) !== 32 ||
+        !is_string($clientFinishedHash) || strlen($clientFinishedHash) !== 32) return false;
+    $emptyHash = hash('sha256', '', true);
+    $derived = _aot_tls13_derive_secret($handshakeSecret, 'derived', $emptyHash);
+    if ($derived === false) return false;
+    $master = _aot_tls13_hkdf_extract($derived, str_repeat("\0", 32));
+    if ($master === false) return false;
+    // RFC 8446 Section 7.1: both application traffic secrets use the
+    // transcript through the server's Finished message.
+    $cSecret = _aot_tls13_derive_secret($master, 'c ap traffic', $serverFinishedHash);
+    $sSecret = _aot_tls13_derive_secret($master, 's ap traffic', $serverFinishedHash);
+    $ck = _aot_tls13_traffic_keys($cSecret);
+    $sk = _aot_tls13_traffic_keys($sSecret);
+    if ($cSecret === false || $sSecret === false || $ck === false || $sk === false) return false;
+    return ['master_secret' => $master, 'client_traffic_secret' => $cSecret,
+        'server_traffic_secret' => $sSecret, 'client_keys' => $ck, 'server_keys' => $sk];
+}
+function _aot_tls13_install_application_keys(&$st, $serverFinishedHash, $clientFinishedHash = null) {
+    if ($clientFinishedHash === null) $clientFinishedHash = $serverFinishedHash;
+    $app = _aot_tls13_application_keys_split($st['handshake_secret'], $serverFinishedHash, $clientFinishedHash);
+    if ($app === false) return false;
+    $ck = $app['client_keys'];
+    $sk = $app['server_keys'];
+    $ck['seq'] = 0; $sk['seq'] = 0;
+    $st['c_ap_secret'] = $app['client_traffic_secret'];
+    $st['s_ap_secret'] = $app['server_traffic_secret'];
+    if ($st['role'] === 'client') {
+        $st['write_keys'] = $ck;
+        $st['write_ap_secret'] = $app['client_traffic_secret'];
+        $st['read_keys'] = $sk;
+        $st['read_ap_secret'] = $app['server_traffic_secret'];
+    } else {
+        $st['read_keys'] = $ck;
+        $st['read_ap_secret'] = $app['client_traffic_secret'];
+        $st['write_keys'] = $sk;
+        $st['write_ap_secret'] = $app['server_traffic_secret'];
+    }
+    return true;
+}
+function _aot_tls13_parse_certificate($msg) {
+    if (!is_string($msg) || strlen($msg) < 4 || ord($msg[0]) !== 11) return false;
+    $bodyLen = _aot_tls13_read_u24($msg, 1);
+    if ($bodyLen === false || $bodyLen !== strlen($msg) - 4) return false;
+    $body = substr($msg, 4);
+    $ctxLen = ord($body[0]);
+    $pos = 1 + $ctxLen;
+    if ($pos + 3 > strlen($body)) return false;
+    $listLen = _aot_tls13_read_u24($body, $pos);
+    if ($listLen === false || $pos + 3 + $listLen !== strlen($body)) return false;
+    $end = $pos + 3 + $listLen;
+    $pos += 3;
+    $ders = [];
+    while ($pos < $end) {
+        if ($pos + 3 > $end) return false;
+        $certLen = _aot_tls13_read_u24($body, $pos);
+        if ($certLen === false || $certLen < 1 || $pos + 3 + $certLen + 2 > $end) return false;
+        $ders[] = substr($body, $pos + 3, $certLen);
+        $pos += 3 + $certLen;
+        $extLen = _aot_tls13_read_u16($body, $pos);
+        if ($extLen === false || $pos + 2 + $extLen > $end) return false;
+        $pos += 2 + $extLen;
+    }
+    return count($ders) > 0 ? $ders : false;
+}
+function _aot_tls13_build_certificate_message($ders) {
+    if (!is_array($ders) || count($ders) < 1) return false;
+    $list = '';
+    foreach ($ders as $der) {
+        if (!is_string($der) || strlen($der) < 1 || strlen($der) > 16777215) return false;
+        $list = $list . _aot_tls13_u24(strlen($der)) . $der . "\x00\x00";
+    }
+    return _aot_tls13_frame_handshake(11, "\x00" . _aot_tls13_u24(strlen($list)) . $list);
+}
+function _aot_tls13_parse_certificate_verify($msg) {
+    if (!is_string($msg) || strlen($msg) < 4 || ord($msg[0]) !== 15) return false;
+    $bodyLen = _aot_tls13_read_u24($msg, 1);
+    if ($bodyLen === false || $bodyLen !== strlen($msg) - 4 || $bodyLen < 4) return false;
+    $scheme = _aot_tls13_read_u16($msg, 4);
+    $sigLen = _aot_tls13_read_u16($msg, 6);
+    if ($scheme === false || $sigLen === false || $sigLen < 1 || 8 + $sigLen !== strlen($msg)) return false;
+    return ['scheme' => $scheme, 'signature' => substr($msg, 8)];
+}
+function _aot_tls13_certificate_verify_content($transcriptHash, $isServer) {
+    $label = $isServer ? 'TLS 1.3, server CertificateVerify' : 'TLS 1.3, client CertificateVerify';
+    return str_repeat("\x20", 64) . $label . "\x00" . $transcriptHash;
+}
+function _aot_tls13_build_certificate_verify($scheme, $signature) {
+    return _aot_tls13_frame_handshake(15, _aot_tls13_u16($scheme) . _aot_tls13_u16(strlen($signature)) . $signature);
+}
+function _aot_tls13_build_finished($trafficSecret, $transcriptHash) {
+    $data = _aot_tls13_finished_verify_data($trafficSecret, $transcriptHash);
+    if ($data === false) return false;
+    return _aot_tls13_frame_handshake(20, $data);
+}
+function _aot_tls13_der_cert_to_pem($der) {
+    return "-----BEGIN CERTIFICATE-----\n" . chunk_split(base64_encode($der), 64, "\n") . "-----END CERTIFICATE-----\n";
+}
+function _aot_tls13_cert_chain_ders($pem) {
+    $ders = [];
+    $rest = '' . $pem;
+    for ($i = 0; $i < 32; $i++) {
+        $p = _aot_pem_decode($rest);
+        if ($p === null || ($p[0] !== 'CERTIFICATE' && $p[0] !== 'X509 CERTIFICATE')) break;
+        $ders[] = $p[1];
+        $end = strpos($rest, '-----END ' . $p[0] . '-----');
+        if ($end === false) break;
+        $rest = substr($rest, $end + strlen('-----END ' . $p[0] . '-----'));
+    }
+    return count($ders) > 0 ? $ders : false;
+}
+function _aot_tls13_build_client_hello_ex($serverName, $clientRandom, $privateKey, $cookie) {
+    if (!is_string($clientRandom) || strlen($clientRandom) !== 32 ||
+        !is_string($privateKey) || strlen($privateKey) !== 32) return false;
+    if ($serverName !== '' && !_aot_tls13_valid_server_name($serverName)) return false;
+    $publicKey = _aot_x25519($privateKey, "\x09" . str_repeat("\0", 31));
+    if (!is_string($publicKey) || strlen($publicKey) !== 32) return false;
+    $extensions = '';
+    if ($serverName !== '') {
+        $nl = strlen($serverName);
+        $extensions .= _aot_tls13_extension(0, _aot_tls13_u16($nl + 3) . "\0" . _aot_tls13_u16($nl) . $serverName);
+    }
+    $extensions .= _aot_tls13_extension(10, "\0\x02\x00\x1d");
+    $extensions .= _aot_tls13_extension(13, "\0\x02\x08\x04");
+    $extensions .= _aot_tls13_extension(43, "\x02\x03\x04");
+    $extensions .= _aot_tls13_extension(51, "\0\x24\0\x1d\0\x20" . $publicKey);
+    if (is_string($cookie) && $cookie !== '') {
+        $extensions .= _aot_tls13_extension(33, _aot_tls13_u16(strlen($cookie)) . $cookie);
+    }
+    $body = "\x03\x03" . $clientRandom . "\0" . "\0\x02\x13\x01\x01\0" .
+        _aot_tls13_u16(strlen($extensions)) . $extensions;
+    return ['message' => _aot_tls13_frame_handshake(1, $body),
+        'private_key' => $privateKey, 'public_key' => $publicKey];
+}
+function _aot_tls13_parse_hello_retry($msg) {
+    if (!is_string($msg) || strlen($msg) < 4 || ord($msg[0]) !== 2) return false;
+    $len = _aot_tls13_read_u24($msg, 1);
+    if ($len === false || $len !== strlen($msg) - 4 || substr($msg, 4, 2) !== "\x03\x03") return false;
+    $body = substr($msg, 4);
+    $sidLen = ord($body[34]);
+    $pos = 35 + $sidLen;
+    if ($pos + 3 > strlen($body) || _aot_tls13_read_u16($body, $pos) !== 0x1301) return false;
+    $pos += 3;
+    $extLen = _aot_tls13_read_u16($body, $pos);
+    if ($extLen === false || $pos + 2 + $extLen !== strlen($body)) return false;
+    $exts = _aot_tls13_parse_extensions_list(substr($body, $pos + 2));
+    if ($exts === false || !isset($exts[43]) || $exts[43] !== "\x03\x04" || !isset($exts[51])) return false;
+    if (_aot_tls13_read_u16($exts[51], 0) !== 29) return false;
+    $cookie = '';
+    if (isset($exts[33])) {
+        $clen = _aot_tls13_read_u16($exts[33], 0);
+        if ($clen !== false && 2 + $clen === strlen($exts[33])) $cookie = substr($exts[33], 2);
+    }
+    return ['cookie' => $cookie];
+}
+function _aot_tls13_client_handshake(&$st) {
+    $err = '';
+    $ch = _aot_tls13_build_client_hello_ex($st['hostname'], random_bytes(32), random_bytes(32), '');
+    if ($ch === false) { $st['error'] = 'tls: cannot build ClientHello'; return false; }
+    $st['client_key'] = $ch['private_key'];
+    $st['client_hello'] = $ch;
+    $st['transcript'] = $ch['message'];
+    $st = _aot_tls13_send_record($st, 22, $ch['message'], false, $err);
+    if ($st === false) { $st = []; return false; }
+    $gotRetry = false;
+    for ($step = 0; $step < 2; $step++) {
+        $rec = _aot_tls13_next_handshake($st, $err);
+        if ($rec === false) { $st['error'] = $err; return false; }
+        if ($rec === null) { $st['error'] = $err; return false; }
+        $st = $rec['state'];
+        if ($rec['type'] !== 2) { $st['error'] = 'tls: expected ServerHello'; return false; }
+        $shMsg = $rec['message'];
+        if (substr($shMsg, 6, 32) === hex2bin('cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c')) {
+            if ($gotRetry) { $st['error'] = 'tls: duplicate HelloRetryRequest'; return false; }
+            $retry = _aot_tls13_parse_hello_retry($shMsg);
+            if ($retry === false) { $st['error'] = 'tls: invalid HelloRetryRequest'; return false; }
+            $st['transcript'] = $st['transcript'] . $shMsg;
+            $synthetic = chr(254) . _aot_tls13_u24(32) . hash('sha256', $st['transcript'], true);
+            $ch2 = _aot_tls13_build_client_hello_ex($st['hostname'], random_bytes(32), random_bytes(32), $retry['cookie']);
+            if ($ch2 === false) { $st['error'] = 'tls: cannot build retry ClientHello'; return false; }
+            $st['client_key'] = $ch2['private_key'];
+            $st['client_hello'] = $ch2;
+            $st['transcript'] = $synthetic . $ch2['message'];
+            $st = _aot_tls13_send_record($st, 22, $ch2['message'], false, $err);
+            if ($st === false) { $st = []; return false; }
+            $gotRetry = true;
+            continue;
+        }
+        $sh = _aot_tls13_parse_server_hello($shMsg, '');
+        if ($sh === false) { $st['error'] = 'tls: invalid ServerHello'; return false; }
+        $shared = _aot_x25519($st['client_key'], $sh['key_share']);
+        if (!is_string($shared) || strlen($shared) !== 32 || hash_equals($shared, str_repeat("\0", 32))) {
+            $st['error'] = 'tls: bad key exchange'; return false;
+        }
+        $st['server_random'] = $sh['random'];
+        $st['server_share'] = $sh['key_share'];
+        $th = hash('sha256', $st['transcript'] . $shMsg, true);
+        if (!_aot_tls13_install_handshake_keys($st, $shared, '', '', $th)) {
+            $st['error'] = 'tls: key schedule failed'; return false;
+        }
+        $st['transcript'] = $st['transcript'] . $shMsg;
+        break;
+    }
+    $seen = [];
+    for ($step = 0; $step < 32; $step++) {
+        $rec = _aot_tls13_next_handshake($st, $err);
+        if ($rec === false) { $st['error'] = $err; return false; }
+        if ($rec === null) { $st['error'] = $err; return false; }
+        $st = $rec['state'];
+        $type = $rec['type'];
+        $msg = $rec['message'];
+        if ($type === 8) {
+            if (isset($seen[8])) { $st['error'] = 'tls: duplicate EncryptedExtensions'; return false; }
+            $seen[8] = true;
+            $st['transcript'] = $st['transcript'] . $msg;
+        } elseif ($type === 11) {
+            if (isset($seen[11])) { $st['error'] = 'tls: duplicate Certificate'; return false; }
+            $seen[11] = true;
+            $ders = _aot_tls13_parse_certificate($msg);
+            if ($ders === false) { $st['error'] = 'tls: invalid Certificate'; return false; }
+            $pems = [];
+            foreach ($ders as $der) $pems[] = _aot_tls13_der_cert_to_pem($der);
+            if ($st['verify_peer']) {
+                if (count($st['anchors']) < 1) { $st['error'] = 'tls: no trust anchors'; return false; }
+                if (!_aot_tls13_verify_certificate_chain($pems, $st['anchors'], $st['hostname'], $st['now'],
+                    $st['verify_peer_name'])) { $st['error'] = 'tls: certificate verification failed'; return false; }
+            }
+            $leaf = _aot_x509_get($pems[0]);
+            if ($leaf === null) { $st['error'] = 'tls: invalid leaf certificate'; return false; }
+            $st['peer_cert'] = $pems[0];
+            $st['peer_leaf_pub'] = $leaf['pem'];
+            $st['transcript'] = $st['transcript'] . $msg;
+        } elseif ($type === 15) {
+            if (isset($seen[15])) { $st['error'] = 'tls: duplicate CertificateVerify'; return false; }
+            if ($st['verify_peer'] || $st['peer_leaf_pub'] !== '') {
+                if ($st['peer_leaf_pub'] === '') { $st['error'] = 'tls: CertificateVerify without Certificate'; return false; }
+                $cv = _aot_tls13_parse_certificate_verify($msg);
+                if ($cv === false || $cv['scheme'] !== 0x0804) { $st['error'] = 'tls: unsupported CertificateVerify scheme'; return false; }
+                $content = _aot_tls13_certificate_verify_content(_aot_tls13_transcript_hash($st), true);
+                $pub = openssl_pkey_get_public($st['peer_leaf_pub']);
+                if ($pub === false || _aot_rsa_pss_verify($content, $cv['signature'], $pub, 32) !== 1) {
+                    $st['error'] = 'tls: CertificateVerify signature invalid'; return false;
+                }
+            }
+            $seen[15] = true;
+            $st['transcript'] = $st['transcript'] . $msg;
+        } elseif ($type === 20) {
+            if (strlen($msg) !== 36) { $st['error'] = 'tls: invalid Finished length'; return false; }
+            $th = _aot_tls13_transcript_hash($st);
+            if (!_aot_tls13_verify_finished($st['s_hs_secret'], $th, substr($msg, 4))) {
+                $st['error'] = 'tls: server Finished verification failed'; return false;
+            }
+            $st['transcript'] = $st['transcript'] . $msg;
+            $serverFinishedHash = _aot_tls13_transcript_hash($st);
+            $clientFin = _aot_tls13_build_finished($st['c_hs_secret'], $serverFinishedHash);
+            if ($clientFin === false) { $st['error'] = 'tls: cannot build Finished'; return false; }
+            $st = _aot_tls13_send_record($st, 22, $clientFin, true, $err);
+            if ($st === false) { $st = []; return false; }
+            $st['transcript'] = $st['transcript'] . $clientFin;
+            if (!_aot_tls13_install_application_keys($st, $serverFinishedHash, _aot_tls13_transcript_hash($st))) {
+                $st['error'] = 'tls: application key schedule failed'; return false;
+            }
+            $st['sent_client_finished'] = true;
+            $st['got_server_finished'] = true;
+            $st['state'] = 'connected';
+            return true;
+        } else {
+            $st['error'] = 'tls: unexpected handshake message ' . $type;
+            return false;
+        }
+    }
+    $st['error'] = 'tls: handshake message limit';
+    return false;
+}
+function _aot_tls13_server_handshake(&$st) {
+    $err = '';
+    $rec = _aot_tls13_next_handshake($st, $err);
+    if ($rec === false || $rec === null || $rec['type'] !== 1) { $st['error'] = 'tls: expected ClientHello'; return false; }
+    $st = $rec['state'];
+    $chMsg = $rec['message'];
+    $ch = _aot_tls13_parse_client_hello($chMsg);
+    if ($ch === false) { $st['error'] = 'tls: invalid ClientHello'; return false; }
+    $st['client_random'] = $ch['random'];
+    $st['session_id'] = $ch['session_id'];
+    $st['client_share'] = $ch['key_share'];
+    if ($st['hostname'] === '' && $ch['server_name'] !== '') $st['hostname'] = $ch['server_name'];
+    $serverKey = random_bytes(32);
+    $serverShare = _aot_x25519($serverKey, "\x09" . str_repeat("\0", 31));
+    if (!is_string($serverShare) || strlen($serverShare) !== 32) { $st['error'] = 'tls: key generation failed'; return false; }
+    $st['server_key'] = $serverKey;
+    $st['server_share'] = $serverShare;
+    $shMsg = _aot_tls13_build_server_hello(random_bytes(32), $ch['session_id'], $serverShare);
+    if ($shMsg === false) { $st['error'] = 'tls: cannot build ServerHello'; return false; }
+    $st['transcript'] = $chMsg . $shMsg;
+    $st = _aot_tls13_send_record($st, 22, $shMsg, false, $err);
+    if ($st === false) { $st = []; return false; }
+    $shared = _aot_x25519($serverKey, $ch['key_share']);
+    if (!is_string($shared) || strlen($shared) !== 32 || hash_equals($shared, str_repeat("\0", 32))) {
+        $st['error'] = 'tls: bad key exchange'; return false;
+    }
+    if (!_aot_tls13_install_handshake_keys($st, $shared, $chMsg, $shMsg)) {
+        $st['error'] = 'tls: key schedule failed'; return false;
+    }
+    $ee = _aot_tls13_frame_handshake(8, "\x00\x00");
+    $st = _aot_tls13_send_record($st, 22, $ee, true, $err);
+    if ($st === false) { $st = []; return false; }
+    $st['transcript'] = $st['transcript'] . $ee;
+    $certPem = $st['local_cert'];
+    if ($certPem !== '' && strpos($certPem, '-----BEGIN ') === false) {
+        $loaded = file_get_contents($certPem);
+        if ($loaded === false) { $st['error'] = 'tls: cannot read local_cert'; return false; }
+        $certPem = $loaded;
+    }
+    $ders = _aot_tls13_cert_chain_ders($certPem);
+    if ($ders === false) { $st['error'] = 'tls: invalid local_cert'; return false; }
+    $certMsg = _aot_tls13_build_certificate_message($ders);
+    if ($certMsg === false) { $st['error'] = 'tls: cannot build Certificate'; return false; }
+    $st = _aot_tls13_send_record($st, 22, $certMsg, true, $err);
+    if ($st === false) { $st = []; return false; }
+    $st['transcript'] = $st['transcript'] . $certMsg;
+    $keyPem = $st['local_pk'];
+    if ($keyPem !== '' && strpos($keyPem, '-----BEGIN ') === false) {
+        $loaded = file_get_contents($keyPem);
+        if ($loaded === false) { $st['error'] = 'tls: cannot read local_pk'; return false; }
+        $keyPem = $loaded;
+    }
+    $priv = openssl_pkey_get_private($keyPem);
+    if ($priv === false) { $st['error'] = 'tls: invalid local_pk'; return false; }
+    $cvContent = _aot_tls13_certificate_verify_content(_aot_tls13_transcript_hash($st), true);
+    $sig = '';
+    if (!_aot_rsa_pss_sign($cvContent, $sig, $priv, 32)) { $st['error'] = 'tls: cannot sign CertificateVerify'; return false; }
+    $cvMsg = _aot_tls13_build_certificate_verify(0x0804, $sig);
+    $st = _aot_tls13_send_record($st, 22, $cvMsg, true, $err);
+    if ($st === false) { $st = []; return false; }
+    $st['transcript'] = $st['transcript'] . $cvMsg;
+    $finMsg = _aot_tls13_build_finished($st['s_hs_secret'], _aot_tls13_transcript_hash($st));
+    if ($finMsg === false) { $st['error'] = 'tls: cannot build server Finished'; return false; }
+    $st = _aot_tls13_send_record($st, 22, $finMsg, true, $err);
+    if ($st === false) { $st = []; return false; }
+    $st['transcript'] = $st['transcript'] . $finMsg;
+    $serverFinishedHash = _aot_tls13_transcript_hash($st);
+    for ($step = 0; $step < 16; $step++) {
+        $rec = _aot_tls13_next_handshake($st, $err);
+        if ($rec === false || $rec === null) { $st['error'] = $err; return false; }
+        $st = $rec['state'];
+        $type = $rec['type'];
+        $msg = $rec['message'];
+        if ($type === 11) {
+            $ders = _aot_tls13_parse_certificate($msg);
+            if ($ders === false) { $st['error'] = 'tls: invalid client Certificate'; return false; }
+            $st['transcript'] = $st['transcript'] . $msg;
+        } elseif ($type === 15) {
+            $st['transcript'] = $st['transcript'] . $msg;
+        } elseif ($type === 20) {
+            if (strlen($msg) !== 36) { $st['error'] = 'tls: invalid client Finished'; return false; }
+            if (!_aot_tls13_verify_finished($st['c_hs_secret'], _aot_tls13_transcript_hash($st), substr($msg, 4))) {
+                $st['error'] = 'tls: client Finished verification failed'; return false;
+            }
+            $st['transcript'] = $st['transcript'] . $msg;
+            if (!_aot_tls13_install_application_keys($st, $serverFinishedHash, _aot_tls13_transcript_hash($st))) {
+                $st['error'] = 'tls: application key schedule failed'; return false;
+            }
+            $st['got_client_finished'] = true;
+            $st['state'] = 'connected';
+            return true;
+        } else {
+            $st['error'] = 'tls: unexpected client handshake message ' . $type;
+            return false;
+        }
+    }
+    $st['error'] = 'tls: client handshake timeout';
+    return false;
+}
+function _aot_tls13_key_update(&$st, $request) {
+    $secret = $st['write_ap_secret'];
+    if ($secret === '') return false;
+    $next = _aot_tls13_hkdf_expand_label($secret, 'traffic upd', '', 32);
+    if ($next === false) return false;
+    $keys = _aot_tls13_traffic_keys($next);
+    if ($keys === false) return false;
+    $keys['seq'] = 0;
+    $st['write_keys'] = $keys;
+    $st['write_ap_secret'] = $next;
+    $err = '';
+    $st = _aot_tls13_send_record($st, 24, chr($request ? 0 : 1), true, $err);
+    if ($st === false) return false;
+    return true;
+}
+function _aot_tls13_send_app(&$st, $data, &$err) {
+    $data = '' . $data;
+    $total = strlen($data);
+    $off = 0;
+    while ($off < $total) {
+        $chunk = substr($data, $off, 16384);
+        $off += strlen($chunk);
+        $st = _aot_tls13_send_record($st, 23, $chunk, true, $err);
+        if ($st === false) return false;
+    }
+    return true;
+}
+function _aot_tls13_recv_app(&$st, $maxLen, &$err) {
+    if (strlen($st['app_buf']) > 0) {
+        $out = substr($st['app_buf'], 0, $maxLen);
+        $st['app_buf'] = substr($st['app_buf'], strlen($out));
+        return ['state' => $st, 'data' => $out];
+    }
+    for ($attempt = 0; $attempt < 64; $attempt++) {
+        $rec = _aot_tls13_recv_record($st, $err);
+        if ($rec === false) return false;
+        if (!is_array($rec) || $rec['type'] === 0) return ['state' => $st, 'data' => ''];
+        $st = $rec['state'];
+        if ($rec['type'] === 23) {
+            $out = substr($rec['data'], 0, $maxLen);
+            $st['app_buf'] = substr($rec['data'], strlen($out));
+            return ['state' => $st, 'data' => $out];
+        }
+        if ($rec['type'] === 22) {
+            $st['handshake_buf'] = $st['handshake_buf'] . $rec['data'];
+            $hs = _aot_tls13_handshake_buffer_feed($st['handshake_buf'], '');
+            if ($hs === false) { $err = 'tls: bad post-handshake framing'; return false; }
+            $st['handshake_buf'] = $hs['buffer'];
+            foreach ($hs['messages'] as $msg) {
+                $type = ord($msg[0]);
+                if ($type === 4) continue; // NewSessionTicket
+                if ($type === 24) {
+                    if (strlen($msg) !== 5) { $err = 'tls: bad KeyUpdate'; return false; }
+                    $req = ord($msg[4]);
+                    $secret = $st['read_ap_secret'];
+                    if ($secret === '') { $err = 'tls: no application read secret'; return false; }
+                    $next = _aot_tls13_hkdf_expand_label($secret, 'traffic upd', '', 32);
+                    if ($next === false) { $err = 'tls: KeyUpdate derivation failed'; return false; }
+                    $keys = _aot_tls13_traffic_keys($next);
+                    if ($keys === false) { $err = 'tls: KeyUpdate keys failed'; return false; }
+                    $keys['seq'] = 0;
+                    $st['read_keys'] = $keys;
+                    $st['read_ap_secret'] = $next;
+                    if ($req === 0) {
+                        if (!_aot_tls13_key_update($st, false)) { $err = 'tls: KeyUpdate reply failed'; return false; }
+                    }
+                    continue;
+                }
+                $err = 'tls: unexpected post-handshake message ' . $type;
+                return false;
+            }
+            continue;
+        }
+        $err = 'tls: unexpected post-handshake record ' . $rec['type'];
+        return false;
+    }
+    $err = 'tls: too many post-handshake control records';
+    return false;
+}
+function _aot_tls13_load_ca_bundle($path) {
+    if (!is_string($path) || $path === '') return [];
+    $data = @file_get_contents($path);
+    if (!is_string($data) || $data === '') return [];
+    $ders = _aot_tls13_cert_chain_ders($data);
+    if ($ders === false) return [];
+    $out = [];
+    foreach ($ders as $der) $out[] = _aot_tls13_der_cert_to_pem($der);
+    return $out;
+}
+function _aot_tls13_default_anchors() {
+    $paths = ['/etc/ssl/certs/ca-certificates.crt', '/etc/pki/tls/certs/ca-bundle.crt', '/etc/ssl/ca-bundle.pem'];
+    foreach ($paths as $p) {
+        $a = _aot_tls13_load_ca_bundle($p);
+        if (count($a) > 0) return $a;
+    }
+    return [];
+}
+function _aot_tls13_opts_from_context($context) {
+    $ssl = [];
+    if (is_array($context)) {
+        if (isset($context['ssl']) && is_array($context['ssl'])) $ssl = $context['ssl'];
+        elseif (isset($context['options']) && is_array($context['options']) &&
+            isset($context['options']['ssl']) && is_array($context['options']['ssl'])) {
+            $ssl = $context['options']['ssl'];
+        }
+    }
+    $opts = [
+        'verify_peer' => isset($ssl['verify_peer']) ? (bool) $ssl['verify_peer'] : true,
+        'verify_peer_name' => isset($ssl['verify_peer_name']) ? (bool) $ssl['verify_peer_name'] : true,
+        'hostname' => isset($ssl['peer_name']) ? '' . $ssl['peer_name'] : '',
+        'local_cert' => isset($ssl['local_cert']) ? '' . $ssl['local_cert'] : '',
+        'local_pk' => isset($ssl['local_pk']) ? '' . $ssl['local_pk'] : '',
+    ];
+    $anchors = [];
+    if (isset($ssl['cafile']) && is_string($ssl['cafile']) && $ssl['cafile'] !== '') {
+        $anchors = _aot_tls13_load_ca_bundle($ssl['cafile']);
+    }
+    if (count($anchors) === 0 && $opts['verify_peer']) $anchors = _aot_tls13_default_anchors();
+    $opts['anchors'] = $anchors;
+    return $opts;
+}
+function _aot_tls13_enable_on_handle($handle, $role, $context, $host = '') {
+    $st = _aot_fh_get($handle);
+    if (!is_array($st) || empty($st['sock']) || !isset($st['fd'])) return false;
+    if (isset($st['tls']) && is_array($st['tls']) && isset($st['tls']['state']) &&
+        $st['tls']['state'] === 'connected') return true;
+    $opts = _aot_tls13_opts_from_context($context);
+    if ($host !== '' && $opts['hostname'] === '') $opts['hostname'] = $host;
+    if (isset($st['timeout_ms'])) $opts['timeout_ms'] = intval($st['timeout_ms']);
+    $tls = _aot_tls13_state_init($st['fd'], $role, $opts);
+    if ($tls === false) return false;
+    $ok = $role === 'client' ? _aot_tls13_client_handshake($tls) : _aot_tls13_server_handshake($tls);
+    if (!$ok) {
+        $st['tls_error'] = $tls['error'];
+        _aot_fh_set($handle, $st);
+        return false;
+    }
+    $st['tls'] = $tls;
+    _aot_fh_set($handle, $st);
+    return true;
+}
+function _aot_tls_fill_rbuf($handle, &$st) {
+    if (empty($st['sock']) || !isset($st['tls']) || !is_array($st['tls'])) return true;
+    $tls = $st['tls'];
+    if (!isset($tls['state']) || $tls['state'] !== 'connected') {
+        $st['eof'] = true;
+        _aot_fh_set($handle, $st);
+        return false;
+    }
+    if (isset($tls['app_buf']) && strlen($tls['app_buf']) > 0) {
+        $st['rbuf'] = $st['rbuf'] . $tls['app_buf'];
+        $tls['app_buf'] = '';
+        $st['tls'] = $tls;
+        _aot_fh_set($handle, $st);
+        return true;
+    }
+    $err = '';
+    $r = _aot_tls13_recv_app($tls, 16384, $err);
+    if ($r === false) {
+        $st['eof'] = true;
+        $st['tls_error'] = $err;
+        $st['tls'] = $tls;
+        _aot_fh_set($handle, $st);
+        return false;
+    }
+    $tls = $r['state'];
+    $st['tls'] = $tls;
+    if ($r['data'] === '') {
+        $st['eof'] = true;
+        _aot_fh_set($handle, $st);
+        return true;
+    }
+    $st['rbuf'] = $st['rbuf'] . $r['data'];
+    _aot_fh_set($handle, $st);
+    return true;
+}
+function _aot_tls_stream_write($handle, $data) {
+    $st = _aot_fh_get($handle);
+    if (!is_array($st) || empty($st['sock']) || !isset($st['tls']) || !is_array($st['tls'])) return false;
+    $tls = $st['tls'];
+    $err = '';
+    if (!_aot_tls13_send_app($tls, $data, $err)) {
+        $st['tls_error'] = $err;
+        $st['tls'] = $tls;
+        _aot_fh_set($handle, $st);
+        return false;
+    }
+    $st['tls'] = $tls;
+    _aot_fh_set($handle, $st);
+    return strlen($data);
+}
+function _aot_tls_close_notify($st) {
+    if (!is_array($st) || !isset($st['tls']) || !is_array($st['tls'])) return;
+    $tls = $st['tls'];
+    if (!isset($tls['state']) || $tls['state'] !== 'connected' || !isset($tls['write_keys'])) return;
+    $err = '';
+    _aot_tls13_send_record($tls, 21, "\x01\x00", true, $err);
 }
 
 function _aot_aes_sbox() {
@@ -14233,11 +15270,12 @@ function stream_socket_server($address, &$errno = null, &$errstr = null, $flags 
         $scheme = strtolower(substr($a, 0, $p));
         $a = substr($a, $p + 3);
     }
-    if ($scheme !== 'tcp') {
+    if ($scheme !== 'tcp' && $scheme !== 'ssl' && $scheme !== 'tls') {
         $errno = 0;
         $errstr = 'Unsupported transport';
         return false;
     }
+    $secure = ($scheme === 'ssl' || $scheme === 'tls');
     $slash = strpos($a, '/');
     if ($slash !== false) $a = substr($a, 0, $slash);
     $colon = strrpos($a, ':');
@@ -14280,7 +15318,8 @@ function stream_socket_server($address, &$errno = null, &$errstr = null, $flags 
     $st = ['path' => '', 'data' => '', 'pos' => 0, 'read' => false, 'write' => false,
         'append' => false, 'closed' => false, 'sock' => true, 'fd' => $fd,
         'rbuf' => '', 'eof' => false, 'listening' => true, 'mode' => 'r',
-        'uri' => 'tcp://' . $host . ':' . $port];
+        'server_side' => $secure, 'server_ctx' => $context,
+        'uri' => ($secure ? 'tls://' : 'tcp://') . $host . ':' . $port];
     return _aot_fs_op(0, $st);
 }
 function stream_socket_accept($server, $timeout = null, &$peer_name = null) {
@@ -14289,9 +15328,12 @@ function stream_socket_accept($server, $timeout = null, &$peer_name = null) {
     $fd = __aot_sock_accept($st['fd']);
     if ($fd === false) return false;
     $peer_name = '';
+    $secure = !empty($st['server_side']);
     $ns = ['path' => '', 'data' => '', 'pos' => 0, 'read' => true, 'write' => true,
         'append' => false, 'closed' => false, 'sock' => true, 'fd' => $fd,
-        'rbuf' => '', 'eof' => false, 'mode' => 'r+', 'uri' => 'tcp://'];
+        'rbuf' => '', 'eof' => false, 'mode' => 'r+',
+        'server_side' => $secure, 'server_ctx' => isset($st['server_ctx']) ? $st['server_ctx'] : null,
+        'uri' => $secure ? 'tls://' : 'tcp://'];
     return _aot_fs_op(0, $ns);
 }
 function stream_socket_shutdown($stream, $how = 2) {
@@ -14323,7 +15365,18 @@ function stream_socket_enable_crypto($socket, $enable, $crypto_method = null) {
     $st = _aot_fh_get($socket);
     if (!is_array($st) || empty($st['sock'])) return false;
     if ($enable === false || $enable === 0) return true;
-    return false;
+    $role = !empty($st['server_side']) ? 'server' : 'client';
+    $host = '';
+    if ($role === 'client' && isset($st['uri'])) {
+        $u = '' . $st['uri'];
+        $p = strpos($u, '://');
+        if ($p !== false) $u = substr($u, $p + 3);
+        $colon = strrpos($u, ':');
+        if ($colon !== false) $u = substr($u, 0, $colon);
+        $host = $u;
+    }
+    $ctx = isset($st['server_ctx']) ? $st['server_ctx'] : null;
+    return _aot_tls13_enable_on_handle($socket, $role, $ctx, $host);
 }
 
 // Best-effort hostname resolution (IPv4 only; no reverse DNS PTR lookup).
@@ -16100,6 +17153,14 @@ function _aot_select_handle_fd($h) {
     if (empty($st['sock'])) return -1;         // regular files are always ready
     return isset($st['fd']) ? intval($st['fd']) : false;
 }
+function _aot_tls_stream_buffered($h) {
+    $st = _aot_fh_get($h);
+    if (!is_array($st) || !isset($st['tls']) || !is_array($st['tls'])) return false;
+    if (isset($st['rbuf']) && strlen($st['rbuf']) > 0) return true;
+    if (isset($st['tls']['app_buf']) && strlen($st['tls']['app_buf']) > 0) return true;
+    if (!empty($st['eof'])) return true;
+    return false;
+}
 function stream_select(&$read, &$write, &$except, $seconds, $microseconds = null) {
     $readArr = is_array($read) ? $read : [];
     $writeArr = is_array($write) ? $write : [];
@@ -16107,16 +17168,18 @@ function stream_select(&$read, &$write, &$except, $seconds, $microseconds = null
     $ms = _aot_select_timeout_ms($seconds, $microseconds);
     $fds = [];
     $readMeta = [];
+    $preReady = [];
     foreach ($readArr as $h) {
         $fd = _aot_select_handle_fd($h);
         if ($fd === false) return false;
         $readMeta[] = [$h, $fd];
-        if ($fd >= 0) $fds[$fd] = $fd;
+        if (_aot_tls_stream_buffered($h)) $preReady[$fd] = true;
+        elseif ($fd >= 0) $fds[$fd] = $fd;
     }
-    $ready = _aot_select_poll_fds(array_values($fds), $ms);
+    $ready = count($fds) > 0 ? _aot_select_poll_fds(array_values($fds), $ms) : [];
     $outRead = [];
     foreach ($readMeta as $m) {
-        if ($m[1] < 0 || isset($ready[$m[1]])) $outRead[] = $m[0];
+        if ($m[1] < 0 || isset($ready[$m[1]]) || isset($preReady[$m[1]])) $outRead[] = $m[0];
     }
     $outWrite = [];
     foreach ($writeArr as $h) {
@@ -16280,9 +17343,28 @@ function _aot_get_headers_fetch($url) {
     $u = parse_url('' . $url);
     if (!is_array($u) || !isset($u['host'])) return false;
     $host = $u['host'];
-    $port = isset($u['port']) ? intval($u['port']) : 80;
+    $scheme = isset($u['scheme']) ? strtolower($u['scheme']) : 'http';
+    $secure = ($scheme === 'https');
+    $port = isset($u['port']) ? intval($u['port']) : ($secure ? 443 : 80);
     $path = isset($u['path']) ? $u['path'] : '/';
     if (isset($u['query']) && $u['query'] !== '') $path = $path . '?' . $u['query'];
+    if ($secure) {
+        $ctx = stream_context_create(['ssl' => ['peer_name' => $host, 'verify_peer' => true, 'verify_peer_name' => true]]);
+        $h = stream_socket_client('ssl://' . $host . ':' . $port, $errno, $errstr, 5, 0, $ctx);
+        if ($h === false) return false;
+        $req = 'GET ' . $path . ' HTTP/1.0' . "\r\n"
+            . 'Host: ' . $host . "\r\n" . 'Connection: close' . "\r\n\r\n";
+        fwrite($h, $req);
+        $raw = '';
+        while (strlen($raw) < 65536) {
+            $chunk = fread($h, 4096);
+            if ($chunk === false || $chunk === '') break;
+            $raw = $raw . $chunk;
+            if (strpos($raw, "\r\n\r\n") !== false) break;
+        }
+        fclose($h);
+        return $raw;
+    }
     $sock = socket_create(2, 1, 0);
     if ($sock === false) return false;
     if (!socket_connect($sock, $host, $port)) {
@@ -18454,7 +19536,81 @@ function _aot_rsa_digestinfo($algorithm) {
     if ($a === 1) return ['sha1', "\x30\x21\x30\x09\x06\x05\x2b\x0e\x03\x02\x1a\x05\x00\x04\x14"];
     if ($a === 2) return ['md5', "\x30\x20\x30\x0c\x06\x08\x2a\x86\x48\x86\xf7\x0d\x02\x05\x05\x00\x04\x10"];
     if ($a === 7) return ['sha256', "\x30\x31\x30\x0d\x06\x09\x60\x86\x48\x01\x65\x03\x04\x02\x01\x05\x00\x04\x20"];
+    if ($a === 8) return ['sha384', "\x30\x41\x30\x0d\x06\x09\x60\x86\x48\x01\x65\x03\x04\x02\x02\x05\x00\x04\x30"];
+    if ($a === 9) return ['sha512', "\x30\x51\x30\x0d\x06\x09\x60\x86\x48\x01\x65\x03\x04\x02\x03\x05\x00\x04\x40"];
     return null;
+}
+function _aot_mgf1_sha256($seed, $length) {
+    $mask = '';
+    for ($counter = 0; strlen($mask) < $length; $counter++) {
+        $mask = $mask . hash('sha256', $seed . _aot_be32($counter), true);
+    }
+    return substr($mask, 0, $length);
+}
+function _aot_rsa_pss_encode($mHash, $emBits, $salt) {
+    $hLen = strlen($mHash);
+    $sLen = strlen($salt);
+    $emLen = intdiv($emBits + 7, 8);
+    if ($emLen < $hLen + $sLen + 2 || $hLen !== 32) return null;
+    $mPrime = str_repeat("\0", 8) . $mHash . $salt;
+    $H = hash('sha256', $mPrime, true);
+    $dbLen = $emLen - $hLen - 1;
+    $db = str_repeat("\0", $dbLen - $sLen - 1) . "\x01" . $salt;
+    $maskedDB = _aot_xor_bytes($db, _aot_mgf1_sha256($H, $dbLen));
+    $unused = 8 * $emLen - $emBits;
+    if ($unused > 0) {
+        $keep = (1 << (8 - $unused)) - 1;
+        $maskedDB = chr(ord($maskedDB[0]) & $keep) . substr($maskedDB, 1);
+    }
+    return $maskedDB . $H . "\xbc";
+}
+function _aot_rsa_pss_verify_em($mHash, $em, $emBits, $sLen) {
+    $hLen = strlen($mHash);
+    $emLen = intdiv($emBits + 7, 8);
+    if ($hLen !== 32 || strlen($em) !== $emLen || $emLen < $hLen + $sLen + 2) return false;
+    if (ord($em[$emLen - 1]) !== 0xBC) return false;
+    $dbLen = $emLen - $hLen - 1;
+    $maskedDB = substr($em, 0, $dbLen);
+    $H = substr($em, $dbLen, $hLen);
+    $unused = 8 * $emLen - $emBits;
+    if ($unused > 0) {
+        $keep = (1 << (8 - $unused)) - 1;
+        if ((ord($maskedDB[0]) & ~$keep) !== 0) return false;
+    }
+    $db = _aot_xor_bytes($maskedDB, _aot_mgf1_sha256($H, $dbLen));
+    if ($unused > 0) {
+        $keep = (1 << (8 - $unused)) - 1;
+        $db = chr(ord($db[0]) & $keep) . substr($db, 1);
+    }
+    $psLen = $dbLen - $sLen - 1;
+    for ($i = 0; $i < $psLen; $i++) {
+        if (ord($db[$i]) !== 0) return false;
+    }
+    if (ord($db[$psLen]) !== 1) return false;
+    $salt = substr($db, $psLen + 1);
+    $expected = hash('sha256', str_repeat("\0", 8) . $mHash . $salt, true);
+    return hash_equals($H, $expected);
+}
+function _aot_rsa_pss_sign($data, &$signature, $privateKey, $sLen = 32) {
+    $k = _aot_rsa_get_key($privateKey, 'private');
+    if ($k === null || !is_int($sLen) || $sLen < 0 || $sLen > 128) return false;
+    $nbytes = strlen($k['n']);
+    $mHash = hash('sha256', '' . $data, true);
+    $salt = $sLen === 0 ? '' : random_bytes($sLen);
+    $em = _aot_rsa_pss_encode($mHash, _aot_rsa_bitlen($k['n']) - 1, $salt);
+    if ($em === null || strlen($em) !== $nbytes) return false;
+    $signature = _aot_rsa_powmod($em, $k['d'], $k['n'], $nbytes);
+    return true;
+}
+function _aot_rsa_pss_verify($data, $signature, $publicKey, $sLen = 32) {
+    $k = _aot_rsa_get_key($publicKey, 'public');
+    if ($k === null) return false;
+    $nbytes = strlen($k['n']);
+    $sig = '' . $signature;
+    if (strlen($sig) !== $nbytes || _aot_rsa_bytes_cmp($sig, $k['n']) >= 0) return 0;
+    $em = _aot_rsa_powmod($sig, $k['e'], $k['n'], $nbytes);
+    $mHash = hash('sha256', '' . $data, true);
+    return _aot_rsa_pss_verify_em($mHash, $em, _aot_rsa_bitlen($k['n']) - 1, $sLen) ? 1 : 0;
 }
 function openssl_sign($data, &$signature, $private_key, $algorithm = OPENSSL_ALGO_SHA1) {
     $k = _aot_rsa_get_key($private_key, 'private');
@@ -18743,8 +19899,9 @@ function _aot_x509_analyze($der) {
         $nid = $alg[2];
         $dig = $alg[3];
     }
-    $extensions = ['san_dns' => [], 'san_ip' => [], 'is_ca' => null, 'path_len' => null,
-        'key_usage' => null, 'eku' => [], 'unknown_critical' => false];
+    $extensions = ['san_dns' => [], 'san_ip' => [], 'san_email' => [], 'is_ca' => null,
+        'path_len' => null, 'key_usage' => null, 'eku' => [], 'ski' => null, 'aki' => null,
+        'name_constraints' => null, 'unknown_critical' => false];
     for ($extIndex = $idx + 6; $extIndex < count($tbs); $extIndex++) {
         if ($tbs[$extIndex][0] === 0xA3) {
             $parsedExtensions = _aot_x509_parse_extensions($tbs[$extIndex][1]);
@@ -18764,8 +19921,9 @@ function _aot_x509_parse_extensions($explicitContent) {
     $items = _aot_der_children($wrapper[1]);
     if ($items === null) return null;
     $out = [
-        'san_dns' => [], 'san_ip' => [], 'is_ca' => null, 'path_len' => null,
-        'key_usage' => null, 'eku' => [], 'unknown_critical' => false,
+        'san_dns' => [], 'san_ip' => [], 'san_email' => [], 'is_ca' => null, 'path_len' => null,
+        'key_usage' => null, 'eku' => [], 'ski' => null, 'aki' => null,
+        'name_constraints' => null, 'unknown_critical' => false,
     ];
     $seen = [];
     foreach ($items as $item) {
@@ -18800,8 +19958,33 @@ function _aot_x509_parse_extensions($explicitContent) {
                 } elseif ($name[0] === 0x87) {
                     if (strlen($name[1]) !== 4 && strlen($name[1]) !== 16) return null;
                     $out['san_ip'][] = $name[1];
+                } elseif ($name[0] === 0x81) {
+                    $out['san_email'][] = strtolower($name[1]);
                 }
             }
+        } elseif ($oid === '2.5.29.14') {
+            if ($decoded[0] !== 0x04) return null;
+            $out['ski'] = $decoded[1];
+        } elseif ($oid === '2.5.29.35') {
+            if ($decoded[0] !== 0x30) return null;
+            $akiParts = _aot_der_children($decoded[1]);
+            if ($akiParts === null) return null;
+            if (count($akiParts) > 0 && $akiParts[0][0] === 0x80) $out['aki'] = $akiParts[0][1];
+        } elseif ($oid === '2.5.29.30') {
+            if ($decoded[0] !== 0x30) return null;
+            $nc = ['permitted' => null, 'excluded' => null, 'unsupported' => false];
+            $ncParts = _aot_der_children($decoded[1]);
+            if ($ncParts === null) return null;
+            foreach ($ncParts as $part) {
+                if ($part[0] !== 0xA0 && $part[0] !== 0xA1) return null;
+                $parsed = _aot_x509_parse_general_subtrees($part[1]);
+                if ($parsed === null) return null;
+                $key = $part[0] === 0xA0 ? 'permitted' : 'excluded';
+                $nc[$key] = $parsed['sets'];
+                if ($parsed['unsupported']) $nc['unsupported'] = true;
+            }
+            if ($nc['permitted'] === null && $nc['excluded'] === null) return null;
+            $out['name_constraints'] = $nc;
         } elseif ($oid === '2.5.29.19') {
             if ($decoded[0] !== 0x30) return null;
             $constraints = _aot_der_children($decoded[1]);
@@ -18841,6 +20024,112 @@ function _aot_x509_parse_extensions($explicitContent) {
         }
     }
     return $out;
+}
+function _aot_x509_parse_general_subtrees($content) {
+    $sets = ['dns' => [], 'ip' => [], 'email' => []];
+    $unsupported = false;
+    $trees = _aot_der_children($content);
+    if ($trees === null || count($trees) === 0) return null;
+    foreach ($trees as $tree) {
+        if ($tree[0] !== 0x30) return null;
+        $parts = _aot_der_children($tree[1]);
+        if ($parts === null || count($parts) < 1) return null;
+        $base = $parts[0];
+        if ($base[0] === 0x82) {
+            $sets['dns'][] = strtolower($base[1]);
+        } elseif ($base[0] === 0x87) {
+            $half = intdiv(strlen($base[1]), 2);
+            if ($half !== 4 && $half !== 8 && $half !== 16) return null;
+            $sets['ip'][] = [substr($base[1], 0, $half), substr($base[1], $half, $half)];
+        } elseif ($base[0] === 0x81) {
+            $sets['email'][] = strtolower($base[1]);
+        } else {
+            $unsupported = true;
+        }
+    }
+    return ['sets' => $sets, 'unsupported' => $unsupported];
+}
+function _aot_x509_dns_constraint_allows($constraint, $name) {
+    $c = strtolower(rtrim('' . $constraint, '.'));
+    $n = strtolower(rtrim('' . $name, '.'));
+    if ($c === '') return true;
+    if ($n === '') return false;
+    if (substr($c, 0, 1) === '.') {
+        $suffix = substr($c, 1);
+        return substr($n, -strlen('.' . $suffix)) === '.' . $suffix;
+    }
+    if ($n === $c) return true;
+    return substr($n, -strlen('.' . $c)) === '.' . $c;
+}
+function _aot_x509_email_constraint_allows($constraint, $email) {
+    $c = strtolower('' . $constraint);
+    $e = strtolower('' . $email);
+    if ($c === '') return true;
+    $at = strrpos($e, '@');
+    if ($at === false) return false;
+    $host = substr($e, $at + 1);
+    if (strpos($c, '@') !== false) return $e === $c;
+    if (substr($c, 0, 1) === '.') {
+        return substr($host, -strlen($c)) === $c;
+    }
+    return $host === $c;
+}
+function _aot_x509_ip_constraint_allows($addr, $mask, $ip) {
+    if (strlen($ip) !== strlen($addr) || strlen($mask) !== strlen($addr)) return false;
+    for ($i = 0; $i < strlen($ip); $i++) {
+        if ((ord($ip[$i]) & ord($mask[$i])) !== (ord($addr[$i]) & ord($mask[$i]))) return false;
+    }
+    return true;
+}
+function _aot_x509_name_constraints_allows($nc, $ext) {
+    if ($nc === null || !is_array($nc)) return true;
+    if (!empty($nc['unsupported'])) return false;
+    $dnsNames = isset($ext['san_dns']) ? $ext['san_dns'] : [];
+    $ipNames = isset($ext['san_ip']) ? $ext['san_ip'] : [];
+    $emailNames = isset($ext['san_email']) ? $ext['san_email'] : [];
+    if (isset($nc['permitted'])) {
+        $p = $nc['permitted'];
+        foreach ($dnsNames as $name) {
+            $ok = false;
+            foreach ($p['dns'] as $c) {
+                if (_aot_x509_dns_constraint_allows($c, $name)) { $ok = true; break; }
+            }
+            if (!$ok) return false;
+        }
+        foreach ($ipNames as $ip) {
+            $ok = false;
+            foreach ($p['ip'] as $entry) {
+                if (_aot_x509_ip_constraint_allows($entry[0], $entry[1], $ip)) { $ok = true; break; }
+            }
+            if (!$ok) return false;
+        }
+        foreach ($emailNames as $email) {
+            $ok = false;
+            foreach ($p['email'] as $c) {
+                if (_aot_x509_email_constraint_allows($c, $email)) { $ok = true; break; }
+            }
+            if (!$ok) return false;
+        }
+    }
+    if (isset($nc['excluded'])) {
+        $x = $nc['excluded'];
+        foreach ($dnsNames as $name) {
+            foreach ($x['dns'] as $c) {
+                if (_aot_x509_dns_constraint_allows($c, $name)) return false;
+            }
+        }
+        foreach ($ipNames as $ip) {
+            foreach ($x['ip'] as $entry) {
+                if (_aot_x509_ip_constraint_allows($entry[0], $entry[1], $ip)) return false;
+            }
+        }
+        foreach ($emailNames as $email) {
+            foreach ($x['email'] as $c) {
+                if (_aot_x509_email_constraint_allows($c, $email)) return false;
+            }
+        }
+    }
+    return true;
 }
 function _aot_x509_dns_match($pattern, $hostname) {
     $pattern = strtolower(rtrim('' . $pattern, '.'));
@@ -18910,75 +20199,149 @@ function _aot_x509_chain_eku_allows_server_auth($chain) {
     }
     return true;
 }
-function _aot_tls13_verify_certificate_chain($certificates, $trustAnchors, $hostname, $now = null) {
+function _aot_x509_sig_cached($childPem, $parentPem) {
+    static $cache = null;
+    if ($cache === null) $cache = [];
+    $key = hash('sha256', $childPem . $parentPem, true);
+    if (isset($cache[$key])) return $cache[$key];
+    $r = openssl_x509_verify($childPem, $parentPem);
+    $cache[$key] = $r;
+    return $r;
+}
+function _aot_x509_record_nc_ok($nc, $record) {
+    $ext = $record['info']['extensions'];
+    if (!_aot_x509_name_constraints_allows($nc, $ext)) return false;
+    $hosts = isset($ext['san_dns']) ? $ext['san_dns'] : [];
+    if (count($hosts) === 0 && isset($nc['permitted']['dns']) && count($nc['permitted']['dns']) > 0) {
+        $cn = null;
+        foreach ($record['info']['subject'] as $attr) {
+            if ($attr[1] === 'CN' || $attr[0] === '2.5.4.3') { $cn = $attr[2]; break; }
+        }
+        if ($cn !== null && is_string($cn)) {
+            $ok = false;
+            foreach ($nc['permitted']['dns'] as $c) {
+                if (_aot_x509_dns_constraint_allows($c, $cn)) { $ok = true; break; }
+            }
+            if (!$ok) return false;
+        }
+    }
+    foreach ($record['info']['subject'] as $attr) {
+        if (($attr[1] === 'CN' || $attr[0] === '2.5.4.3') && is_string($attr[2])) {
+            foreach ($nc['excluded']['dns'] as $c) {
+                if (_aot_x509_dns_constraint_allows($c, $attr[2])) return false;
+            }
+        }
+    }
+    return true;
+}
+function _aot_x509_candidate_eligible($cand, $now) {
+    $ci = $cand['info'];
+    $ce = $ci['extensions'];
+    if ($now < $ci['notBeforeTs'] || $now > $ci['notAfterTs']) return false;
+    if (!empty($ce['unknown_critical'])) return false;
+    if ($ci['sigAlg'] !== 7 && $ci['sigAlg'] !== 8 && $ci['sigAlg'] !== 9) return false;
+    if (_aot_rsa_bitlen($ci['n']) < 2048) return false;
+    if ($ce['is_ca'] !== true) return false;
+    $ku = $ce['key_usage'];
+    if (is_array($ku) && empty($ku['key_cert_sign'])) return false;
+    return _aot_x509_eku_allows_server_auth($ce['eku']);
+}
+function _aot_tls13_chain_dfs($child, $pool, $used, $pathSoFar, $depth, $subCaCount, $now) {
+    if ($depth > 8) return false;
+    $childInfo = $child['info'];
+    $childExt = $childInfo['extensions'];
+    $candidates = [];
+    foreach ($pool as $idx => $entry) {
+        $cand = $entry['record'];
+        $ce = $cand['info']['extensions'];
+        if ($cand['info']['subjectDer'] !== $childInfo['issuerDer']) continue;
+        if (!_aot_x509_candidate_eligible($cand, $now)) continue;
+        if (!_aot_x509_path_length_allows($ce['path_len'], $subCaCount)) continue;
+        $score = 0;
+        if ($childExt['aki'] !== null && $ce['ski'] !== null && $childExt['aki'] === $ce['ski']) $score = 2;
+        if ($entry['anchor']) $score = $score + 1;
+        $candidates[] = [$score, $idx, $entry];
+    }
+    for ($pass = 3; $pass >= 0; $pass--) {
+        foreach ($candidates as $c) {
+            if ($c[0] !== $pass) continue;
+            $idx = $c[1];
+            $entry = $c[2];
+            if (isset($used[$idx])) continue;
+            $cand = $entry['record'];
+            $nc = $cand['info']['extensions']['name_constraints'];
+            $ncOk = true;
+            if ($nc !== null) {
+                foreach ($pathSoFar as $lower) {
+                    if (!_aot_x509_record_nc_ok($nc, $lower)) { $ncOk = false; break; }
+                }
+            }
+            if (!$ncOk) continue;
+            if (_aot_x509_sig_cached($child['pem'], $cand['pem']) !== 1) continue;
+            $path = [$cand];
+            if ($entry['anchor']) return $path;
+            $used[$idx] = true;
+            $nextPath = $pathSoFar;
+            $nextPath[] = $cand;
+            $nextSub = $subCaCount;
+            if ($depth >= 1 && $childInfo['subjectDer'] !== $childInfo['issuerDer']) $nextSub = $nextSub + 1;
+            $rest = _aot_tls13_chain_dfs($cand, $pool, $used, $nextPath, $depth + 1, $nextSub, $now);
+            if ($rest !== false) return array_merge($path, $rest);
+            unset($used[$idx]);
+        }
+    }
+    return false;
+}
+function _aot_tls13_verify_certificate_chain($certificates, $trustAnchors, $hostname, $now = null, $checkHostname = true) {
     if (!is_array($certificates) || count($certificates) < 1 ||
         !is_array($trustAnchors) || count($trustAnchors) < 1 ||
         !is_string($hostname) || $hostname === '') return false;
     $now = $now === null ? time() : $now;
     if (!is_int($now) && !is_float($now)) return false;
-    $chain = [];
+    $presented = [];
+    $seenDer = [];
     foreach ($certificates as $certificate) {
         $record = _aot_x509_get($certificate);
         if ($record === null) return false;
         $info = $record['info'];
         if ($now < $info['notBeforeTs'] || $now > $info['notAfterTs'] ||
             !isset($info['extensions']) || !empty($info['extensions']['unknown_critical']) ||
-            $info['sigAlg'] !== 7 || _aot_rsa_bitlen($info['n']) < 2048) return false;
-        $chain[] = $record;
+            ($info['sigAlg'] !== 7 && $info['sigAlg'] !== 8 && $info['sigAlg'] !== 9) ||
+            _aot_rsa_bitlen($info['n']) < 2048) return false;
+        if (!isset($seenDer[$record['der']])) {
+            $seenDer[$record['der']] = true;
+            $presented[] = $record;
+        }
     }
-    if (!_aot_x509_chain_eku_allows_server_auth($chain)) return false;
-    $leaf = $chain[0];
+    $leaf = $presented[0];
+    if (!_aot_x509_chain_eku_allows_server_auth($presented)) return false;
     if ($leaf['info']['extensions']['is_ca'] === true) return false;
-    if (filter_var($hostname, FILTER_VALIDATE_IP) !== false) {
-        if (!_aot_x509_ip_matches($leaf['info']['extensions'], $hostname)) return false;
-    } elseif (!_aot_x509_hostname_matches($leaf['info']['extensions'], $hostname)) {
-        return false;
+    if ($checkHostname) {
+        if (filter_var($hostname, FILTER_VALIDATE_IP) !== false) {
+            if (!_aot_x509_ip_matches($leaf['info']['extensions'], $hostname)) return false;
+        } elseif (!_aot_x509_hostname_matches($leaf['info']['extensions'], $hostname)) {
+            return false;
+        }
     }
     $leafUsage = $leaf['info']['extensions']['key_usage'];
     if (is_array($leafUsage) && empty($leafUsage['digital_signature'])) return false;
-    $anchors = [];
+    $pool = [];
     foreach ($trustAnchors as $anchor) {
         $record = _aot_x509_get($anchor);
         if ($record === null || $now < $record['info']['notBeforeTs'] ||
             $now > $record['info']['notAfterTs'] ||
             !empty($record['info']['extensions']['unknown_critical'])) return false;
-        $anchors[] = $record;
+        $pool[] = ['record' => $record, 'anchor' => true];
     }
-    $count = count($chain);
-    for ($i = 0; $i < $count; $i++) {
-        $child = $chain[$i];
-        $parent = isset($chain[$i + 1]) ? $chain[$i + 1] : null;
-        if ($parent !== null) {
-            if ($child['info']['issuerDer'] !== $parent['info']['subjectDer']) return false;
-            $parentUsage = $parent['info']['extensions']['key_usage'];
-            if ($parent['info']['extensions']['is_ca'] !== true ||
-                (is_array($parentUsage) && empty($parentUsage['key_cert_sign'])) ||
-                !_aot_x509_path_length_allows(
-                $parent['info']['extensions']['path_len'], $i)) return false;
-            if (openssl_x509_verify($child['pem'], $parent['pem']) !== 1) return false;
-            continue;
-        }
-        $trusted = false;
-        foreach ($anchors as $anchor) {
-            if ($child['der'] === $anchor['der']) {
-                $trusted = true;
-                break;
-            }
-            if ($child['info']['issuerDer'] !== $anchor['info']['subjectDer'] ||
-                $anchor['info']['extensions']['is_ca'] !== true ||
-                _aot_rsa_bitlen($anchor['info']['n']) < 2048) continue;
-            $anchorUsage = $anchor['info']['extensions']['key_usage'];
-            if ((is_array($anchorUsage) && empty($anchorUsage['key_cert_sign'])) ||
-                ($anchor['info']['extensions']['path_len'] !== null &&
-                $anchor['info']['extensions']['path_len'] < $count - 1)) continue;
-            if (openssl_x509_verify($child['pem'], $anchor['pem']) === 1) {
-                $trusted = true;
-                break;
-            }
-        }
-        if (!$trusted) return false;
+    $anchorDers = [];
+    foreach ($pool as $e) $anchorDers[$e['record']['der']] = true;
+    for ($i = 1; $i < count($presented); $i++) {
+        if (isset($anchorDers[$presented[$i]['der']])) continue;
+        $pool[] = ['record' => $presented[$i], 'anchor' => false];
     }
-    return true;
+    $path = [$leaf];
+    $found = _aot_tls13_chain_dfs($leaf, $pool, [], $path, 0, 0, $now);
+    return $found !== false;
 }
 
 function _aot_x509_get($certificate) {
