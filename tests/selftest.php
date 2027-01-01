@@ -2618,6 +2618,29 @@ $s11 = 'x';
 for ($i = 0; $i < 128; $i++) $s11[-2] = 1.5;
 echo $s11, "\n";
 SRC, "b|f|a|'N'|TFT\naXcdef\n[aXcdef    Z]11\nabZ\nabZ|AbZ\na511ef\na511ef\naXc\nHello  !|8\nWorld\nabc  Q\n'x'|'x'|'no'|'no'\nx\n", 0],
+    'string_offset_cow_lifecycle' => [<<<'SRC'
+<?php
+function mutate_shared_offset(string $value, int $rounds): string {
+    $copy = $value;
+    for ($i = 0; $i < $rounds; $i++) {
+        $copy[6] = chr(ord($copy[6]) ^ 1);
+    }
+    return $copy;
+}
+$original = '0123456789abcdef';
+$first = $original;
+$second = $first;
+$first[6] = chr(ord($first[6]) ^ 1);
+$second[6] = chr(ord($second[6]) ^ 1);
+$third = mutate_shared_offset($original, 1);
+$fourth = mutate_shared_offset($original, 2);
+$copies = [$original, $original, $original];
+$copies[0][6] = 'A';
+$copies[1][6] = 'B';
+unset($first, $second, $third, $fourth);
+echo $original, '|', $copies[0], '|', $copies[1], '|', $copies[2], '|',
+    mutate_shared_offset($original, 1), '|', mutate_shared_offset($original, 2), "\n";
+SRC, "0123456789abcdef|012345A789abcdef|012345B789abcdef|0123456789abcdef|0123457789abcdef|0123456789abcdef\n", 0],
     'string_offset_numeric_string_reads' => [<<<'SRC'
 <?php
 $s = 'abcdef';

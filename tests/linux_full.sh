@@ -117,7 +117,7 @@ if [[ "$MODE" != "selftest-only" ]]; then
       echo "Self-host diagnostic compile failed; final trace output:" >&2
       tail -n 100 "$trace_log" >&2 || true
     fi
-    rm -f "$trace_output" "$trace_log"
+    # Preserve the stage2 binary and diagnostic trace for CI artifact upload.
     exit 1
   fi
   echo "FIXED POINT OK: stage1 == stage2 (byte-identical)"

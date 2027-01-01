@@ -48,6 +48,18 @@ jobs:
         env:
           AOT_GDB_ON_CRASH: '1'
         run: bash tests/linux_full.sh
+      - name: Upload fixed-point mismatch diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-fixed-point-diagnostics
+          path: |
+            tests/_stage1_linux
+            tests/_stage2_linux
+            tests/_stage2_linux.trace
+            tests/_stage2_linux.trace.log
+          if-no-files-found: warn
+          retention-days: 7
 
   linux-selftest:
     name: Linux ELF lint, smoke and full self-tests
