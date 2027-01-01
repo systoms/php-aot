@@ -15097,6 +15097,40 @@ echo bin2hex(_aot_tls13_nonce($iv, 4294967297)), '|',
 SRC
 , '000102030405060608090a0a|4ae137372e8502a12c7248420cf5a932|f30b6ca42b6f0fa79df8fa5e50400ad9ef3886ac3439b76a46dc407cd0222406|9c9783cf77ea32d44f369da41f19f3cc:2f41c846a431a163814bcd71|1703030024|1703030024214b341f2c7249a4f3ef5a3d163d532743d02bcbdbbad02f2a669990feabff6a063d8c1f|22:68656c6c6f00776f726c6400|bad-tag|bad-sequence', 0],
 
+'tls13_handshake_messages' => [<<<'SRC'
+<?php
+$client = _aot_tls13_build_client_hello(
+    'example.com',
+    hex2bin('000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f'),
+    '',
+    hex2bin('77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a')
+);
+$serverRandom = str_repeat('R', 32);
+$serverKeyShare = hex2bin('8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a');
+$serverExtensions = _aot_tls13_extension(43, "\x03\x04") .
+    _aot_tls13_extension(51, "\x00\x1d\x00\x20" . $serverKeyShare);
+$serverBody = "\x03\x03" . $serverRandom . "\0\x13\x01\0" .
+    _aot_tls13_u16(strlen($serverExtensions)) . $serverExtensions;
+$serverHello = _aot_tls13_frame_handshake(2, $serverBody);
+$parsed = _aot_tls13_parse_server_hello($serverHello, '');
+$wrongSession = _aot_tls13_parse_server_hello($serverHello, 'not-the-session');
+$duplicateExtensions = $serverExtensions . _aot_tls13_extension(43, "\x03\x04");
+$duplicateBody = "\x03\x03" . $serverRandom . "\0\x13\x01\0" .
+    _aot_tls13_u16(strlen($duplicateExtensions)) . $duplicateExtensions;
+$duplicate = _aot_tls13_parse_server_hello(_aot_tls13_frame_handshake(2, $duplicateBody), '');
+$retryRandom = hex2bin('cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c');
+$retryBody = "\x03\x03" . $retryRandom . substr($serverBody, 34);
+$retry = _aot_tls13_parse_server_hello(_aot_tls13_frame_handshake(2, $retryBody), '');
+$invalidName = _aot_tls13_build_client_hello('bad_name.example', str_repeat("\0", 32), '', str_repeat("\0", 32));
+echo bin2hex($client['message']), '|',
+    ($parsed === false ? 'invalid' : bin2hex($parsed['random']) . ':' . bin2hex($parsed['key_share'])), '|',
+    ($wrongSession === false ? 'session-rejected' : 'session-accepted'), '|',
+    ($duplicate === false ? 'duplicate-rejected' : 'duplicate-accepted'), '|',
+    ($retry === false ? 'retry-rejected' : 'retry-accepted'), '|',
+    ($invalidName === false ? 'name-rejected' : 'name-accepted');
+SRC
+, '010000800303000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000213010100005500000010000e00000b6578616d706c652e636f6d000a00040002001d000d000400020804002b0003020304003300260026001d00208520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a|5252525252525252525252525252525252525252525252525252525252525252:8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a|session-rejected|duplicate-rejected|retry-rejected|name-rejected', 0],
+
 'pdo_mysql_connection_refusal' => [<<<'SRC'
 <?php
 try {

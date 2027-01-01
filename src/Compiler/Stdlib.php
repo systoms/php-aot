@@ -12110,6 +12110,139 @@ function _aot_tls13_traffic_keys($trafficSecret) {
     if (!is_string($key) || !is_string($iv)) return false;
     return ['key' => $key, 'iv' => $iv];
 }
+function _aot_tls13_u16($value) {
+    if (!is_int($value) || $value < 0 || $value > 65535) return false;
+    return chr(intdiv($value, 256)) . chr($value % 256);
+}
+function _aot_tls13_u24($value) {
+    if (!is_int($value) || $value < 0 || $value > 16777215) return false;
+    return chr(intdiv($value, 65536)) .
+        chr(intdiv($value, 256) % 256) . chr($value % 256);
+}
+function _aot_tls13_extension($type, $data) {
+    if (!is_string($data) || strlen($data) > 65535) return false;
+    $typeBytes = _aot_tls13_u16($type);
+    $lengthBytes = _aot_tls13_u16(strlen($data));
+    if ($typeBytes === false || $lengthBytes === false) return false;
+    return $typeBytes . $lengthBytes . $data;
+}
+function _aot_tls13_frame_handshake($type, $body) {
+    if (!is_int($type) || $type < 0 || $type > 255 ||
+        !is_string($body) || strlen($body) > 16777215) return false;
+    $lengthBytes = _aot_tls13_u24(strlen($body));
+    if ($lengthBytes === false) return false;
+    return chr($type) . $lengthBytes . $body;
+}
+function _aot_tls13_valid_server_name($serverName) {
+    if (!is_string($serverName) || $serverName === '' || strlen($serverName) > 253) return false;
+    $labels = explode('.', $serverName);
+    foreach ($labels as $label) {
+        $length = strlen($label);
+        if ($length < 1 || $length > 63 || $label[0] === '-' || $label[$length - 1] === '-') return false;
+        for ($i = 0; $i < $length; $i++) {
+            $byte = ord($label[$i]);
+            $alpha = ($byte >= 65 && $byte <= 90) || ($byte >= 97 && $byte <= 122);
+            $digit = $byte >= 48 && $byte <= 57;
+            if (!$alpha && !$digit && $byte !== 45) return false;
+        }
+    }
+    return true;
+}
+function _aot_tls13_build_client_hello($serverName, $clientRandom, $sessionId, $privateKey) {
+    if (!is_string($clientRandom) || strlen($clientRandom) !== 32 ||
+        !is_string($sessionId) || strlen($sessionId) > 32 ||
+        !is_string($privateKey) || strlen($privateKey) !== 32) return false;
+    if ($serverName !== '' && !_aot_tls13_valid_server_name($serverName)) return false;
+    $basePoint = "\x09" . str_repeat("\0", 31);
+    $publicKey = _aot_x25519($privateKey, $basePoint);
+    if (!is_string($publicKey) || strlen($publicKey) !== 32) return false;
+    $extensions = '';
+    if ($serverName !== '') {
+        $nameLength = strlen($serverName);
+        $serverNameData = _aot_tls13_u16($nameLength + 3) .
+            "\0" . _aot_tls13_u16($nameLength) . $serverName;
+        $extensions .= _aot_tls13_extension(0, $serverNameData);
+    }
+    $extensions .= _aot_tls13_extension(10, "\0\x02\x00\x1d");
+    $extensions .= _aot_tls13_extension(13, "\0\x02\x08\x04");
+    $extensions .= _aot_tls13_extension(43, "\x02\x03\x04");
+    $keyShareData = "\0\x26\x00\x1d\x00\x20" . $publicKey;
+    $extensions .= _aot_tls13_extension(51, $keyShareData);
+    $extensionsLength = _aot_tls13_u16(strlen($extensions));
+    if ($extensionsLength === false) return false;
+    $body = "\x03\x03" . $clientRandom . chr(strlen($sessionId)) . $sessionId .
+        "\0\x02\x13\x01\x01\0" . $extensionsLength . $extensions;
+    $message = _aot_tls13_frame_handshake(1, $body);
+    if ($message === false) return false;
+    return [
+        'message' => $message,
+        'random' => $clientRandom,
+        'session_id' => $sessionId,
+        'private_key' => $privateKey,
+        'public_key' => $publicKey,
+    ];
+}
+function _aot_tls13_read_u16($bytes, $offset) {
+    if (!is_string($bytes) || !is_int($offset) || $offset < 0 ||
+        $offset + 2 > strlen($bytes)) return false;
+    return (ord($bytes[$offset]) << 8) | ord($bytes[$offset + 1]);
+}
+function _aot_tls13_parse_server_hello($message, $expectedSessionId) {
+    if (!is_string($message) || !is_string($expectedSessionId) ||
+        strlen($expectedSessionId) > 32 || strlen($message) < 4 + 40 ||
+        ord($message[0]) !== 2) return false;
+    $bodyLength = (ord($message[1]) << 16) | (ord($message[2]) << 8) | ord($message[3]);
+    if ($bodyLength !== strlen($message) - 4 || substr($message, 4, 2) !== "\x03\x03") return false;
+    $serverRandom = substr($message, 6, 32);
+    $helloRetryRequestRandom = hex2bin('cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c');
+    if ($serverRandom === $helloRetryRequestRandom) return false;
+    $offset = 38;
+    $sessionLength = ord($message[$offset]);
+    $offset++;
+    if ($sessionLength > 32 || $offset + $sessionLength + 5 > strlen($message)) return false;
+    $sessionId = substr($message, $offset, $sessionLength);
+    $offset += $sessionLength;
+    if ($sessionId !== $expectedSessionId) return false;
+    $cipherSuite = _aot_tls13_read_u16($message, $offset);
+    if ($cipherSuite !== 0x1301) return false;
+    $offset += 2;
+    if (ord($message[$offset]) !== 0) return false;
+    $offset++;
+    $extensionsLength = _aot_tls13_read_u16($message, $offset);
+    $offset += 2;
+    if ($extensionsLength === false || $offset + $extensionsLength !== strlen($message)) return false;
+    $extensionsEnd = $offset + $extensionsLength;
+    $seen = [];
+    $versionSeen = false;
+    $keyShare = false;
+    while ($offset < $extensionsEnd) {
+        if ($offset + 4 > $extensionsEnd) return false;
+        $extensionType = _aot_tls13_read_u16($message, $offset);
+        $extensionLength = _aot_tls13_read_u16($message, $offset + 2);
+        $offset += 4;
+        if ($extensionLength === false || $offset + $extensionLength > $extensionsEnd ||
+            array_key_exists($extensionType, $seen)) return false;
+        $seen[$extensionType] = true;
+        $extensionData = substr($message, $offset, $extensionLength);
+        if ($extensionType === 43) {
+            if ($extensionData !== "\x03\x04") return false;
+            $versionSeen = true;
+        } elseif ($extensionType === 51) {
+            if ($extensionLength !== 36 ||
+                _aot_tls13_read_u16($extensionData, 0) !== 29 ||
+                _aot_tls13_read_u16($extensionData, 2) !== 32) return false;
+            $keyShare = substr($extensionData, 4, 32);
+        }
+        $offset += $extensionLength;
+    }
+    if (!$versionSeen || $keyShare === false) return false;
+    return [
+        'random' => $serverRandom,
+        'session_id' => $sessionId,
+        'cipher_suite' => $cipherSuite,
+        'key_share' => $keyShare,
+    ];
+}
 function _aot_tls13_record_seal($key, $iv, $sequence, $contentType, $content, $padding = 0) {
     if (!is_string($key) || strlen($key) !== 16 ||
         !is_int($contentType) || $contentType < 20 || $contentType > 23 ||
