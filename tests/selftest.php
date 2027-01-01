@@ -15205,6 +15205,25 @@ echo bin2hex(_aot_tls13_nonce($iv, 4294967297)), '|',
 SRC
 , '000102030405060608090a0a|4ae137372e8502a12c7248420cf5a932|f30b6ca42b6f0fa79df8fa5e50400ad9ef3886ac3439b76a46dc407cd0222406|9c9783cf77ea32d44f369da41f19f3cc:2f41c846a431a163814bcd71|1703030024|1703030024214b341f2c7249a4f3ef5a3d163d532743d02bcbdbbad02f2a669990feabff6a063d8c1f|22:68656c6c6f00776f726c6400|bad-tag|bad-sequence', 0],
 
+
+'tls13_record_padding_limits' => [<<<'SRC'
+<?php
+$key = str_repeat("\\x31", 16);
+$iv = str_repeat("\\x42", 12);
+$short = _aot_tls13_record_seal($key, $iv, 0, 22, '', 256);
+$shortOpened = _aot_tls13_record_open($key, $iv, 0, $short);
+$maximum = _aot_tls13_record_seal($key, $iv, 0, 22, '', 16623);
+$maximumOpened = _aot_tls13_record_open($key, $iv, 0, $maximum);
+$oversized = _aot_tls13_record_seal($key, $iv, 0, 22, '', 16624);
+echo (is_string($short) && strlen($short) === 278 && is_array($shortOpened) &&
+    $shortOpened['type'] === 22 && $shortOpened['data'] === '' ? 'long-padding' : 'bad-long-padding'), '|',
+    (is_string($maximum) && strlen($maximum) === 16645 && is_array($maximumOpened) &&
+    $maximumOpened['type'] === 22 && $maximumOpened['data'] === '' ? 'maximum-padding' : 'bad-maximum-padding'), '|',
+    ($oversized === false ? 'oversized-rejected' : 'oversized-accepted');
+SRC
+, 'long-padding|maximum-padding|oversized-rejected', 0],
+
+
 'tls13_handshake_messages' => [<<<'SRC'
 <?php
 $client = _aot_tls13_build_client_hello(
