@@ -541,7 +541,11 @@ if (getenv('AOT_DEBUG_TRACE')) {
     $traceNames = $data->labelNames();
     $traceOffsets = $data->labelOffsetList();
     $traceCount = count($traceNames);
-    for ($traceIndex = 0; $traceIndex < $traceCount; $traceIndex += 16) {
+    for ($traceIndex = 0; $traceIndex < $traceCount; $traceIndex++) {
+        // The first layout divergence is within the first 32 data entries.
+        // Emit that prefix in full, then retain sparse checkpoints to keep
+        // large self-host diagnostic logs bounded.
+        if ($traceIndex >= 64 && ($traceIndex % 16) !== 0) continue;
         $traceNext = ($traceIndex + 1 < $traceCount) ? $traceOffsets[$traceIndex + 1] : $data->size();
         echo 'AOT_DATA_CHECKPOINT:' . $traceIndex . ':' . $traceNames[$traceIndex] . ':' .
             $traceOffsets[$traceIndex] . ':' . ($traceNext - $traceOffsets[$traceIndex]) . ";\n";
