@@ -562,6 +562,9 @@ final class Compiler
         foreach ($this->classes as $className => $info) {
             $id = ($this->classIds[$className] ?? Value::encodeInt(0)) >> 1;
             if ($id < 1) continue;
+            if (getenv('AOT_DEBUG_TRACE')) {
+                echo 'AOT_CLASS_ID:' . $id . ':' . $className . PHP_EOL;
+            }
             $idx = in_array('Throwable', $info['interfaces'] ?? [], true)
                 ? array_search('previous', $info['props'] ?? [], true)
                 : false;
