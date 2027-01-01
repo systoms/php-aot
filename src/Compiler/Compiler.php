@@ -16890,10 +16890,35 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
         try {
             $nodes = $parser->parse('<?php' . "\n" . $src) ?? [];
         } catch (\PhpParser\Error $e) {
-            $nodes = [];
+            throw new \RuntimeException(
+                "Unable to parse injected runtime group '{$group}': " . $e->getMessage(),
+                0,
+                $e
+            );
         }
+
+        // A successful parser return is not sufficient: self-host compilation
+        // must not silently accept an incomplete Redis declaration group.
+        if ($group === 'redis') {
+            $declared = [];
+            foreach ($nodes as $node) {
+                if ($node instanceof Stmt\ClassLike && $node->name !== null) {
+                    $declared[strtolower($node->name->toString())] = true;
+                }
+            }
+            $required = ['redisexception', '_aotrediserrorreply', 'redis', 'rediscluster', 'redisarray', 'redissentinel'];
+            $missing = [];
+            foreach ($required as $name) {
+                if (!isset($declared[$name])) $missing[] = $name;
+            }
+            if (!empty($missing)) {
+                throw new \RuntimeException(
+                    "Injected runtime group 'redis' is missing declarations: " . implode(', ', $missing)
+                );
+            }
+        }
+
         return self::$injectedGroupAst[$group] = $nodes;
-    }
 
     /**
      * Determine which optional runtime declaration groups the program can
