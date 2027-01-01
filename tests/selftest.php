@@ -14958,6 +14958,28 @@ echo 'drivers=' . implode(',', PDO::getAvailableDrivers());
 SRC
 , 'id=3|sel=2:apple,plum|upd=1|qty=7|quote=\'O\'\'Brien\'|tx=T:2|rb=3|del=1|final=2|null=NULL|default=9|mem=42|auto=1|drivers=sqlite,mysql', 0],
 
+'pdo_attribute_case_modes' => [<<<'SRC'
+<?php
+$db = new PDO('sqlite::memory:');
+$db->exec('CREATE TABLE case_rows (MixedId INTEGER, OtherName TEXT)');
+$db->exec("INSERT INTO case_rows (MixedId, OtherName) VALUES (7, 'ready')");
+$sql = 'SELECT MixedId, OtherName FROM case_rows';
+$db->setAttribute(PDO::ATTR_CASE, PDO::CASE_LOWER);
+$lower = $db->query($sql)->fetch(PDO::FETCH_ASSOC);
+$both = $db->query($sql)->fetch(PDO::FETCH_BOTH);
+$obj = $db->query($sql)->fetch(PDO::FETCH_OBJ);
+$db->setAttribute(PDO::ATTR_CASE, PDO::CASE_UPPER);
+$upper = $db->query($sql)->fetch(PDO::FETCH_ASSOC);
+$db->setAttribute(PDO::ATTR_CASE, PDO::CASE_NATURAL);
+$natural = $db->query($sql)->fetch(PDO::FETCH_ASSOC);
+echo 'lower=' . implode(',', array_keys($lower)) . '|';
+echo 'both=' . $both['mixedid'] . ':' . $both[1] . '|';
+echo 'obj=' . $obj->mixedid . ':' . $obj->othername . '|';
+echo 'upper=' . implode(',', array_keys($upper)) . '|';
+echo 'natural=' . implode(',', array_keys($natural));
+SRC
+, 'lower=mixedid,othername|both=7:ready|obj=7:ready|upper=MIXEDID,OTHERNAME|natural=MixedId,OtherName', 0],
+
 'redis_runtime_injection' => [<<<'SRC'
 <?php
 $redis = new Redis();

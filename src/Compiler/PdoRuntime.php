@@ -548,9 +548,12 @@ class PDOStatement {
         if ($mode === 3) return array_values($values);
         if ($mode === 7) return array_key_exists($this->fetchColumn, $values) ? $values[$this->fetchColumn] : null;
         if ($columns === null) $columns = $this->columns;
+        $case = intval($this->db->getAttribute(PDO::ATTR_CASE));
         $named = [];
         $i = 0;
         foreach ($columns as $column) {
+            if ($case === PDO::CASE_LOWER) $column = strtolower($column);
+            elseif ($case === PDO::CASE_UPPER) $column = strtoupper($column);
             if (!array_key_exists($i, $values)) { $i = $i + 1; continue; }
             $value = $values[$i];
             if ($mode === 11 && array_key_exists($column, $named)) {
