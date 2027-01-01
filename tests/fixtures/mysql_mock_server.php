@@ -56,7 +56,9 @@ if (($argv[2] ?? '') === 'unix') {
 }
 if ($server === false) exit(1);
 file_put_contents($argv[1], $port);
-$client = stream_socket_accept($server, 10);
+// CI runs many native fixtures concurrently; tolerate scheduler contention
+// without making a genuinely missing client hang indefinitely.
+$client = stream_socket_accept($server, 30);
 if ($client === false) exit(2);
 
 $salt = '12345678abcdefghijklm';

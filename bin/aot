@@ -119,7 +119,10 @@ $compiler->compileProgram($ast);
         $traceNames = $data->labelNames();
         $traceOffsets = $data->labelOffsetList();
         $traceCount = count($traceNames);
-        for ($traceIndex = 0; $traceIndex < $traceCount; $traceIndex += 16) {
+        for ($traceIndex = 0; $traceIndex < $traceCount; $traceIndex++) {
+            // Keep the first 64 labels fully visible to pinpoint early layout
+            // divergence; use sparse checkpoints for the large remaining tail.
+            if ($traceIndex >= 64 && ($traceIndex % 16) !== 0) continue;
             $traceNext = ($traceIndex + 1 < $traceCount) ? $traceOffsets[$traceIndex + 1] : $data->size();
             out('AOT_DATA_CHECKPOINT:' . $traceIndex . ':' . $traceNames[$traceIndex] . ':' .
                 $traceOffsets[$traceIndex] . ':' . ($traceNext - $traceOffsets[$traceIndex]));
