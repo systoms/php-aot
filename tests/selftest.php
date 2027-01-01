@@ -41,13 +41,13 @@ for ($i = 1; $i < $argc; $i++) {
         $selftestShardExplicit = true;
         $parts = explode('/', substr($argv[$i], 8), 2);
         if (count($parts) !== 2 || !ctype_digit($parts[0]) || !ctype_digit($parts[1])) {
-            fwrite(STDERR, "ERROR: invalid --shard value; expected INDEX/COUNT\n");
+            fwrite(STDERR, "ERROR: invalid --shard value; expected INDEX/COUNT\\n");
             exit(2);
         }
         $selftestShard = (int) $parts[0];
         $selftestShardCount = (int) $parts[1];
         if ($selftestShardCount < 1 || $selftestShard >= $selftestShardCount) {
-            fwrite(STDERR, "ERROR: --shard index must be between 0 and COUNT-1\n");
+            fwrite(STDERR, "ERROR: --shard index must be between 0 and COUNT-1\\n");
             exit(2);
         }
     }
@@ -2052,7 +2052,7 @@ echo json_encode(file($p, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES)), "\n";
 file_put_contents($p, "four\n", FILE_APPEND);
 echo json_encode(file($p, FILE_IGNORE_NEW_LINES)), '|', filesize($p), '|', md5_file($p), "\n";
 @unlink($p);
-SRC, "[\"one\n\",\"two\\r\n\",\"\n\",\"three\"]\n[\"one\",\"two\",\"\",\"three\"]\n[\"one\",\"two\",\"three\"]\n[\"one\",\"two\",\"\",\"threefour\"]|20|24b4f5425b295cdc6b2c24801723dcdc\n", 0],
+SRC, "[\"one\\n\",\"two\\r\\n\",\"\\n\",\"three\"]\n[\"one\",\"two\",\"\",\"three\"]\n[\"one\",\"two\",\"three\"]\n[\"one\",\"two\",\"\",\"threefour\"]|20|24b4f5425b295cdc6b2c24801723dcdc\n", 0],
     'math_funcs' => [<<<'SRC'
 <?php
 $vals = [
@@ -2219,7 +2219,7 @@ fclose($h);
 unlink($p);
 unlink($p2);
 echo "\n";
-SRC, "12|12||12|\"hello\n\",\"world\n\",|E|4|2|\"heXXo\nworld\nmore\"|h|eXXo\n|heXXo\nworld\nmore16|X[\"a,\\\"b,c\\\",\\\"d\\\"\\\"e\\\",\\\"x y\\\"\n\",\"1,,3\n\"]|[\"a\",\"b,c\",\"d\\\"e\",\"x y\"],[\"1\",\"\",\"3\"],|26|L|0\n", 0],
+SRC, "12|12||12|\"hello\\n\",\"world\\n\",|E|4|2|\"heXXo\\nworld\\nmore\"|h|eXXo\n|heXXo\nworld\nmore16|X[\"a,\\\"b,c\\\",\\\"d\\\"\\\"e\\\",\\\"x y\\\"\\n\",\"1,,3\\n\"]|[\"a\",\"b,c\",\"d\\\"e\",\"x y\"],[\"1\",\"\",\"3\"],|26|L|0\n", 0],
     'meta_env' => [<<<'SRC'
 <?php
 header('X-Test: 1');
@@ -2296,7 +2296,7 @@ echo similar_text("Hello", "Hello"), "|", similar_text("", ""), "\n";
 $vec = [["1.0","1.0.0"],["1.0","1.0-alpha"],["1.0","1.0-pl1"],["1.0a","1.0"],["1.0b","1.0a"],["10.0","9.9"],["1.0.0","1.0.0"],["2.0","1.0-dev"],["1.0RC1","1.0rc1"],["1.0foo","1.0bar"],["1.0f","1.0b"],["1.0z","1.0a"],["1.0aa","1.0ab"],["1.0p1","1.0pl1"],["1.0-dev","1.0-alpha"],["1.0-beta","1.0-alpha"],["1.0-RC1","1.0-beta2"],["1.0+1","1.0.1"],["1.0_dev","1.0foo"]];
 foreach ($vec as $v) echo version_compare($v[0], $v[1]), ",";
 echo "|", version_compare("1.0", "1.0", ">=") ? "T" : "F", version_compare("1.0", "1.1", ">=") ? "T" : "F", "|", idn_to_ascii("example.com"), "|", idn_to_ascii("café.com") === false ? "F" : "X", "\n";
-SRC, "&lt;&gt;&amp;&quot;'|caf&eacute; &copy; &euro; &amp;amp;|caf&eacute; &copy; &euro;|&amp; &lt; &#38;|&Atilde;&copy;|x'y|x&#039;y\nhello world|a=3Db|caf=C3=A9|83|\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=\\r\nxxxxx\"|\"a trailing space =0Anext\"|\"a=0Ab\"\n1:20|2:66.666666666667|5|0\n-1,1,-1,-1,1,1,0,1,0,-1,-1,-1,0,0,-1,1,1,0,1,|TF|example.com|F\n", 0],
+SRC, "&lt;&gt;&amp;&quot;'|caf&eacute; &copy; &euro; &amp;amp;|caf&eacute; &copy; &euro;|&amp; &lt; &#38;|&Atilde;&copy;|x'y|x&#039;y\nhello world|a=3Db|caf=C3=A9|83|\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=\\r\\nxxxxx\"|\"a trailing space =0Anext\"|\"a=0Ab\"\n1:20|2:66.666666666667|5|0\n-1,1,-1,-1,1,1,0,1,0,-1,-1,-1,0,0,-1,1,1,0,1,|TF|example.com|F\n", 0],
     'metaphone_sscanf' => [<<<'SRC'
 <?php
 $words = ["the","thing","phone","quick","judge","nation","ship","school","psychology","write","xylophone","dumb","thumb","city","giant","yellow","one","eight","laugh","tough","gnaw","know","hour","honest","where","who","what","back","chase","echo","edge","soldier","science","machine","special","watch","father","mother","island","debt","receipt","programming","knight","Schmidt","ghost"];
@@ -2662,8 +2662,8 @@ SRC, "b|f|T|T|F|'N'\nF|'N'|F|'N'\n", 0],
 <?php
 $s = 'x';
 $s[4611686018427387903] = 1.5;
-echo $s, "\n";
-SRC, "x\n", 0],
+echo $s, "\\n";
+SRC, "x\\n", 0],
     'round_modes' => [<<<'SRC'
 <?php
 $vals = [2.5, 1.5, -2.5, -1.5, 3.5, -3.5, 2.45, 2.55, 0.5, -0.5, 0.4, -0.4, 10.5, 11.5, -10.5, 1234.5678, 2.675];
@@ -3719,7 +3719,7 @@ echo 'r0len=', var_export(@gzread($r0, 0), true), "\n";
 gzclose($r0);
 unlink($f1);
 unlink($f2);
-SRC, "wo=T|18|3\nwtell=21|weof=false\nwclose=true|close2=false\ngzfile=[\"line1\n\",\"line2\n\",\"line3\n\",\"end\"]\nr0=false|getc=l|gets='ine1\n'\nread='line2'|tell=11|eof=false\nrew=true|seek=0|gets='line2\n'\nseekcur=0|read='ine'\nseekend=-1|seekneg=-1\npass=3\nend5\nplain='plain1\nplain2\n'|eof=true\nplainfile=[\"plain1\n\",\"plain2\n\"]\napp=5|1\nafterapp=[\"line1\n\",\"line2\n\",\"line3\n\",\"endmore\n\"]\nbadmode=false|plus=false|missing=false|gzfilemiss=false\nr0len=false\n", 0],
+SRC, "wo=T|18|3\nwtell=21|weof=false\nwclose=true|close2=false\ngzfile=[\"line1\\n\",\"line2\\n\",\"line3\\n\",\"end\"]\nr0=false|getc=l|gets='ine1\n'\nread='line2'|tell=11|eof=false\nrew=true|seek=0|gets='line2\n'\nseekcur=0|read='ine'\nseekend=-1|seekneg=-1\npass=3\nend5\nplain='plain1\nplain2\n'|eof=true\nplainfile=[\"plain1\\n\",\"plain2\\n\"]\napp=5|1\nafterapp=[\"line1\\n\",\"line2\\n\",\"line3\\n\",\"endmore\\n\"]\nbadmode=false|plus=false|missing=false|gzfilemiss=false\nr0len=false\n", 0],
     'core_math_sun_services' => [<<<'SRC'
 <?php
 date_default_timezone_set('UTC');
@@ -4357,9 +4357,9 @@ xmlwriter_start_dtd_entity($w, 'e', true);
 xmlwriter_text($w, 'val');
 xmlwriter_end_dtd_entity($w);
 echo 'ent_param=', json_encode(xmlwriter_output_memory($w, true)), "\n";
-SRC, 'doc="<?xml version=\\"1.0\\" encoding=\\"UTF-8\\"?>\n<root a=\\"1&amp;2\\"><child>hello &lt;&amp;&gt; &quot;world&quot;<\\/child><empty\\/><self><\\/self><\\/root>\n"
+SRC, 'doc="<?xml version=\\"1.0\\" encoding=\\"UTF-8\\"?>\\n<root a=\\"1&amp;2\\"><child>hello &lt;&amp;&gt; &quot;world&quot;<\\/child><empty\\/><self><\\/self><\\/root>\\n"
 doc_again=""
-indent="<r>\n  <a k=\\"v\\">t<\\/a>\n  <b\\/>\n  <c>\n    <d>x<\\/d>\n  <\\/c>\n<\\/r>\n"
+indent="<r>\\n  <a k=\\"v\\">t<\\/a>\\n  <b\\/>\\n  <c>\\n    <d>x<\\/d>\\n  <\\/c>\\n<\\/r>\\n"
 attrs="<p p1=\\"v1\\" p2=\\"a&quot;b&lt;&amp;&gt;\\" p3=\\"v3\\">body<\\/p>"
 misc="<x><![CDATA[a<b>&c]]>d]]><![CDATA[raw<&]]><b>bold<\\/b><!--note -- here--><!--c2--><?php echo 1;?><?target data?><\\/x>"
 writeelem="<root><e1>a&lt;b&amp;c<\\/e1><e2><e3><\\/e3><e4\\/><\\/e2><\\/root>"
@@ -4369,17 +4369,17 @@ dtd="<!DOCTYPE root [<!ELEMENT root (a,b)><!ELEMENT a EMPTY><!ATTLIST a id CDATA
 flush_false="<r>abc<\\/r>"|mem_before="<r>abc<\\/r>"|mem_flush="<r>abc<\\/r>"
 uri=T
 uri_flush=9|content=<u>hi</u>
-I:single="<a\\/>\n"
-I:nested="<a>\n <b\\/>\n<\\/a>\n"
-I:textonly="<a>hi<\\/a>\n"
-I:full="<a>\n <b><\\/b>\n<\\/a>\n"
-I:two="<a>\n <b\\/>\n <c\\/>\n<\\/a>\n"
-I:doc_after="<?xml version=\\"1.0\\"?>\n<a>\n <b\\/>\n<\\/a>\n"
-I:text_child="<r>t <c>u<\\/c>\n<\\/r>\n"
-I:startdoc_enddoc="<?xml version=\\"1.0\\"?>\n"
+I:single="<a\\/>\\n"
+I:nested="<a>\\n <b\\/>\\n<\\/a>\\n"
+I:textonly="<a>hi<\\/a>\\n"
+I:full="<a>\\n <b><\\/b>\\n<\\/a>\\n"
+I:two="<a>\\n <b\\/>\\n <c\\/>\\n<\\/a>\\n"
+I:doc_after="<?xml version=\\"1.0\\"?>\\n<a>\\n <b\\/>\\n<\\/a>\\n"
+I:text_child="<r>t <c>u<\\/c>\\n<\\/r>\\n"
+I:startdoc_enddoc="<?xml version=\\"1.0\\"?>\\n"
 I:only_enddoc=""
-sd_default=true|"<?xml version=\\"1.0\\"?>\n"
-sd_no="<?xml version=\\"1.0\\" standalone=\\"no\\"?>\n"
+sd_default=true|"<?xml version=\\"1.0\\"?>\\n"
+sd_no="<?xml version=\\"1.0\\" standalone=\\"no\\"?>\\n"
 dtd_root="<!DOCTYPE d [<!ELEMENT d EMPTY>]>"
 ent_param="<!ENTITY % e \\"val\\">"
 ', 0],
@@ -4519,7 +4519,7 @@ err=0|76|Mismatched tag|4|12|48
 into=1|[{"tag":"A","type":"open","level":1,"attributes":{"X":"1","Y":"2"},"value":"text"},{"tag":"B","type":"complete","level":2},{"tag":"A","value":"more","type":"cdata","level":1},{"tag":"A","type":"close","level":1}]|{"A":[0,2,3],"B":[1]}
 into2=1|[{"tag":"R","type":"open","level":1},{"tag":"C","type":"complete","level":2,"value":"hi & bye"},{"tag":"R","value":"x<y","type":"cdata","level":1},{"tag":"E","type":"complete","level":2},{"tag":"R","type":"close","level":1}]|{"R":[0,2,4],"C":[1],"E":[3]}
 into3=1|[{"tag":"A","type":"open","level":1,"value":"one"},{"tag":"B","type":"complete","level":2,"value":"two"},{"tag":"A","value":"three","type":"cdata","level":1},{"tag":"C","type":"complete","level":2},{"tag":"A","value":"four","type":"cdata","level":1},{"tag":"A","type":"close","level":1}]|{"A":[0,2,4,5],"B":[1],"C":[3]}
-into4=1|[{"tag":"R","type":"open","level":1,"value":"\n  "},{"tag":"A","type":"complete","level":2,"attributes":{"X":"1"},"value":"t"},{"tag":"R","value":"\n  ","type":"cdata","level":1},{"tag":"B","type":"complete","level":2,"value":"  "},{"tag":"R","value":"\n","type":"cdata","level":1},{"tag":"R","type":"close","level":1}]|{"R":[0,2,4,5],"A":[1],"B":[3]}
+into4=1|[{"tag":"R","type":"open","level":1,"value":"\\n  "},{"tag":"A","type":"complete","level":2,"attributes":{"X":"1"},"value":"t"},{"tag":"R","value":"\\n  ","type":"cdata","level":1},{"tag":"B","type":"complete","level":2,"value":"  "},{"tag":"R","value":"\\n","type":"cdata","level":1},{"tag":"R","type":"close","level":1}]|{"R":[0,2,4,5],"A":[1],"B":[3]}
 into5=1|[{"tag":"R","type":"open","level":1},{"tag":"A","type":"complete","level":2,"attributes":{"X":"1"},"value":"t"},{"tag":"B","type":"complete","level":2},{"tag":"R","type":"close","level":1}]|{"R":[0,3],"A":[1],"B":[2]}
 into6=1|[{"tag":"A","type":"complete","level":1,"attributes":{"X":"1"}}]|{"A":[0]}
 ', 0],
@@ -9056,7 +9056,7 @@ $vars = get_object_vars($obj);
 $o .= implode(',', array_keys($vars)) . ':' . $vars['base'] . $vars['own'] . $vars['num'] . '|';
 $d = json_decode('{"a":1,"b":[2,3],"c":{"d":"e"},"n":-7,"t":true,"f":false,"z":null}', true);
 $o .= $d['a'] . ',' . $d['b'][1] . ',' . $d['c']['d'] . ',' . $d['n'] . ',' . ($d['t'] === true ? 'T' : '-') . ($d['f'] === false ? 'F' : '-') . ($d['z'] === null ? 'N' : '-') . '|';
-$e = json_decode('"a\\"b\\\\c\\/d\\b\\f\n\\r\\t\\u0041\\u4e2d\\ud83d\\ude00"', true);
+$e = json_decode('"a\\"b\\\\c\\/d\\b\\f\\n\\r\\t\\u0041\\u4e2d\\ud83d\\ude00"', true);
 $o .= strlen($e) . ':' . json_encode($e) . '|';
 $o .= (json_decode('bad', true) === null ? 'N' : 'x') . (json_decode('{"a":}', true) === null ? 'N' : 'x') . (json_decode('[1,2', true) === null ? 'N' : 'x') . '|';
 $o .= json_decode(' [ 1 , 2 , [ 3 ] ] ', true)[2][0] . '|' . json_decode('true', true) . '|' . json_decode('-9', true) . '|' . count(json_decode('{}', true)) . '|';
@@ -15847,7 +15847,7 @@ if ($selftestTarget === 'elf' && isset($tests['count_uu_unix'])) {
         ],
         [
             "'a b'\\''c\"d\$e'|''|'x%y'|'plain'|",
-            "echo a\\; b \\&\\& c\\|d\\`e\\\$f\\\\g\\\"h\\'i||a\\#b\\?c\\~d\\<e\\>f\\^g\\(h\\)\\[i\\]\\{j\\}k\\nl|",
+            "echo a\\; b \\&\\& c\\|d\\`e\\\$f\\\\g\\\"h\\'i||a\\#b\\?c\\~d\\<e\\>f\\^g\\(h\\)\\[i\\]\\{j\\}k\\\nl|",
         ],
         $tests['count_uu_unix'][1]
     );
