@@ -12323,7 +12323,7 @@ function _aot_tls13_record_seal($key, $iv, $sequence, $contentType, $content, $p
     if (!is_string($key) || strlen($key) !== 16 ||
         !is_int($contentType) || $contentType < 20 || $contentType > 23 ||
         !is_string($content) || strlen($content) > 16384 ||
-        !is_int($padding) || $padding < 0 || $padding > 255) return false;
+        !is_int($padding) || $padding < 0 || $padding > 16623) return false;
     $nonce = _aot_tls13_nonce($iv, $sequence);
     if ($nonce === false) return false;
     $inner = $content . chr($contentType) . str_repeat("\0", $padding);
@@ -12358,8 +12358,7 @@ function _aot_tls13_record_open($key, $iv, $sequence, $record) {
     if ($last < 0) return false;
     $contentType = ord($inner[$last]);
     $padding = strlen($inner) - $last - 1;
-    if ($contentType < 20 || $contentType > 23 ||
-        $padding > 255 || $last > 16384) return false;
+    if ($contentType < 20 || $contentType > 23 || $last > 16384) return false;
     return ['type' => $contentType, 'data' => substr($inner, 0, $last)];
 }
 
