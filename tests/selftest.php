@@ -15208,8 +15208,8 @@ SRC
 
 'tls13_record_padding_limits' => [<<<'SRC'
 <?php
-$key = str_repeat("\\x31", 16);
-$iv = str_repeat("\\x42", 12);
+$key = str_repeat(chr(0x31), 16);
+$iv = str_repeat(chr(0x42), 12);
 $short = _aot_tls13_record_seal($key, $iv, 0, 22, '', 256);
 $shortOpened = _aot_tls13_record_open($key, $iv, 0, $short);
 $maximum = _aot_tls13_record_seal($key, $iv, 0, 22, '', 16623);
