@@ -3,9 +3,9 @@
 namespace Aot\Compiler;
 
 /**
- * PDO with a self-contained embedded SQLite-compatible file/memory engine,
- * injected into compiled programs (user declarations win). Written entirely in
- * the PHP subset accepted by this compiler and compiled to native code.
+ * PDO with an embedded SQLite-compatible file/memory engine and a MySQL
+ * wire-protocol client, injected into compiled programs (user declarations
+ * win). Written in the PHP subset accepted by this compiler.
  *
  * Supported SQL: CREATE TABLE, DROP TABLE, INSERT, SELECT (WHERE / ORDER BY /
  * LIMIT / OFFSET), UPDATE, DELETE, BEGIN/COMMIT/ROLLBACK, plus prepared
@@ -18,6 +18,116 @@ final class PdoRuntime
         return <<<'AOT_PDO'
 <?php
 class PDOException extends RuntimeException {}
+
+function _aot_mysql_read_exact($stream, $length) {
+    $data = '';
+    while (strlen($data) < $length) {
+        $chunk = fread($stream, $length - strlen($data));
+        if ($chunk === false || $chunk === '') return false;
+        $data .= $chunk;
+    }
+    return $data;
+}
+
+function _aot_mysql_read_packet($stream) {
+    $header = _aot_mysql_read_exact($stream, 4);
+    if ($header === false) return false;
+    $length = ord($header[0]) | (ord($header[1]) << 8) | (ord($header[2]) << 16);
+    if ($length > 16777216) return false;
+    $payload = _aot_mysql_read_exact($stream, $length);
+    if ($payload === false) return false;
+    return ['sequence' => ord($header[3]), 'payload' => $payload];
+}
+
+function _aot_mysql_write_packet($stream, $payload, $sequence) {
+    $length = strlen($payload);
+    if ($length > 16777215) return false;
+    $packet = chr($length & 255) . chr(($length >> 8) & 255) .
+        chr(($length >> 16) & 255) . chr($sequence & 255) . $payload;
+    return fwrite($stream, $packet) === strlen($packet);
+}
+
+function _aot_mysql_read_lenenc($data, &$position) {
+    if ($position >= strlen($data)) return null;
+    $first = ord($data[$position]);
+    $position = $position + 1;
+    if ($first < 251) return $first;
+    if ($first === 251) return null;
+    if ($first === 252) {
+        if ($position + 2 > strlen($data)) return null;
+        $value = ord($data[$position]) | (ord($data[$position + 1]) << 8);
+        $position = $position + 2;
+        return $value;
+    }
+    if ($first === 253) {
+        if ($position + 3 > strlen($data)) return null;
+        $value = ord($data[$position]) | (ord($data[$position + 1]) << 8) |
+            (ord($data[$position + 2]) << 16);
+        $position = $position + 3;
+        return $value;
+    }
+    if ($first === 254) {
+        if ($position + 8 > strlen($data)) return null;
+        $lo = ord($data[$position]) | (ord($data[$position + 1]) << 8) |
+            (ord($data[$position + 2]) << 16) | (ord($data[$position + 3]) << 24);
+        $hi = ord($data[$position + 4]) | (ord($data[$position + 5]) << 8) |
+            (ord($data[$position + 6]) << 16) | (ord($data[$position + 7]) << 24);
+        $position = $position + 8;
+        return $hi * 4294967296 + $lo;
+    }
+    return null;
+}
+
+function _aot_mysql_lenenc($value) {
+    $value = intval($value);
+    if ($value < 251) return chr($value);
+    if ($value < 65536) return chr(252) . chr($value & 255) . chr(($value >> 8) & 255);
+    if ($value < 16777216) return chr(253) . chr($value & 255) .
+        chr(($value >> 8) & 255) . chr(($value >> 16) & 255);
+    return chr(254) . pack('V2', $value & 4294967295, intval($value / 4294967296));
+}
+
+function _aot_mysql_lenenc_string($value) {
+    if ($value === null) return chr(251);
+    $value = '' . $value;
+    return _aot_mysql_lenenc(strlen($value)) . $value;
+}
+
+function _aot_mysql_read_lenenc_string($data, &$position) {
+    $length = _aot_mysql_read_lenenc($data, $position);
+    if ($length === null) return null;
+    if ($length < 0 || $position + $length > strlen($data)) return false;
+    $value = substr($data, $position, $length);
+    $position = $position + $length;
+    return $value;
+}
+
+function _aot_mysql_scramble($plugin, $password, $salt) {
+    if ($password === '') return '';
+    if ($plugin === 'mysql_native_password') {
+        $stage1 = sha1($password, true);
+        $stage2 = sha1($stage1, true);
+        $stage3 = sha1($salt . $stage2, true);
+        return _aot_mysql_xor($stage1, $stage3);
+    }
+    if ($plugin === 'caching_sha2_password') {
+        $stage1 = hash('sha256', $password, true);
+        $stage2 = hash('sha256', $stage1, true);
+        $stage3 = hash('sha256', $stage2 . $salt, true);
+        return _aot_mysql_xor($stage1, $stage3);
+    }
+    return false;
+}
+
+function _aot_mysql_xor($left, $right) {
+    $length = strlen($left);
+    if (strlen($right) < $length) $length = strlen($right);
+    $result = '';
+    for ($i = 0; $i < $length; $i = $i + 1) {
+        $result .= chr(ord($left[$i]) ^ ord($right[$i]));
+    }
+    return $result;
+}
 
 // ---------------------------------------------------------------------------
 // SQL tokenizer and expression/condition evaluator
@@ -514,7 +624,7 @@ class PDOStatement {
 }
 
 // ---------------------------------------------------------------------------
-// PDO + embedded sqlite: driver
+// PDO + SQLite and MySQL drivers
 // ---------------------------------------------------------------------------
 class PDO {
     const ERRMODE_SILENT = 0;
@@ -549,6 +659,11 @@ class PDO {
     const ATTR_TIMEOUT = 2;
     const ATTR_ERRMODE = 3;
     const ATTR_DEFAULT_FETCH_MODE = 4;
+    const ATTR_DRIVER_NAME = 16;
+    const ATTR_STRINGIFY_FETCHES = 17;
+    const ATTR_EMULATE_PREPARES = 20;
+    const MYSQL_ATTR_INIT_COMMAND = 1002;
+    const MYSQL_ATTR_USE_BUFFERED_QUERY = 1000;
     const CASE_NATURAL = 0;
     const CASE_LOWER = 1;
     const CASE_UPPER = 2;
@@ -563,28 +678,190 @@ class PDO {
     public $lastInsertIdValue = 0;
     public $txActive = false;
     public $txSnapshot = [];
+    public $driver = 'sqlite';
+    public $mysqlStream = false;
+    public $mysqlHost = '';
+    public $mysqlPort = 3306;
+    public $mysqlUser = '';
+    public $mysqlPassword = '';
+    public $mysqlServerStatus = 0;
+    private $mysqlCharset = 'utf8mb4';
 
     function __construct($dsn, $username = '', $password = '', $options = []) {
         $this->dsn = $dsn;
         $this->attrs = [
-            0 => true, 1 => 0, 2 => 0, 3 => 2, 4 => 2,
+            0 => true, 1 => 0, 2 => 0, 3 => 2, 4 => 2, 17 => false, 20 => true,
         ];
         if (is_array($options)) {
             foreach ($options as $k => $v) $this->attrs[intval($k)] = $v;
         }
-        if (strncmp($dsn, 'sqlite:', 7) !== 0) {
-            // PDO construction failures throw regardless of ATTR_ERRMODE.
-            throw new PDOException('could not find driver');
+        if (strncmp($dsn, 'sqlite:', 7) === 0) {
+            $target = substr($dsn, 7);
+            if ($target === ':memory:') $this->memory = true;
+            else $this->path = $target;
+            return;
         }
-        $target = substr($dsn, 7);
-        if ($target === ':memory:') {
-            $this->memory = true;
-        } else {
-            $this->path = $target;
+        if (strncmp($dsn, 'mysql:', 6) === 0) {
+            $this->driver = 'mysql';
+            $this->connectMysql(substr($dsn, 6), $username, $password, $options);
+            return;
+        }
+        // Construction failures throw regardless of ATTR_ERRMODE.
+        throw new PDOException('could not find driver');
+    }
+
+    function __destruct() {
+        if ($this->mysqlStream !== false && $this->mysqlStream !== null) {
+            fclose($this->mysqlStream);
+            $this->mysqlStream = false;
         }
     }
 
-    static function getAvailableDrivers() { return ['sqlite']; }
+    static function getAvailableDrivers() { return ['sqlite', 'mysql']; }
+
+    function connectMysql($dsnOptions, $username, $password, $options) {
+        $settings = ['host' => 'localhost', 'port' => 3306, 'dbname' => '', 'charset' => 'utf8mb4', 'unix_socket' => ''];
+        foreach (explode(';', $dsnOptions) as $part) {
+            $pair = explode('=', $part, 2);
+            if (count($pair) === 2) $settings[strtolower(trim($pair[0]))] = trim($pair[1]);
+        }
+        $this->mysqlHost = '' . $settings['host'];
+        $this->mysqlPort = intval($settings['port']);
+        $this->mysqlUser = '' . $username;
+        $this->mysqlPassword = '' . $password;
+        $this->mysqlCharset = $settings['charset'] === '' ? 'utf8mb4' : '' . $settings['charset'];
+        $timeout = isset($this->attrs[2]) ? floatval($this->attrs[2]) : 0.0;
+        $address = $settings['unix_socket'] !== ''
+            ? 'unix://' . $settings['unix_socket']
+            : 'tcp://' . $this->mysqlHost . ':' . $this->mysqlPort;
+        $errorCode = 0;
+        $errorMessage = '';
+        $this->mysqlStream = stream_socket_client($address, $errorCode, $errorMessage, $timeout);
+        if ($this->mysqlStream === false) {
+            throw new PDOException('SQLSTATE[HY000] [2002] ' . $errorMessage);
+        }
+        if (!$this->mysqlHandshake($settings['dbname'])) {
+            if ($this->mysqlStream !== false) fclose($this->mysqlStream);
+            $this->mysqlStream = false;
+            throw new PDOException('MySQL authentication or protocol negotiation failed');
+        }
+        $charset = '' . $settings['charset'];
+        if ($charset !== '') {
+            if (preg_match('/^[A-Za-z0-9_]+$/', $charset) !== 1) {
+                fclose($this->mysqlStream);
+                $this->mysqlStream = false;
+                throw new PDOException('Invalid MySQL connection charset');
+            }
+            if ($this->exec('SET NAMES ' . $charset) === false) {
+                fclose($this->mysqlStream);
+                $this->mysqlStream = false;
+                throw new PDOException('MySQL could not select the requested connection charset');
+            }
+        }
+        if (isset($options[self::MYSQL_ATTR_INIT_COMMAND])) {
+            if (!$this->exec($options[self::MYSQL_ATTR_INIT_COMMAND])) {
+                fclose($this->mysqlStream);
+                $this->mysqlStream = false;
+                throw new PDOException('MySQL initialization command failed');
+            }
+        }
+    }
+
+    function mysqlHandshake($database) {
+        $packet = _aot_mysql_read_packet($this->mysqlStream);
+        if ($packet === false) return false;
+        $greeting = $packet['payload'];
+        $length = strlen($greeting);
+        if ($length < 34 || ord($greeting[0]) !== 10) return false;
+        $pos = 1;
+        while ($pos < $length && $greeting[$pos] !== "\0") $pos = $pos + 1;
+        $pos = $pos + 1;
+        if ($pos + 4 + 8 + 1 + 2 > $length) return false;
+        $pos = $pos + 4;
+        $salt = substr($greeting, $pos, 8);
+        $pos = $pos + 9;
+        $capLow = ord($greeting[$pos]) | (ord($greeting[$pos + 1]) << 8);
+        $pos = $pos + 2;
+        if ($pos >= $length) return false;
+        $charset = ord($greeting[$pos]);
+        $pos = $pos + 1 + 2;
+        if ($pos + 2 > $length) return false;
+        $capHigh = ord($greeting[$pos]) | (ord($greeting[$pos + 1]) << 8);
+        $serverCaps = $capLow | ($capHigh << 16);
+        $pos = $pos + 2;
+        $authLength = $pos < $length ? ord($greeting[$pos]) : 0;
+        $pos = $pos + 1 + 10;
+        $saltLength = $authLength > 8 ? $authLength - 8 : 13;
+        if ($saltLength < 13) $saltLength = 13;
+        if ($pos < $length) $salt .= substr($greeting, $pos, $saltLength);
+        $salt = rtrim($salt, "\0");
+        $pos = $pos + $saltLength;
+        $plugin = 'mysql_native_password';
+        if (($serverCaps & 524288) !== 0 && $pos < $length) {
+            $plugin = rtrim(substr($greeting, $pos), "\0");
+            if ($plugin === '') $plugin = 'mysql_native_password';
+        }
+        $clientCaps = 1 | 4 | 8 | 512 | 8192 | 32768 | 131072 | 524288;
+        $clientCaps = $clientCaps & $serverCaps;
+        if (($clientCaps & 512) === 0 || ($clientCaps & 32768) === 0) return false;
+        if ($database === '') $clientCaps = $clientCaps & ~8;
+        $auth = _aot_mysql_scramble($plugin, $this->mysqlPassword, $salt);
+        if ($auth === false) return false;
+        $response = chr($clientCaps & 255) . chr(($clientCaps >> 8) & 255) .
+            chr(($clientCaps >> 16) & 255) . chr(($clientCaps >> 24) & 255) .
+            pack('V', 16777216) . chr($charset === 0 ? 45 : $charset) . str_repeat("\0", 23) .
+            $this->mysqlUser . "\0" . chr(strlen($auth)) . $auth;
+        if (($clientCaps & 8) !== 0) $response .= $database . "\0";
+        if (($clientCaps & 524288) !== 0) $response .= $plugin . "\0";
+        if (!_aot_mysql_write_packet($this->mysqlStream, $response, 1)) return false;
+        $reply = _aot_mysql_read_packet($this->mysqlStream);
+        if ($reply === false) return false;
+        $payload = $reply['payload'];
+        if ($payload !== '' && ord($payload[0]) === 254) {
+            $end = strpos($payload, "\0", 1);
+            if ($end === false) return false;
+            $plugin = substr($payload, 1, $end - 1);
+            $salt = rtrim(substr($payload, $end + 1), "\0");
+            $auth = _aot_mysql_scramble($plugin, $this->mysqlPassword, $salt);
+            if ($auth === false || !_aot_mysql_write_packet($this->mysqlStream, $auth, ($reply['sequence'] + 1) & 255)) return false;
+            $reply = _aot_mysql_read_packet($this->mysqlStream);
+            if ($reply === false) return false;
+            $payload = $reply['payload'];
+        }
+        if ($payload !== '' && ord($payload[0]) === 1) {
+            if (strlen($payload) > 1 && ord($payload[1]) === 3) {
+                $reply = _aot_mysql_read_packet($this->mysqlStream);
+                if ($reply === false) return false;
+                $payload = $reply['payload'];
+            } elseif (strlen($payload) > 1 && ord($payload[1]) === 4) {
+                if ($plugin !== 'caching_sha2_password' || strlen($salt) === 0 ||
+                    !_aot_mysql_write_packet($this->mysqlStream, "\x02", ($reply['sequence'] + 1) & 255)) return false;
+                $keyPacket = _aot_mysql_read_packet($this->mysqlStream);
+                if ($keyPacket === false || $keyPacket['payload'] === '') return false;
+                $keyPayload = $keyPacket['payload'];
+                if (ord($keyPayload[0]) === 1) $keyPayload = substr($keyPayload, 1);
+                $publicKey = openssl_pkey_get_public($keyPayload);
+                if ($publicKey === false) return false;
+                $passwordData = $this->mysqlPassword . "\0";
+                $encryptedInput = '';
+                for ($i = 0; $i < strlen($passwordData); $i++) {
+                    $encryptedInput .= chr(ord($passwordData[$i]) ^ ord($salt[$i % strlen($salt)]));
+                }
+                $encryptedPassword = '';
+                if (!openssl_public_encrypt($encryptedInput, $encryptedPassword, $publicKey, OPENSSL_PKCS1_OAEP_PADDING)) {
+                    return false;
+                }
+                if (!_aot_mysql_write_packet($this->mysqlStream, $encryptedPassword, ($keyPacket['sequence'] + 1) & 255)) {
+                    return false;
+                }
+                $reply = _aot_mysql_read_packet($this->mysqlStream);
+                if ($reply === false) return false;
+                $payload = $reply['payload'];
+            }
+        }
+        if ($payload === '' || ord($payload[0]) !== 0) return false;
+        return true;
+    }
 
     function defaultFetchMode() {
         if (isset($this->attrs[4])) return intval($this->attrs[4]);
@@ -598,6 +875,7 @@ class PDO {
 
     function getAttribute($attr) {
         $a = intval($attr);
+        if ($a === self::ATTR_DRIVER_NAME) return $this->driver;
         if (isset($this->attrs[$a])) return $this->attrs[$a];
         return null;
     }
@@ -614,9 +892,212 @@ class PDO {
     function errorInfo() { return $this->errorInfoValue; }
     function lastInsertId($name = '') { return strval($this->lastInsertIdValue); }
 
-    function quote($str) {
+    function quote($str, $type = 2) {
         if ($str === null) return "''";
-        return "'" . str_replace("'", "''", strval($str)) . "'";
+        if ($this->driver !== 'mysql') return "'" . str_replace("'", "''", strval($str)) . "'";
+        $hex = bin2hex(strval($str));
+        if (intval($type) === self::PARAM_LOB) return "X'" . $hex . "'";
+        return "CONVERT(X'" . $hex . "' USING " . $this->mysqlCharset . ')';
+    }
+
+    function mysqlValue($value) {
+        if ($value === null) return 'NULL';
+        if (is_bool($value)) return $value ? '1' : '0';
+        if (is_int($value) || is_float($value)) return '' . $value;
+        return $this->quote($value);
+    }
+
+    function interpolateMysqlSql($sql, $params, $hasPositional) {
+        $out = '';
+        $quoteChar = '';
+        $lineComment = false;
+        $blockComment = false;
+        $n = strlen($sql);
+        $positionalIndex = 0;
+        $i = 0;
+        while ($i < $n) {
+            $c = $sql[$i];
+            $next = $i + 1 < $n ? $sql[$i + 1] : '';
+            if ($lineComment) {
+                $out .= $c;
+                if ($c === "\n") $lineComment = false;
+                $i = $i + 1;
+                continue;
+            }
+            if ($blockComment) {
+                $out .= $c;
+                if ($c === '*' && $next === '/') {
+                    $out .= '/';
+                    $i = $i + 2;
+                    $blockComment = false;
+                } else $i = $i + 1;
+                continue;
+            }
+            if ($quoteChar !== '') {
+                $out .= $c;
+                if ($c === '\\' && $i + 1 < $n) {
+                    $out .= $next;
+                    $i = $i + 2;
+                    continue;
+                }
+                if ($c === $quoteChar) {
+                    if ($next === $quoteChar) {
+                        $out .= $next;
+                        $i = $i + 2;
+                        continue;
+                    }
+                    $quoteChar = '';
+                }
+                $i = $i + 1;
+                continue;
+            }
+            if ($c === "'" || $c === '"' || $c === '`') {
+                $quoteChar = $c;
+                $out .= $c;
+                $i = $i + 1;
+                continue;
+            }
+            if ($c === '#' || ($c === '-' && $next === '-' &&
+                ($i + 2 >= $n || $sql[$i + 2] === ' ' || $sql[$i + 2] === "\t" || $sql[$i + 2] === "\r" || $sql[$i + 2] === "\n"))) {
+                $lineComment = true;
+                $out .= $c;
+                $i = $i + 1;
+                continue;
+            }
+            if ($c === '/' && $next === '*') {
+                $blockComment = true;
+                $out .= '/*';
+                $i = $i + 2;
+                continue;
+            }
+            if ($c === '?' && $hasPositional) {
+                if (!array_key_exists($positionalIndex, $params)) return false;
+                $out .= $this->mysqlValue($params[$positionalIndex]);
+                $positionalIndex = $positionalIndex + 1;
+                $i = $i + 1;
+                continue;
+            }
+            if ($c === ':' && $next !== ':' && $i + 1 < $n &&
+                (ctype_alpha($next) || $next === '_')) {
+                $end = $i + 2;
+                while ($end < $n && (ctype_alnum($sql[$end]) || $sql[$end] === '_')) $end = $end + 1;
+                $name = substr($sql, $i + 1, $end - $i - 1);
+                if (!array_key_exists($name, $params)) return false;
+                $out .= $this->mysqlValue($params[$name]);
+                $i = $end;
+                continue;
+            }
+            $out .= $c;
+            $i = $i + 1;
+        }
+        return $out;
+    }
+
+    function mysqlFailPacket($payload) {
+        if ($payload === '' || ord($payload[0]) !== 255) return false;
+        $code = strlen($payload) >= 3 ? ord($payload[1]) | (ord($payload[2]) << 8) : 0;
+        $position = 3;
+        $state = 'HY000';
+        if (strlen($payload) >= 9 && $payload[3] === '#') {
+            $state = substr($payload, 4, 5);
+            $position = 9;
+        }
+        $message = substr($payload, $position);
+        $this->errorCodeValue = $state;
+        $this->errorInfoValue = [$state, $code, $message];
+        $mode = isset($this->attrs[3]) ? intval($this->attrs[3]) : 2;
+        if ($mode === 2) throw new PDOException($message);
+        return false;
+    }
+
+    function runMysqlStatement($stmt, $params, $hasPositional) {
+        $sql = $this->interpolateMysqlSql($stmt->sql, $params, $hasPositional);
+        if ($sql === false) return $this->fail('HY093', 'Could not bind MySQL statement parameters');
+        if ($this->mysqlStream === false || $this->mysqlStream === null) {
+            return $this->fail('HY000', 'MySQL connection is closed');
+        }
+        if (!_aot_mysql_write_packet($this->mysqlStream, chr(3) . $sql, 0)) {
+            return $this->fail('HY000', 'MySQL query write failed');
+        }
+        $packet = _aot_mysql_read_packet($this->mysqlStream);
+        if ($packet === false || $packet['payload'] === '') return $this->fail('HY000', 'MySQL query returned an incomplete response');
+        $payload = $packet['payload'];
+        if (ord($payload[0]) === 255) return $this->mysqlFailPacket($payload);
+        if (ord($payload[0]) === 0) {
+            $offset = 1;
+            $affected = _aot_mysql_read_lenenc($payload, $offset);
+            $insertId = _aot_mysql_read_lenenc($payload, $offset);
+            $this->mysqlServerStatus = strlen($payload) >= $offset + 2
+                ? ord($payload[$offset]) | (ord($payload[$offset + 1]) << 8)
+                : 0;
+            $stmt->affected = intval($affected);
+            $stmt->columns = [];
+            $stmt->rows = [];
+            $stmt->rowValues = [];
+            if (intval($insertId) > 0) $this->lastInsertIdValue = intval($insertId);
+            return true;
+        }
+        $offset = 0;
+        $columnCount = _aot_mysql_read_lenenc($payload, $offset);
+        if ($columnCount === null || $columnCount < 0 || $columnCount > 65535) {
+            return $this->fail('HY000', 'Invalid MySQL result column count');
+        }
+        $columns = [];
+        $columnTypes = [];
+        for ($columnIndex = 0; $columnIndex < $columnCount; $columnIndex = $columnIndex + 1) {
+            $columnPacket = _aot_mysql_read_packet($this->mysqlStream);
+            if ($columnPacket === false) return $this->fail('HY000', 'Incomplete MySQL column metadata');
+            $columnData = $columnPacket['payload'];
+            if ($this->mysqlFailPacket($columnData) === false && ord($columnData[0]) === 255) return false;
+            $columnPos = 0;
+            $fieldParts = [];
+            for ($partIndex = 0; $partIndex < 6; $partIndex = $partIndex + 1) {
+                $fieldParts[] = _aot_mysql_read_lenenc_string($columnData, $columnPos);
+            }
+            $columns[] = isset($fieldParts[4]) ? $fieldParts[4] : '';
+            $fixedLength = _aot_mysql_read_lenenc($columnData, $columnPos);
+            $typeOffset = $columnPos + 6;
+            $columnTypes[] = $fixedLength !== null && $typeOffset < strlen($columnData)
+                ? ord($columnData[$typeOffset])
+                : 253;
+        }
+        $terminator = _aot_mysql_read_packet($this->mysqlStream);
+        if ($terminator === false) return $this->fail('HY000', 'Missing MySQL column metadata terminator');
+        $rows = [];
+        $rowValues = [];
+        $atEnd = false;
+        while (!$atEnd) {
+            $rowPacket = _aot_mysql_read_packet($this->mysqlStream);
+            if ($rowPacket === false) return $this->fail('HY000', 'Incomplete MySQL result rows');
+            $rowData = $rowPacket['payload'];
+            if ($rowData !== '' && ord($rowData[0]) === 255) return $this->mysqlFailPacket($rowData);
+            if (strlen($rowData) < 9 && $rowData !== '' && ord($rowData[0]) === 254) {
+                if (strlen($rowData) >= 5) $this->mysqlServerStatus = ord($rowData[3]) | (ord($rowData[4]) << 8);
+                $atEnd = true;
+                continue;
+            }
+            $rowPos = 0;
+            $values = [];
+            for ($columnIndex = 0; $columnIndex < $columnCount; $columnIndex = $columnIndex + 1) {
+                $value = _aot_mysql_read_lenenc_string($rowData, $rowPos);
+                if ($value === false) return $this->fail('HY000', 'Malformed MySQL row packet');
+                if ($value !== null && (!isset($this->attrs[self::ATTR_STRINGIFY_FETCHES]) || !$this->attrs[self::ATTR_STRINGIFY_FETCHES])) {
+                    $type = $columnTypes[$columnIndex];
+                    if (in_array($type, [1, 2, 3, 8, 9, 13], true)) $value = intval($value);
+                    elseif (in_array($type, [4, 5, 246], true) && is_numeric($value)) $value = floatval($value);
+                }
+                $values[] = $value;
+            }
+            $row = [];
+            foreach ($columns as $columnIndex => $columnName) $row[$columnName] = $values[$columnIndex];
+            $rows[] = $row;
+            $rowValues[] = $values;
+        }
+        $stmt->columns = $columns;
+        $stmt->rows = $rows;
+        $stmt->rowValues = $rowValues;
+        $stmt->affected = count($rows);
+        return true;
     }
 
     function tablePath($name) {
@@ -679,6 +1160,11 @@ class PDO {
 
     function beginTransaction() {
         if ($this->txActive) return false;
+        if ($this->driver === 'mysql') {
+            if ($this->exec('START TRANSACTION') === false) return false;
+            $this->txActive = true;
+            return true;
+        }
         if ($this->memory) {
             $this->txSnapshot = $this->tables;
         } else {
@@ -695,6 +1181,11 @@ class PDO {
 
     function commit() {
         if (!$this->txActive) return false;
+        if ($this->driver === 'mysql') {
+            if ($this->exec('COMMIT') === false) return false;
+            $this->txActive = false;
+            return true;
+        }
         $this->txActive = false;
         $this->txSnapshot = [];
         return true;
@@ -702,6 +1193,11 @@ class PDO {
 
     function rollBack() {
         if (!$this->txActive) return false;
+        if ($this->driver === 'mysql') {
+            if ($this->exec('ROLLBACK') === false) return false;
+            $this->txActive = false;
+            return true;
+        }
         if ($this->memory) {
             $this->tables = $this->txSnapshot;
         } else {
@@ -783,6 +1279,23 @@ class PDO {
             }
         } elseif (count($params) !== 0) {
             return $this->fail('HY093', 'Statement does not contain parameters');
+        }
+        if ($this->driver === 'mysql') {
+            $mysqlParams = [];
+            if ($hasPositional) {
+                $mysqlParams = $positionalParams;
+            } elseif ($hasNamed) {
+                foreach ($params as $key => $value) {
+                    $name = (strlen($key) > 0 && $key[0] === ':') ? substr($key, 1) : $key;
+                    $mysqlParams[$name] = $value;
+                }
+            }
+            $ok = $this->runMysqlStatement($stmt, $mysqlParams, $hasPositional);
+            if (!$ok) {
+                $stmt->errorCodeValue = $this->errorCodeValue;
+                $stmt->errorInfoValue = $this->errorInfoValue;
+            }
+            return $ok;
         }
         if ($n === 0) return true;
         $pos = 0;

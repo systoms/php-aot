@@ -59,6 +59,7 @@ final class Runtime
             'Sleep'           => 'kernel32.dll',
             'GetTickCount64'   => 'kernel32.dll',
             'GetSystemTimeAsFileTime' => 'kernel32.dll',
+            'BCryptGenRandom' => 'bcrypt.dll',
             'DeleteFileA'     => 'kernel32.dll',
             'MoveFileExA'     => 'kernel32.dll',
             'CreateDirectoryA' => 'kernel32.dll',
@@ -195,6 +196,7 @@ final class Runtime
         self::emitSleep1ms($asm);
         self::emitMonotonicMs($asm);
         self::emitTimeHelpers($asm, $data);
+        self::emitRandomU32($asm);
         self::emitThreads($asm);
         self::emitMemTotal($asm);
         $asm->label('rt_obj_refs');
@@ -5004,6 +5006,59 @@ final class Runtime
         $asm->ret();
         $asm->label('rt_tem_fail');
         $asm->zero(X64::RAX);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+    }
+
+    private static function emitRandomU32(X64 $asm): void
+    {
+        $asm->label('rt_random_u32');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 48);
+        $asm->zero(X64::RAX);
+        $asm->movToBp(-8, X64::RAX);
+        $asm->movToBp(-16, X64::RAX);
+
+        if (self::$target === 'elf') {
+            $asm->label('rt_random_u32_read');
+            $asm->movRFromBp(X64::R10, -16);
+            $asm->lea(X64::RDI, X64::RBP, -8);
+            $asm->addRR(X64::RDI, X64::R10);
+            $asm->movImm(X64::RSI, 4);
+            $asm->subRR(X64::RSI, X64::R10);
+            $asm->zero(X64::RDX);
+            $asm->movImm(X64::RAX, 318); // SYS_getrandom
+            $asm->syscall();
+            $asm->testRR(X64::RAX, X64::RAX);
+            $asm->jg('rt_random_u32_received');
+            $asm->cmpImm(X64::RAX, -4); // EINTR
+            $asm->je('rt_random_u32_read');
+            $asm->jmp('rt_random_u32_fail');
+            $asm->label('rt_random_u32_received');
+            $asm->movRFromBp(X64::R10, -16);
+            $asm->addRR(X64::RAX, X64::R10);
+            $asm->movToBp(-16, X64::RAX);
+            $asm->cmpImm(X64::RAX, 4);
+            $asm->jne('rt_random_u32_read');
+        } else {
+            $asm->zero(X64::RCX);
+            $asm->lea(X64::RDX, X64::RBP, -8);
+            $asm->movImm(X64::R8, 4);
+            $asm->movImm(X64::R9, 2); // BCRYPT_USE_SYSTEM_PREFERRED_RNG
+            $asm->callIndirectRip('BCryptGenRandom');
+            $asm->testRR(X64::RAX, X64::RAX);
+            $asm->jne('rt_random_u32_fail');
+        }
+
+        $asm->movRFromBp(X64::RAX, -8);
+        $asm->shlImm(X64::RAX, 1);
+        $asm->orImm(X64::RAX, 1);
+        $asm->jmp('rt_random_u32_done');
+        $asm->label('rt_random_u32_fail');
+        $asm->movImm(X64::RAX, Value::FALSE_);
+        $asm->label('rt_random_u32_done');
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();
