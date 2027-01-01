@@ -555,15 +555,15 @@ $localMysql = new PDO('mysql:unix_socket=/run/mysqld/mysqld.sock;dbname=app', 'u
 - 类：`PDO`、`PDOStatement`、`PDOException`。
 - 支持 DSN：`sqlite:<path>`、`sqlite::memory:` 与 MySQL TCP (`host=...;port=...`) / Unix socket (`unix_socket=...`)；`PDO::getAvailableDrivers()` / `pdo_drivers()` 返回 `['sqlite', 'mysql']`。
 - 方法：`prepare/query/exec/quote/lastInsertId/beginTransaction/commit/rollBack/inTransaction/setAttribute/getAttribute/errorCode/errorInfo`。
-- `PDOStatement`：`bindValue/bindParam/execute($params)/fetch($mode)/fetchAll($mode)/fetchColumn($col)/rowCount/columnCount/setFetchMode/errorCode/errorInfo`；支持占位符 `?` 与 `:name`。MySQL 使用内置 wire-protocol 客户端将 SQL 在服务端执行，支持事务、错误信息、行数/插入 ID 和取数模式；参数通过 SQL 引用模拟，不使用 MySQL 二进制 prepared-statement 协议。
+- `PDOStatement`：`bindValue/bindParam/execute($params)/fetch($mode)/fetchAll($mode)/fetchColumn($col)/rowCount/columnCount/setFetchMode/errorCode/errorInfo`；支持占位符 `?` 与 `:name`。MySQL 的 `prepare/execute` 使用 `COM_STMT_PREPARE/COM_STMT_EXECUTE` 与二进制结果行；`query/exec` 使用 `COM_QUERY`。支持事务、错误信息、行数/插入 ID 和常见整数、浮点、字符串及时间列。
 - 支持 SQL：`CREATE TABLE`、`DROP TABLE`、`INSERT`、`SELECT`（`WHERE`/`ORDER BY`/`LIMIT`/`OFFSET`、列投影/别名）、`UPDATE`、`DELETE`、`BEGIN/COMMIT/ROLLBACK`；表达式支持整数运算、比较、`AND/OR/NOT`、`IS NULL`、`LIKE`。
 - 文件库以 JSON 文件保存在 DSN 路径旁（`<path>.<table>.json`）。
-- Redis 提供 `Redis` 类，基于 RESP2，支持连接/认证/选择库、键值与过期、字符串、哈希、列表、集合、有序集合、Lua、发布、扫描、事务/流水线和 `rawCommand`。
-- 限制：SQLite 内置引擎无 JOIN、聚合、索引、UNIQUE/FOREIGN KEY 约束，不与 SQLite C 库文件格式互通。MySQL TLS 暂不支持；Redis 目前仅通过 TCP 使用 RESP2。
+- Redis 提供 `Redis`（RESP2 常用命令）、`RedisCluster`（CRC16 槽路由及 MOVED/ASK 重定向）、`RedisArray`（按键分片）和 `RedisSentinel`（主节点发现）的初步实现。
+- 限制：SQLite 内置引擎无 JOIN、聚合、索引、UNIQUE/FOREIGN KEY 约束，不与 SQLite C 库文件格式互通。MySQL TLS 暂不支持。Redis 客户端仍未完整兼容 phpredis：仅支持 TCP/RESP2，Cluster/Array/Sentinel 的选项、故障转移、多键语义及扩展 API 尚不完整。
 
 ---
 
-示例见 `tests/fixtures/net_server.php`、`tests/fixtures/net_client.php`；`tests/selftest.php` 中的 `native_socket_loopback`、`pdo_sqlite_engine`、`redis_wire_protocol`、`pdo_mysql_wire_protocol`、`pdo_mysql_unix_socket`、`pdo_mysql_caching_sha2_full_auth`、`openssl_aes_gcm`、`net_socket_http_curl_websocket` 为端到端回归用例。
+示例见 `tests/fixtures/net_server.php`、`tests/fixtures/net_client.php`；`tests/selftest.php` 中的 `native_socket_loopback`、`pdo_sqlite_engine`、`redis_wire_protocol`、`redis_cluster_array_sentinel`、`pdo_mysql_wire_protocol`、`pdo_mysql_binary_prepared`、`pdo_mysql_unix_socket`、`pdo_mysql_caching_sha2_full_auth`、`openssl_aes_gcm`、`unpack_ieee_float`、`net_socket_http_curl_websocket` 为端到端回归用例。
 
 ## 平台 I/O 多路复用：epoll 与 WSAPoll
 

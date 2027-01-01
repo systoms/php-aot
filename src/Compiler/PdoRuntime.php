@@ -139,8 +139,35 @@ function _aot_sql_tokens($sql) {
     while ($i < $n) {
         $c = $sql[$i];
         if ($c === ' ' || $c === "\t" || $c === "\r" || $c === "\n") { $i = $i + 1; continue; }
-        if ($c === '-' && $i + 1 < $n && $sql[$i + 1] === '-') {
+        if ($c === '#' || ($c === '-' && $i + 1 < $n && $sql[$i + 1] === '-' &&
+            ($i + 2 >= $n || $sql[$i + 2] === ' ' || $sql[$i + 2] === "\t" ||
+                $sql[$i + 2] === "\r" || $sql[$i + 2] === "\n"))) {
             while ($i < $n && $sql[$i] !== "\n") $i = $i + 1;
+            continue;
+        }
+        if ($c === '/' && $i + 1 < $n && $sql[$i + 1] === '*') {
+            $i += 2;
+            while ($i + 1 < $n && !($sql[$i] === '*' && $sql[$i + 1] === '/')) $i++;
+            if ($i + 1 < $n) $i += 2;
+            continue;
+        }
+        if ($c === '`') {
+            $i++;
+            $identifier = '';
+            while ($i < $n) {
+                if ($sql[$i] === '`') {
+                    if ($i + 1 < $n && $sql[$i + 1] === '`') {
+                        $identifier .= '`';
+                        $i += 2;
+                        continue;
+                    }
+                    $i++;
+                    break;
+                }
+                $identifier .= $sql[$i];
+                $i++;
+            }
+            $out[] = ['t' => 'word', 'v' => $identifier, 'u' => strtoupper($identifier)];
             continue;
         }
         if ($c === "'" || $c === '"') {
@@ -441,11 +468,22 @@ class PDOStatement {
     public $errorCodeValue = '00000';
     public $errorInfoValue = ['00000', null, null];
     public $lastInsert = 0;
+    public $mysqlPrepared = false;
+    public $mysqlStatementId = null;
+    public $mysqlParamNames = [];
+    public $mysqlParamCount = 0;
 
     function __construct($db, $sql) {
         $this->db = $db;
         $this->sql = $sql;
         $this->fetchMode = $db->defaultFetchMode();
+    }
+
+    function __destruct() {
+        if ($this->mysqlPrepared && $this->mysqlStatementId !== null &&
+            $this->db !== null && $this->db->driver === 'mysql') {
+            $this->db->closeMysqlStatement($this->mysqlStatementId);
+        }
     }
 
     function setFetchMode($mode, $argument = null) {
@@ -1010,14 +1048,285 @@ class PDO {
         return false;
     }
 
-    function runMysqlStatement($stmt, $params, $hasPositional) {
-        $sql = $this->interpolateMysqlSql($stmt->sql, $params, $hasPositional);
-        if ($sql === false) return $this->fail('HY093', 'Could not bind MySQL statement parameters');
+    function mysqlRewritePreparedSql($sql) {
+        $out = '';
+        $names = [];
+        $quoteChar = '';
+        $lineComment = false;
+        $blockComment = false;
+        $n = strlen($sql);
+        $i = 0;
+        while ($i < $n) {
+            $c = $sql[$i];
+            $next = $i + 1 < $n ? $sql[$i + 1] : '';
+            if ($lineComment) {
+                $out .= $c;
+                if ($c === "\n") $lineComment = false;
+                $i++;
+                continue;
+            }
+            if ($blockComment) {
+                $out .= $c;
+                if ($c === '*' && $next === '/') {
+                    $out .= '/';
+                    $i += 2;
+                    $blockComment = false;
+                } else $i++;
+                continue;
+            }
+            if ($quoteChar !== '') {
+                $out .= $c;
+                if ($c === '\\' && $i + 1 < $n) {
+                    $out .= $next;
+                    $i += 2;
+                    continue;
+                }
+                if ($c === $quoteChar) {
+                    if ($next === $quoteChar) {
+                        $out .= $next;
+                        $i += 2;
+                        continue;
+                    }
+                    $quoteChar = '';
+                }
+                $i++;
+                continue;
+            }
+            if ($c === "'" || $c === '"' || $c === '`') {
+                $quoteChar = $c;
+                $out .= $c;
+                $i++;
+                continue;
+            }
+            if ($c === '#' || ($c === '-' && $next === '-' &&
+                ($i + 2 >= $n || $sql[$i + 2] === ' ' || $sql[$i + 2] === "\t" ||
+                    $sql[$i + 2] === "\r" || $sql[$i + 2] === "\n"))) {
+                $lineComment = true;
+                $out .= $c;
+                $i++;
+                continue;
+            }
+            if ($c === '/' && $next === '*') {
+                $blockComment = true;
+                $out .= '/*';
+                $i += 2;
+                continue;
+            }
+            if ($c === '?') {
+                $names[] = '?';
+                $out .= '?';
+                $i++;
+                continue;
+            }
+            if ($c === ':' && $next !== ':' && $next !== '=' &&
+                $i + 1 < $n && (ctype_alpha($next) || $next === '_')) {
+                $end = $i + 2;
+                while ($end < $n && (ctype_alnum($sql[$end]) || $sql[$end] === '_')) $end++;
+                $names[] = substr($sql, $i + 1, $end - $i - 1);
+                $out .= '?';
+                $i = $end;
+                continue;
+            }
+            $out .= $c;
+            $i++;
+        }
+        return ['sql' => $out, 'names' => $names];
+    }
+
+    function mysqlPrepareStatement($stmt) {
         if ($this->mysqlStream === false || $this->mysqlStream === null) {
             return $this->fail('HY000', 'MySQL connection is closed');
         }
-        if (!_aot_mysql_write_packet($this->mysqlStream, chr(3) . $sql, 0)) {
-            return $this->fail('HY000', 'MySQL query write failed');
+        $rewritten = $this->mysqlRewritePreparedSql($stmt->sql);
+        $stmt->mysqlParamNames = $rewritten['names'];
+        if (!_aot_mysql_write_packet($this->mysqlStream, "\x16" . $rewritten['sql'], 0)) {
+            return $this->fail('HY000', 'MySQL statement prepare write failed');
+        }
+        $packet = _aot_mysql_read_packet($this->mysqlStream);
+        if ($packet === false || $packet['payload'] === '') {
+            return $this->fail('HY000', 'MySQL statement prepare returned an incomplete response');
+        }
+        $payload = $packet['payload'];
+        if (ord($payload[0]) === 255) return $this->mysqlFailPacket($payload);
+        if (ord($payload[0]) !== 0 || strlen($payload) < 12) {
+            return $this->fail('HY000', 'Invalid MySQL statement prepare response');
+        }
+        $stmt->mysqlStatementId = unpack('V', substr($payload, 1, 4))[1];
+        $columnCount = ord($payload[5]) | (ord($payload[6]) << 8);
+        $parameterCount = ord($payload[7]) | (ord($payload[8]) << 8);
+        if ($parameterCount !== count($stmt->mysqlParamNames)) {
+            $this->closeMysqlStatement($stmt->mysqlStatementId);
+            $stmt->mysqlStatementId = null;
+            return $this->fail('HY000', 'MySQL prepared parameter count does not match placeholders');
+        }
+        for ($i = 0; $i < $parameterCount; $i++) {
+            $parameter = _aot_mysql_read_packet($this->mysqlStream);
+            if ($parameter === false || $parameter['payload'] === '' || ord($parameter['payload'][0]) === 255) {
+                $this->closeMysqlStatement($stmt->mysqlStatementId);
+                $stmt->mysqlStatementId = null;
+                return $this->fail('HY000', 'Incomplete MySQL prepared parameter metadata');
+            }
+        }
+        if ($parameterCount > 0) {
+            $terminator = _aot_mysql_read_packet($this->mysqlStream);
+            if ($terminator === false) return $this->fail('HY000', 'Missing MySQL prepared parameter terminator');
+        }
+        for ($i = 0; $i < $columnCount; $i++) {
+            $column = _aot_mysql_read_packet($this->mysqlStream);
+            if ($column === false || $column['payload'] === '' || ord($column['payload'][0]) === 255) {
+                $this->closeMysqlStatement($stmt->mysqlStatementId);
+                $stmt->mysqlStatementId = null;
+                return $this->fail('HY000', 'Incomplete MySQL prepared result metadata');
+            }
+        }
+        if ($columnCount > 0) {
+            $terminator = _aot_mysql_read_packet($this->mysqlStream);
+            if ($terminator === false) return $this->fail('HY000', 'Missing MySQL prepared result terminator');
+        }
+        $stmt->mysqlParamCount = $parameterCount;
+        $stmt->mysqlPrepared = true;
+        return true;
+    }
+
+    function closeMysqlStatement($statementId) {
+        if ($this->mysqlStream === false || $this->mysqlStream === null) return false;
+        return _aot_mysql_write_packet($this->mysqlStream, "\x19" . pack('V', intval($statementId)), 0);
+    }
+
+    function mysqlExecutePayload($stmt, $params) {
+        $values = [];
+        $types = [];
+        $nullBitmap = str_repeat("\0", intdiv($stmt->mysqlParamCount + 7, 8));
+        foreach ($stmt->mysqlParamNames as $index => $name) {
+            $sourceKey = $name === '?' ? $index : $name;
+            if (!array_key_exists($sourceKey, $params)) {
+                return false;
+            }
+            $value = $params[$sourceKey];
+            $boundType = isset($stmt->boundParamTypes[$sourceKey]) ? $stmt->boundParamTypes[$sourceKey] : null;
+            if ($boundType === self::PARAM_NULL || $value === null) {
+                $nullBitmap[intdiv($index, 8)] = chr(ord($nullBitmap[intdiv($index, 8)]) | (1 << ($index % 8)));
+                $types[] = chr(6) . chr(0);
+                continue;
+            }
+            if ($boundType === self::PARAM_INT || $boundType === self::PARAM_BOOL) {
+                if ($boundType === self::PARAM_BOOL) {
+                    $types[] = chr(1) . chr(0);
+                    $values[] = chr($value ? 1 : 0);
+                } else {
+                    $types[] = chr(8) . chr(0);
+                    $values[] = pack('P', intval($value));
+                }
+            } elseif ($boundType === self::PARAM_LOB) {
+                $types[] = chr(252) . chr(0);
+                $values[] = _aot_mysql_lenenc_string($value);
+            } elseif ($boundType === self::PARAM_STR) {
+                $types[] = chr(253) . chr(0);
+                $values[] = _aot_mysql_lenenc_string($value);
+            } elseif (is_bool($value)) {
+                $types[] = chr(1) . chr(0);
+                $values[] = chr($value ? 1 : 0);
+            } elseif (is_int($value)) {
+                $types[] = chr(8) . chr(0);
+                $values[] = pack('P', $value);
+            } elseif (is_float($value)) {
+                $types[] = chr(5) . chr(0);
+                $values[] = pack('e', $value);
+            } else {
+                $types[] = chr(253) . chr(0);
+                $values[] = _aot_mysql_lenenc_string($value);
+            }
+        }
+        return "\x17" . pack('V', intval($stmt->mysqlStatementId)) . chr(0) . pack('V', 1) .
+            $nullBitmap . chr(1) . implode('', $types) . implode('', $values);
+    }
+
+    function mysqlBinaryValue($data, &$position, $type, $flags) {
+        $unsigned = ($flags & 32) !== 0;
+        if ($type === 1 || $type === 13) $length = $type === 1 ? 1 : 2;
+        elseif ($type === 2) $length = 2;
+        elseif ($type === 3) $length = 4;
+        elseif ($type === 9) $length = 3;
+        elseif ($type === 8) $length = 8;
+        elseif ($type === 4) $length = 4;
+        elseif ($type === 5) $length = 8;
+        else {
+            if ($type === 7 || $type === 10 || $type === 11 || $type === 12) {
+                if ($position >= strlen($data)) return false;
+                $temporalLength = ord($data[$position]);
+                $position++;
+                if ($position + $temporalLength > strlen($data)) return false;
+                $temporal = substr($data, $position, $temporalLength);
+                $position += $temporalLength;
+                if ($temporalLength === 0) return '0000-00-00';
+                if ($type === 11) {
+                    $temporal = str_pad($temporal, 12, "\0");
+                    $days = unpack('V', substr($temporal, 1, 4))[1];
+                    $hour = ord($temporal[5]) + $days * 24;
+                    $time = ($temporal[0] !== "\0" ? '-' : '') .
+                        sprintf('%02d:%02d:%02d', $hour, ord($temporal[6]), ord($temporal[7]));
+                    if ($temporalLength === 12) {
+                        $microseconds = unpack('V', substr($temporal, 8, 4))[1];
+                        $time .= '.' . str_pad('' . $microseconds, 6, '0', STR_PAD_LEFT);
+                    }
+                    return $time;
+                }
+                $year = unpack('v', substr($temporal, 0, 2))[1];
+                $date = sprintf('%04d-%02d-%02d', $year, ord($temporal[2]), ord($temporal[3]));
+                if ($temporalLength >= 7) {
+                    $date .= sprintf(' %02d:%02d:%02d', ord($temporal[4]), ord($temporal[5]), ord($temporal[6]));
+                }
+                if ($temporalLength === 11) {
+                    $microseconds = unpack('V', $temporal, 7)[1];
+                    $date .= '.' . str_pad('' . $microseconds, 6, '0', STR_PAD_LEFT);
+                }
+                return $date;
+            }
+            $value = _aot_mysql_read_lenenc_string($data, $position);
+            if ($value === false) return false;
+            if ($value !== null && in_array($type, [0, 246], true) && is_numeric($value)) return $value;
+            return $value;
+        }
+        if ($position + $length > strlen($data)) return false;
+        $raw = substr($data, $position, $length);
+        $position += $length;
+        if ($type === 4) return unpack('g', $raw)[1];
+        if ($type === 5) return unpack('e', $raw)[1];
+        if ($length === 1) {
+            $value = ord($raw[0]);
+            if (!$unsigned && $value >= 128) $value -= 256;
+            return $value;
+        }
+        if ($length === 2) return unpack($unsigned ? 'v' : 's', $raw)[1];
+        if ($length === 3) {
+            $value = ord($raw[0]) | (ord($raw[1]) << 8) | (ord($raw[2]) << 16);
+            if (!$unsigned && $value >= 8388608) $value -= 16777216;
+            return $value;
+        }
+        if ($length === 4) {
+            $value = unpack('V', $raw)[1];
+            if (!$unsigned && $value >= 2147483648) $value -= 4294967296;
+            return $value;
+        }
+        return unpack($unsigned ? 'P' : 'q', $raw)[1];
+    }
+
+    function runMysqlStatement($stmt, $params, $hasPositional) {
+        if ($this->mysqlStream === false || $this->mysqlStream === null) {
+            return $this->fail('HY000', 'MySQL connection is closed');
+        }
+        $binaryRows = false;
+        if ($stmt->mysqlPrepared) {
+            $payload = $this->mysqlExecutePayload($stmt, $params);
+            if ($payload === false) return $this->fail('HY093', 'Could not bind MySQL statement parameters');
+            $binaryRows = true;
+        } else {
+            $sql = $this->interpolateMysqlSql($stmt->sql, $params, $hasPositional);
+            if ($sql === false) return $this->fail('HY093', 'Could not bind MySQL statement parameters');
+            $payload = chr(3) . $sql;
+        }
+        if (!_aot_mysql_write_packet($this->mysqlStream, $payload, 0)) {
+            return $this->fail('HY000', $stmt->mysqlPrepared ? 'MySQL statement execute write failed' : 'MySQL query write failed');
         }
         $packet = _aot_mysql_read_packet($this->mysqlStream);
         if ($packet === false || $packet['payload'] === '') return $this->fail('HY000', 'MySQL query returned an incomplete response');
@@ -1044,6 +1353,7 @@ class PDO {
         }
         $columns = [];
         $columnTypes = [];
+        $columnFlags = [];
         for ($columnIndex = 0; $columnIndex < $columnCount; $columnIndex = $columnIndex + 1) {
             $columnPacket = _aot_mysql_read_packet($this->mysqlStream);
             if ($columnPacket === false) return $this->fail('HY000', 'Incomplete MySQL column metadata');
@@ -1060,6 +1370,9 @@ class PDO {
             $columnTypes[] = $fixedLength !== null && $typeOffset < strlen($columnData)
                 ? ord($columnData[$typeOffset])
                 : 253;
+            $columnFlags[] = $fixedLength !== null && $typeOffset + 2 < strlen($columnData)
+                ? ord($columnData[$typeOffset + 1]) | (ord($columnData[$typeOffset + 2]) << 8)
+                : 0;
         }
         $terminator = _aot_mysql_read_packet($this->mysqlStream);
         if ($terminator === false) return $this->fail('HY000', 'Missing MySQL column metadata terminator');
@@ -1076,17 +1389,44 @@ class PDO {
                 $atEnd = true;
                 continue;
             }
-            $rowPos = 0;
             $values = [];
-            for ($columnIndex = 0; $columnIndex < $columnCount; $columnIndex = $columnIndex + 1) {
-                $value = _aot_mysql_read_lenenc_string($rowData, $rowPos);
-                if ($value === false) return $this->fail('HY000', 'Malformed MySQL row packet');
-                if ($value !== null && (!isset($this->attrs[self::ATTR_STRINGIFY_FETCHES]) || !$this->attrs[self::ATTR_STRINGIFY_FETCHES])) {
-                    $type = $columnTypes[$columnIndex];
-                    if (in_array($type, [1, 2, 3, 8, 9, 13], true)) $value = intval($value);
-                    elseif (in_array($type, [4, 5, 246], true) && is_numeric($value)) $value = floatval($value);
+            if ($binaryRows) {
+                $rowPos = 1;
+                $bitmapLength = intdiv($columnCount + 9, 8);
+                if (ord($rowData[0]) !== 0 || $rowPos + $bitmapLength > strlen($rowData)) {
+                    return $this->fail('HY000', 'Malformed MySQL binary row packet');
                 }
-                $values[] = $value;
+                $nullBitmap = substr($rowData, $rowPos, $bitmapLength);
+                $rowPos += $bitmapLength;
+                for ($columnIndex = 0; $columnIndex < $columnCount; $columnIndex++) {
+                    $nullByte = intdiv($columnIndex + 2, 8);
+                    $nullBit = ($columnIndex + 2) % 8;
+                    if ((ord($nullBitmap[$nullByte]) & (1 << $nullBit)) !== 0) {
+                        $value = null;
+                    } else {
+                        $value = $this->mysqlBinaryValue(
+                            $rowData,
+                            $rowPos,
+                            $columnTypes[$columnIndex],
+                            $columnFlags[$columnIndex]
+                        );
+                        if ($value === false) return $this->fail('HY000', 'Malformed MySQL binary column value');
+                    }
+                    if ($value !== null && !empty($this->attrs[self::ATTR_STRINGIFY_FETCHES])) $value = '' . $value;
+                    $values[] = $value;
+                }
+            } else {
+                $rowPos = 0;
+                for ($columnIndex = 0; $columnIndex < $columnCount; $columnIndex++) {
+                    $value = _aot_mysql_read_lenenc_string($rowData, $rowPos);
+                    if ($value === false) return $this->fail('HY000', 'Malformed MySQL row packet');
+                    if ($value !== null && (!isset($this->attrs[self::ATTR_STRINGIFY_FETCHES]) || !$this->attrs[self::ATTR_STRINGIFY_FETCHES])) {
+                        $type = $columnTypes[$columnIndex];
+                        if (in_array($type, [1, 2, 3, 8, 9, 13], true)) $value = intval($value);
+                        elseif (in_array($type, [4, 5, 246], true) && is_numeric($value)) $value = floatval($value);
+                    }
+                    $values[] = $value;
+                }
             }
             $row = [];
             foreach ($columns as $columnIndex => $columnName) $row[$columnName] = $values[$columnIndex];
@@ -1143,7 +1483,15 @@ class PDO {
     }
 
     function prepare($sql) {
-        return new PDOStatement($this, $sql);
+        $stmt = new PDOStatement($this, $sql);
+        if ($this->driver === 'mysql') {
+            if (!$this->mysqlPrepareStatement($stmt)) {
+                $stmt->errorCodeValue = $this->errorCodeValue;
+                $stmt->errorInfoValue = $this->errorInfoValue;
+                return false;
+            }
+        }
+        return $stmt;
     }
 
     function query($sql) {

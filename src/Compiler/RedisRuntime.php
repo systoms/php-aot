@@ -582,6 +582,388 @@ class Redis {
         return false;
     }
 }
+
+function _aot_redis_endpoint($endpoint) {
+    $value = '' . $endpoint;
+    if (strpos($value, '://') !== false) $value = substr($value, strpos($value, '://') + 3);
+    $colon = strrpos($value, ':');
+    if ($colon === false) return ['host' => $value, 'port' => 6379, 'endpoint' => $value . ':6379'];
+    $host = substr($value, 0, $colon);
+    $port = intval(substr($value, $colon + 1));
+    if ($host === '' || $port < 1 || $port > 65535) return false;
+    return ['host' => $host, 'port' => $port, 'endpoint' => $host . ':' . $port];
+}
+
+function _aot_redis_crc16($value) {
+    $crc = 0;
+    for ($i = 0; $i < strlen($value); $i++) {
+        $crc = $crc ^ (ord($value[$i]) << 8);
+        for ($bit = 0; $bit < 8; $bit++) {
+            if (($crc & 32768) !== 0) $crc = (($crc << 1) ^ 4129) & 65535;
+            else $crc = ($crc << 1) & 65535;
+        }
+    }
+    return $crc;
+}
+
+function _aot_redis_key_tag($key) {
+    $start = strpos($key, '{');
+    if ($start === false) return $key;
+    $end = strpos($key, '}', $start + 1);
+    if ($end === false || $end === $start + 1) return $key;
+    return substr($key, $start + 1, $end - $start - 1);
+}
+
+class RedisCluster {
+    public $name = null;
+    public $timeout = 0.0;
+    public $readTimeout = 0.0;
+    public $persistent = false;
+    public $authValue = null;
+    public $lastErrorValue = '';
+    public $options = [];
+    private $seedEndpoints = [];
+    private $nodes = [];
+    private $slotOwners = [];
+
+    function __construct($name, $seeds, $timeout = 0.0, $readTimeout = 0.0, $persistent = false, $auth = null, $context = null) {
+        $this->name = $name;
+        $this->timeout = floatval($timeout);
+        $this->readTimeout = floatval($readTimeout);
+        $this->persistent = $persistent ? true : false;
+        $this->authValue = $auth;
+        $seeds = is_array($seeds) ? $seeds : [$seeds];
+        foreach ($seeds as $seed) {
+            $parsed = _aot_redis_endpoint($seed);
+            if ($parsed !== false) $this->seedEndpoints[] = $parsed['endpoint'];
+        }
+        if (count($this->seedEndpoints) === 0) throw new RedisException('RedisCluster requires at least one valid seed');
+    }
+
+    function getNode($endpoint) {
+        $parsed = _aot_redis_endpoint($endpoint);
+        if ($parsed === false) return false;
+        $key = $parsed['endpoint'];
+        if (isset($this->nodes[$key])) return $this->nodes[$key];
+        $node = new Redis();
+        $connect = $this->persistent ? 'pconnect' : 'connect';
+        if (!$node->$connect($parsed['host'], $parsed['port'], $this->timeout, null, 0, $this->readTimeout)) {
+            $this->lastErrorValue = '' . $node->getLastError();
+            return false;
+        }
+        if ($this->authValue !== null && !$node->auth($this->authValue)) {
+            $this->lastErrorValue = '' . $node->getLastError();
+            $node->close();
+            return false;
+        }
+        foreach ($this->options as $option => $value) $node->setOption($option, $value);
+        $this->nodes[$key] = $node;
+        return $node;
+    }
+
+    function refreshSlots() {
+        foreach ($this->seedEndpoints as $seed) {
+            $node = $this->getNode($seed);
+            if ($node === false) continue;
+            $ranges = $node->rawCommand('CLUSTER', 'SLOTS');
+            if (!is_array($ranges)) {
+                $this->lastErrorValue = '' . $node->getLastError();
+                continue;
+            }
+            foreach ($ranges as $range) {
+                if (!is_array($range) || count($range) < 3 || !is_array($range[2]) || count($range[2]) < 2) continue;
+                $host = '' . $range[2][0];
+                if ($host === '') $host = $node->getHost();
+                $endpoint = $host . ':' . intval($range[2][1]);
+                $start = max(0, intval($range[0]));
+                $end = min(16383, intval($range[1]));
+                for ($slot = $start; $slot <= $end; $slot++) $this->slotOwners[$slot] = $endpoint;
+            }
+            if (count($this->slotOwners) > 0) return true;
+        }
+        return false;
+    }
+
+    function slotForKey($key) {
+        return _aot_redis_crc16(_aot_redis_key_tag('' . $key)) % 16384;
+    }
+
+    function getNodeBySlot($slot) {
+        $slot = intval($slot);
+        if (!isset($this->slotOwners[$slot])) $this->refreshSlots();
+        if (isset($this->slotOwners[$slot])) return $this->getNode($this->slotOwners[$slot]);
+        return $this->getNode($this->seedEndpoints[0]);
+    }
+
+    function getNodeByKey($key) { return $this->getNodeBySlot($this->slotForKey($key)); }
+    function getSlot($key) { return $this->slotForKey($key); }
+    function getNodes() {
+        if (count($this->slotOwners) === 0) $this->refreshSlots();
+        foreach ($this->seedEndpoints as $seed) $this->getNode($seed);
+        foreach ($this->slotOwners as $endpoint) $this->getNode($endpoint);
+        return array_values($this->nodes);
+    }
+    function getLastError() { return $this->lastErrorValue === '' ? false : $this->lastErrorValue; }
+    function clearLastError() { $this->lastErrorValue = ''; return true; }
+    function getOption($option) { return isset($this->options[$option]) ? $this->options[$option] : false; }
+    function setOption($option, $value) {
+        $this->options[$option] = $value;
+        foreach ($this->nodes as $node) $node->setOption($option, $value);
+        return true;
+    }
+    function close() {
+        foreach ($this->nodes as $node) $node->close();
+        $this->nodes = [];
+        return true;
+    }
+    function __destruct() { $this->close(); }
+
+    function commandKey($method, $args) {
+        $name = strtolower('' . $method);
+        if ($name === 'eval' || $name === 'evalsha') {
+            if (isset($args[1]) && is_array($args[1]) && count($args[1]) > 0) return $args[1][0];
+            return null;
+        }
+        if ($name === 'publish' || $name === 'pubsub' || $name === 'ping' || $name === 'info' ||
+            $name === 'dbsize' || $name === 'flushdb' || $name === 'flushall' || $name === 'script' ||
+            $name === 'time' || $name === 'lastsave' || $name === 'role') return null;
+        if (!isset($args[0])) return null;
+        if (is_array($args[0])) return count($args[0]) > 0 ? $args[0][0] : null;
+        return $args[0];
+    }
+
+    function __call($method, $args) {
+        $key = $this->commandKey($method, $args);
+        $node = $key === null ? $this->getNode($this->seedEndpoints[0]) : $this->getNodeByKey($key);
+        if ($node === false) return false;
+        $reply = $node->$method(...$args);
+        if ($reply !== false) {
+            $this->lastErrorValue = '';
+            return $reply;
+        }
+        $error = $node->getLastError();
+        if (!is_string($error) || preg_match('/^(MOVED|ASK) ([0-9]+) ([^ ]+)$/', $error, $matches) !== 1) {
+            $this->lastErrorValue = is_string($error) ? $error : '';
+            return false;
+        }
+        $redirect = _aot_redis_endpoint($matches[3]);
+        if ($redirect === false) { $this->lastErrorValue = 'Invalid Redis cluster redirect'; return false; }
+        $this->lastErrorValue = '';
+        if (strtoupper($matches[1]) === 'MOVED') $this->slotOwners[intval($matches[2])] = $redirect['endpoint'];
+        $target = $this->getNode($redirect['endpoint']);
+        if ($target === false) return false;
+        if (strtoupper($matches[1]) === 'ASK' && $target->rawCommand('ASKING') !== 'OK') return false;
+        $reply = $target->$method(...$args);
+        if ($reply === false) $this->lastErrorValue = '' . $target->getLastError();
+        return $reply;
+    }
+}
+
+class RedisArray {
+    public $options = [];
+    public $lastErrorValue = '';
+    private $hosts = [];
+    private $instances = [];
+    private $timeout = 0.0;
+    private $readTimeout = 0.0;
+    private $persistent = false;
+    private $authValue = null;
+
+    function __construct($hosts, $options = []) {
+        if (!is_array($hosts) || count($hosts) === 0) throw new RedisException('RedisArray requires at least one host');
+        $this->hosts = array_values($hosts);
+        $this->options = is_array($options) ? $options : [];
+        $this->timeout = isset($this->options['connect_timeout']) ? floatval($this->options['connect_timeout']) : 0.0;
+        $this->readTimeout = isset($this->options['read_timeout']) ? floatval($this->options['read_timeout']) : 0.0;
+        $this->persistent = !empty($this->options['persistent']);
+        $this->authValue = isset($this->options['auth']) ? $this->options['auth'] :
+            (isset($this->options['password']) ? $this->options['password'] : null);
+    }
+
+    function hostIndex($key) {
+        $tag = _aot_redis_key_tag('' . $key);
+        return abs(crc32($tag)) % count($this->hosts);
+    }
+
+    function hostForKey($key) { return $this->hosts[$this->hostIndex($key)]; }
+    function getHostByKey($key) { return $this->hostForKey($key); }
+    function getHosts() { return $this->hosts; }
+    function getDistributors() { return ['crc32']; }
+    function getOption($name) { return isset($this->options[$name]) ? $this->options[$name] : false; }
+    function setOption($name, $value) {
+        $this->options[$name] = $value;
+        foreach ($this->instances as $node) $node->setOption($name, $value);
+        return true;
+    }
+    function getLastError() { return $this->lastErrorValue === '' ? false : $this->lastErrorValue; }
+    function clearLastError() { $this->lastErrorValue = ''; return true; }
+
+    function getInstance($key) {
+        return $this->getInstanceForIndex($this->hostIndex($key));
+    }
+    function getInstanceForIndex($index) {
+        $index = intval($index);
+        if (isset($this->instances[$index])) return $this->instances[$index];
+        $parsed = _aot_redis_endpoint($this->hosts[$index]);
+        if ($parsed === false) { $this->lastErrorValue = 'Invalid RedisArray host'; return false; }
+        $node = new Redis();
+        $connect = $this->persistent ? 'pconnect' : 'connect';
+        if (!$node->$connect($parsed['host'], $parsed['port'], $this->timeout, null, 0, $this->readTimeout)) {
+            $this->lastErrorValue = '' . $node->getLastError();
+            return false;
+        }
+        if ($this->authValue !== null && !$node->auth($this->authValue)) {
+            $this->lastErrorValue = '' . $node->getLastError();
+            $node->close();
+            return false;
+        }
+        if (isset($this->options['database'])) $node->select(intval($this->options['database']));
+        if (isset($this->options['key_prefix'])) $node->setOption(Redis::OPT_PREFIX, $this->options['key_prefix']);
+        if (isset($this->options['serializer'])) $node->setOption(Redis::OPT_SERIALIZER, $this->options['serializer']);
+        $this->instances[$index] = $node;
+        return $node;
+    }
+
+    function close() {
+        foreach ($this->instances as $node) $node->close();
+        $this->instances = [];
+        return true;
+    }
+    function __destruct() { $this->close(); }
+
+    function mGet($keys) {
+        if (!is_array($keys)) return false;
+        $out = [];
+        foreach ($keys as $index => $key) {
+            $node = $this->getInstance($key);
+            if ($node === false) return false;
+            $out[$index] = $node->get($key);
+        }
+        ksort($out);
+        return array_values($out);
+    }
+    function del(...$keys) {
+        if (count($keys) === 1 && is_array($keys[0])) $keys = $keys[0];
+        $groups = [];
+        foreach ($keys as $key) {
+            $index = $this->hostIndex($key);
+            if (!isset($groups[$index])) $groups[$index] = [];
+            $groups[$index][] = $key;
+        }
+        $deleted = 0;
+        foreach ($groups as $index => $group) {
+            $node = $this->getInstance($group[0]);
+            if ($node === false) return false;
+            $deleted += $node->del(...$group);
+        }
+        return $deleted;
+    }
+    function delete(...$keys) { return $this->del(...$keys); }
+    function select($database) {
+        for ($index = 0; $index < count($this->hosts); $index++) {
+            $node = $this->getInstanceForIndex($index);
+            if ($node === false || !$node->select($database)) return false;
+        }
+        return true;
+    }
+    function __call($method, $args) {
+        if (strtolower('' . $method) === 'rawcommand' && isset($args[1])) {
+            $node = $this->getInstance($args[1]);
+        } elseif (!isset($args[0])) {
+            $node = $this->getInstance('__redis_array_default');
+        } else {
+            $key = is_array($args[0]) ? (count($args[0]) > 0 ? $args[0][0] : '__redis_array_default') : $args[0];
+            $node = $this->getInstance($key);
+        }
+        if ($node === false) return false;
+        $reply = $node->$method(...$args);
+        $this->lastErrorValue = $reply === false ? ('' . $node->getLastError()) : '';
+        return $reply;
+    }
+}
+
+class RedisSentinel {
+    public $host = '127.0.0.1';
+    public $port = 26379;
+    public $timeout = 0.0;
+    public $readTimeout = 0.0;
+    public $persistent = false;
+    public $retryInterval = 0;
+    public $authValue = null;
+    public $lastErrorValue = '';
+    private $masterAuth = null;
+
+    function __construct($host = '127.0.0.1', $port = 26379, $timeout = 0.0, $readTimeout = 0.0, $persistent = false, $retryInterval = 0, $auth = null, $context = null) {
+        if (is_array($host)) {
+            $options = $host;
+            $this->host = isset($options['host']) ? '' . $options['host'] : '127.0.0.1';
+            $this->port = isset($options['port']) ? intval($options['port']) : 26379;
+            $this->timeout = isset($options['timeout']) ? floatval($options['timeout']) : 0.0;
+            $this->readTimeout = isset($options['read_timeout']) ? floatval($options['read_timeout']) : 0.0;
+            $this->authValue = isset($options['auth']) ? $options['auth'] : null;
+            $this->masterAuth = isset($options['master_auth']) ? $options['master_auth'] : null;
+        } else {
+            $this->host = '' . $host;
+            $this->port = intval($port);
+            $this->timeout = floatval($timeout);
+            $this->readTimeout = floatval($readTimeout);
+            $this->persistent = $persistent ? true : false;
+            $this->retryInterval = intval($retryInterval);
+            $this->authValue = $auth;
+        }
+    }
+
+    function sentinelCommand($args) {
+        $node = new Redis();
+        $connect = $this->persistent ? 'pconnect' : 'connect';
+        if (!$node->$connect($this->host, $this->port, $this->timeout, null, $this->retryInterval, $this->readTimeout)) {
+            $this->lastErrorValue = '' . $node->getLastError();
+            return false;
+        }
+        if ($this->authValue !== null && !$node->auth($this->authValue)) {
+            $this->lastErrorValue = '' . $node->getLastError();
+            $node->close();
+            return false;
+        }
+        $reply = $node->rawCommand('SENTINEL', ...$args);
+        $this->lastErrorValue = $reply === false ? ('' . $node->getLastError()) : '';
+        $node->close();
+        return $reply;
+    }
+    function getMasterAddrByName($service) {
+        $reply = $this->sentinelCommand(['GET-MASTER-ADDR-BY-NAME', $service]);
+        if (!is_array($reply) || count($reply) < 2) return false;
+        return ['' . $reply[0], intval($reply[1])];
+    }
+    function master($service) {
+        $address = $this->getMasterAddrByName($service);
+        if ($address === false) return false;
+        $node = new Redis();
+        $connect = $this->persistent ? 'pconnect' : 'connect';
+        if (!$node->$connect($address[0], $address[1], $this->timeout, null, 0, $this->readTimeout)) {
+            $this->lastErrorValue = '' . $node->getLastError();
+            return false;
+        }
+        if ($this->masterAuth !== null && !$node->auth($this->masterAuth)) return false;
+        return $node;
+    }
+    function getMaster($service) { return $this->master($service); }
+    function getSlaves($service) { return $this->sentinelCommand(['SLAVES', $service]); }
+    function slaves($service) { return $this->getSlaves($service); }
+    function getSentinels($service) { return $this->sentinelCommand(['SENTINELS', $service]); }
+    function sentinels($service) { return $this->getSentinels($service); }
+    function failover($service) { return $this->sentinelCommand(['FAILOVER', $service]) === 'OK'; }
+    function reset($pattern) { return $this->sentinelCommand(['RESET', $pattern]); }
+    function monitor($name, $host, $port, $quorum) {
+        return $this->sentinelCommand(['MONITOR', $name, $host, intval($port), intval($quorum)]) === 'OK';
+    }
+    function remove($name) { return $this->sentinelCommand(['REMOVE', $name]) === 'OK'; }
+    function isMasterDownByAddr($ip, $port, $quorum, $runId = '') {
+        return $this->sentinelCommand(['IS-MASTER-DOWN-BY-ADDR', $ip, intval($port), intval($quorum), $runId]);
+    }
+    function getLastError() { return $this->lastErrorValue === '' ? false : $this->lastErrorValue; }
+    function ping() { return $this->sentinelCommand(['PING']) === 'PONG'; }
+}
 AOT_REDIS;
     }
 }

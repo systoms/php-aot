@@ -43,6 +43,7 @@ function columnPacket($table, $name, $type, $length)
         pack('v', 0) . chr(0) . pack('v', 0);
 }
 
+$preparedMode = ($argv[2] ?? '') === 'prepared';
 if (($argv[2] ?? '') === 'unix') {
     $socketPath = $argv[3];
     @unlink($socketPath);
@@ -109,6 +110,41 @@ while (true) {
     $request = readPacket($client);
     if ($request === false) break;
     $payload = $request['payload'];
+    if ($preparedMode && $payload !== '' && ord($payload[0]) === 22) {
+        if (substr($payload, 1) !== "SELECT id, label, score FROM demo WHERE id = ? AND label = ? AND ? IS NULL AND note = ':ignored' /* ? */") exit(12);
+        $statementId = 41;
+        $prepareOk = "\0" . pack('V', $statementId) . pack('v', 3) . pack('v', 3) . "\0" . pack('v', 0);
+        writePacket($client, $prepareOk, 1);
+        writePacket($client, columnPacket('', 'id', 3, 11), 2);
+        writePacket($client, columnPacket('', 'label', 253, 32), 3);
+        writePacket($client, columnPacket('', 'optional', 253, 32), 4);
+        writePacket($client, "\xfe\0\0\x02\0", 5);
+        writePacket($client, columnPacket('demo', 'id', 3, 11), 6);
+        writePacket($client, columnPacket('demo', 'label', 253, 32), 7);
+        writePacket($client, columnPacket('demo', 'score', 4, 4), 8);
+        writePacket($client, "\xfe\0\0\x02\0", 9);
+        continue;
+    }
+    if ($preparedMode && $payload !== '' && ord($payload[0]) === 23) {
+        if (strlen($payload) < 32 || unpack('V', substr($payload, 1, 4))[1] !== 41 ||
+            ord($payload[5]) !== 0 || unpack('V', substr($payload, 6, 4))[1] !== 1 ||
+            ord($payload[10]) !== 4 || ord($payload[11]) !== 1 ||
+            ord($payload[12]) !== 8 || ord($payload[13]) !== 0 ||
+            ord($payload[14]) !== 253 || ord($payload[15]) !== 0 ||
+            ord($payload[16]) !== 6 || ord($payload[17]) !== 0 ||
+            unpack('P', substr($payload, 18, 8))[1] !== 7 ||
+            substr($payload, 26, 6) !== lenencString('seven')) exit(13);
+        writePacket($client, chr(3), 1);
+        writePacket($client, columnPacket('demo', 'id', 3, 11), 2);
+        writePacket($client, columnPacket('demo', 'label', 253, 32), 3);
+        writePacket($client, columnPacket('demo', 'score', 4, 4), 4);
+        writePacket($client, "\xfe\0\0\x02\0", 5);
+        $binaryRow = "\0\0" . pack('V', 7) . lenencString('seven') . pack('g', 1.5);
+        writePacket($client, $binaryRow, 6);
+        writePacket($client, "\xfe\0\0\x02\0", 7);
+        continue;
+    }
+    if ($payload !== '' && ord($payload[0]) === 25) continue;
     if ($payload === '' || ord($payload[0]) !== 3) exit(4);
     $sql = trim(substr($payload, 1));
     if (stripos($sql, 'SELECT id, label FROM demo WHERE id = 7') === 0) {

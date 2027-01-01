@@ -14967,12 +14967,33 @@ $redis->close();
 SRC
 , 'connect=T|ping=T|incr=2|get=2|del=1|missing=NULL|multi=OK:committed|pipeline=OK:ready', 0],
 
+'redis_cluster_array_sentinel' => [<<<'SRC'
+<?php
+$args = argv();
+$endpoint = '127.0.0.1:' . intval($args[1]);
+$cluster = new RedisCluster('test', [$endpoint]);
+$cluster->set('cluster:{same}:key', 'value');
+$clusterValue = $cluster->get('cluster:{same}:key');
+$sameSlot = $cluster->getSlot('left{same}') === $cluster->getSlot('right{same}');
+$cluster->close();
+$array = new RedisArray([$endpoint]);
+$array->set('array-key', 'ready');
+$arrayValue = $array->get('array-key');
+$array->close();
+$sentinel = new RedisSentinel('127.0.0.1', intval($args[1]));
+$master = $sentinel->getMasterAddrByName('service');
+echo 'cluster=' . ($clusterValue === 'value' ? 'T' : 'F') . ':' . $clusterValue .
+    '|slot=' . ($sameSlot ? 'T' : 'F') .
+    '|array=' . ($arrayValue === 'ready' ? 'T' : 'F') . ':' . $arrayValue .
+    '|sentinel=' . $master[0] . ':' . $master[1];
+SRC
+, 'cluster=T:value|slot=T|array=T:ready|sentinel=127.0.0.1:__PORT__', 0],
+
 'pdo_mysql_wire_protocol' => [<<<'SRC'
 <?php
 $args = argv();
 $db = new PDO('mysql:host=127.0.0.1;port=' . intval($args[1]) . ';dbname=app;charset=utf8mb4', 'user', 'secret');
-$stmt = $db->prepare('SELECT id, label FROM demo WHERE id = ?');
-$stmt->execute([7]);
+$stmt = $db->query('SELECT id, label FROM demo WHERE id = 7');
 $row = $stmt->fetch(PDO::FETCH_ASSOC);
 echo 'driver=' . $db->getAttribute(PDO::ATTR_DRIVER_NAME) . '|';
 echo 'rows=' . $stmt->rowCount() . '|id=' . $row['id'] . ':' . gettype($row['id']) . '|label=' . $row['label'] . '|';
@@ -14980,6 +15001,19 @@ echo 'tx=' . ($db->beginTransaction() && $db->inTransaction() ? 'T' : 'F') . ':'
 echo ($db->commit() && !$db->inTransaction() ? 'T' : 'F');
 SRC
 , 'driver=mysql|rows=1|id=7:integer|label=seven|tx=T:T', 0],
+
+'pdo_mysql_binary_prepared' => [<<<'SRC'
+<?php
+$args = argv();
+$db = new PDO('mysql:host=127.0.0.1;port=' . intval($args[1]) . ';dbname=app;charset=utf8mb4', 'user', 'secret');
+$stmt = $db->prepare("SELECT id, label, score FROM demo WHERE id = :id AND label = :label AND :optional IS NULL AND note = ':ignored' /* ? */");
+if ($stmt === false) { echo 'prepare=failed'; return; }
+$stmt->execute(['id' => 7, 'label' => 'seven', 'optional' => null]);
+$row = $stmt->fetch(PDO::FETCH_ASSOC);
+echo 'id=' . $row['id'] . ':' . gettype($row['id']) . '|label=' . $row['label'] .
+    '|score=' . $row['score'] . ':' . gettype($row['score']);
+SRC
+, 'id=7:integer|label=seven|score=1.5:double', 0],
 
 'pdo_mysql_unix_socket' => [<<<'SRC'
 <?php
@@ -15012,6 +15046,14 @@ echo 'length=' . bin2hex($encoded) . ':' . $decoded . ':' . $position . '|';
 echo 'native=' . $native . '|sql=' . $sql;
 SRC
 , "length=fcfc00:252:3|native=1957dce2724282e018f40d905824cb6361f88d41|sql=SELECT CONVERT(X'4f275265696c6c79' USING utf8mb4), ':ignored', NULL, `?` # :ignored\n", 0],
+
+'unpack_ieee_float' => [<<<'SRC'
+<?php
+$single = unpack('g', "\0\0\xc0\x3f")[1];
+$double = unpack('e', "\0\0\0\0\0\0\xf8\x3f")[1];
+echo $single, ':', $double;
+SRC
+, '1.5:1.5', 0],
 
 'pdo_mysql_connection_refusal' => [<<<'SRC'
 <?php
@@ -15657,9 +15699,9 @@ foreach ($tests as $name => $testCase) {
         if (file_put_contents($exe, $binary) !== strlen($binary)) {
             throw new \RuntimeException("could not write executable {$exe}");
         }
-        $mockServerFixture = $name === 'redis_wire_protocol'
+        $mockServerFixture = in_array($name, ['redis_wire_protocol', 'redis_cluster_array_sentinel'], true)
             ? __DIR__ . '/fixtures/redis_mock_server.php'
-            : (in_array($name, ['pdo_mysql_wire_protocol', 'pdo_mysql_unix_socket', 'pdo_mysql_caching_sha2_full_auth'], true)
+            : (in_array($name, ['pdo_mysql_wire_protocol', 'pdo_mysql_binary_prepared', 'pdo_mysql_unix_socket', 'pdo_mysql_caching_sha2_full_auth'], true)
                 ? __DIR__ . '/fixtures/mysql_mock_server.php' : null);
         if ($mockServerFixture !== null) {
             $serverOut = $dir . '/mock_' . $name . '.out';
@@ -15672,8 +15714,12 @@ foreach ($tests as $name => $testCase) {
             if ($unixMockServer) {
                 $serverCommand[] = 'unix';
                 $serverCommand[] = $mockSocketFile;
+            } elseif ($name === 'redis_cluster_array_sentinel') {
+                $serverCommand[] = 'clients';
             } elseif ($name === 'pdo_mysql_caching_sha2_full_auth') {
                 $serverCommand[] = 'sha2';
+            } elseif ($name === 'pdo_mysql_binary_prepared') {
+                $serverCommand[] = 'prepared';
             }
             $mockServer = proc_open(
                 $serverCommand,
@@ -15699,6 +15745,9 @@ foreach ($tests as $name => $testCase) {
                 $serverFailure = $serverErr !== null && is_file($serverErr) ? file_get_contents($serverErr) : '';
                 throw new \RuntimeException('protocol test server exited with code ' . $serverExit . ': ' . $serverFailure);
             }
+        }
+        if ($name === 'redis_cluster_array_sentinel' && is_file($mockPortFile)) {
+            $expectOut = str_replace('__PORT__', trim(file_get_contents($mockPortFile)), $expectOut);
         }
         if ($r['out'] === $expectOut && $r['code'] === $expectCode) {
             echo "PASS  {$name}\n";
