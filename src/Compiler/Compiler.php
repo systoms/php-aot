@@ -17978,14 +17978,15 @@ AOT_SPL_SRC;
         $embeddedStdlib = null;
         $embeddedRuntimeSource = null;
         if (strpos($path, 'AsyncRuntime.php') !== false
-            || strpos($path, 'ThreadRuntime.php') !== false) {
+            || strpos($path, 'ThreadRuntime.php') !== false
+            || strpos($path, 'RedisRuntime.php') !== false) {
             // The self-hosted parser currently tokenizes long runtime nowdocs
             // but drops their literal AST value. Parse a short placeholder and
             // restore the exact source string before compiling the included
             // class, just as we do for Stdlib::SOURCE below.
             $runtimeLabel = strpos($path, 'AsyncRuntime.php') !== false
                 ? 'AOT_ASYNC'
-                : 'AOT_THREAD';
+                : (strpos($path, 'ThreadRuntime.php') !== false ? 'AOT_THREAD' : 'AOT_REDIS');
             $marker = "<<<'" . $runtimeLabel . "'\n";
             $markerPos = strpos($code, $marker);
             if ($markerPos !== false) {
