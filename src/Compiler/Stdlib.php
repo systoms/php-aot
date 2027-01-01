@@ -18691,11 +18691,217 @@ function _aot_x509_analyze($der) {
         $nid = $alg[2];
         $dig = $alg[3];
     }
+    $extensions = ['san_dns' => [], 'san_ip' => [], 'is_ca' => null, 'path_len' => null,
+        'key_usage' => null, 'eku' => [], 'unknown_critical' => false];
+    for ($extIndex = $idx + 6; $extIndex < count($tbs); $extIndex++) {
+        if ($tbs[$extIndex][0] === 0xA3) {
+            $parsedExtensions = _aot_x509_parse_extensions($tbs[$extIndex][1]);
+            if ($parsedExtensions === null) return null;
+            $extensions = $parsedExtensions;
+        }
+    }
     return ['version' => $version, 'serial' => $serial, 'issuer' => $issuer, 'subject' => $subject,
+        'issuerDer' => $tbs[$idx + 2][1], 'subjectDer' => $tbs[$idx + 4][1], 'extensions' => $extensions,
         'notBefore' => $nb[0], 'notBeforeTs' => $nb[1], 'notAfter' => $na[0], 'notAfterTs' => $na[1],
         'sigSn' => $sn, 'sigLn' => $ln, 'sigNid' => $nid, 'sigAlg' => $dig,
         'tbsDer' => $tbsRaw, 'sig' => substr($sigBit, 1), 'n' => $pub['n'], 'e' => $pub['e']];
 }
+function _aot_x509_parse_extensions($explicitContent) {
+    $wrapper = _aot_der_read($explicitContent, 0);
+    if ($wrapper === null || $wrapper[0] !== 0x30 || $wrapper[2] !== strlen($explicitContent)) return null;
+    $items = _aot_der_children($wrapper[1]);
+    if ($items === null) return null;
+    $out = [
+        'san_dns' => [], 'san_ip' => [], 'is_ca' => null, 'path_len' => null,
+        'key_usage' => null, 'eku' => [], 'unknown_critical' => false,
+    ];
+    $seen = [];
+    foreach ($items as $item) {
+        if ($item[0] !== 0x30) return null;
+        $parts = _aot_der_children($item[1]);
+        if ($parts === null || (count($parts) !== 2 && count($parts) !== 3) ||
+            $parts[0][0] !== 0x06) return null;
+        $oid = _aot_der_oid_string($parts[0][1]);
+        if (isset($seen[$oid])) return null;
+        $seen[$oid] = true;
+        $critical = false;
+        $valueIndex = 1;
+        if (isset($parts[1]) && $parts[1][0] === 0x01) {
+            if (strlen($parts[1][1]) !== 1) return null;
+            $critical = ord($parts[1][1]) !== 0;
+            $valueIndex = 2;
+        }
+        if (!isset($parts[$valueIndex]) || $parts[$valueIndex][0] !== 0x04) return null;
+        $inner = $parts[$valueIndex][1];
+        $decoded = _aot_der_read($inner, 0);
+        if ($decoded === null || $decoded[2] !== strlen($inner)) return null;
+        if ($oid === '2.5.29.17') {
+            if ($decoded[0] !== 0x30) return null;
+            $names = _aot_der_children($decoded[1]);
+            if ($names === null) return null;
+            foreach ($names as $name) {
+                if ($name[0] === 0x82) {
+                    if (!_aot_tls13_valid_server_name($name[1]) &&
+                        !(strlen($name[1]) > 2 && substr($name[1], 0, 2) === '*.' &&
+                        _aot_tls13_valid_server_name(substr($name[1], 2)))) return null;
+                    $out['san_dns'][] = strtolower($name[1]);
+                } elseif ($name[0] === 0x87) {
+                    if (strlen($name[1]) !== 4 && strlen($name[1]) !== 16) return null;
+                    $out['san_ip'][] = $name[1];
+                }
+            }
+        } elseif ($oid === '2.5.29.19') {
+            if ($decoded[0] !== 0x30) return null;
+            $constraints = _aot_der_children($decoded[1]);
+            if ($constraints === null || count($constraints) > 2) return null;
+            $out['is_ca'] = false;
+            if (isset($constraints[0])) {
+                if ($constraints[0][0] === 0x01 && strlen($constraints[0][1]) === 1) {
+                    $out['is_ca'] = ord($constraints[0][1]) !== 0;
+                    if (isset($constraints[1])) {
+                        if ($constraints[1][0] !== 0x02) return null;
+                        $out['path_len'] = _aot_der_int_small($constraints[1][1]);
+                    }
+                } elseif ($constraints[0][0] === 0x02) {
+                    $out['path_len'] = _aot_der_int_small($constraints[0][1]);
+                } else {
+                    return null;
+                }
+            }
+        } elseif ($oid === '2.5.29.15') {
+            if ($decoded[0] !== 0x03 || strlen($decoded[1]) < 2 ||
+                ord($decoded[1][0]) > 7) return null;
+            $bits = substr($decoded[1], 1);
+            $out['key_usage'] = [
+                'digital_signature' => (ord($bits[0]) & 0x80) !== 0,
+                'key_cert_sign' => (ord($bits[0]) & 0x04) !== 0,
+            ];
+        } elseif ($oid === '2.5.29.37') {
+            if ($decoded[0] !== 0x30) return null;
+            $usages = _aot_der_children($decoded[1]);
+            if ($usages === null) return null;
+            foreach ($usages as $usage) {
+                if ($usage[0] !== 0x06) return null;
+                $out['eku'][] = _aot_der_oid_string($usage[1]);
+            }
+        } elseif ($critical) {
+            $out['unknown_critical'] = true;
+        }
+    }
+    return $out;
+}
+function _aot_x509_dns_match($pattern, $hostname) {
+    $pattern = strtolower(rtrim('' . $pattern, '.'));
+    $hostname = strtolower(rtrim('' . $hostname, '.'));
+    if ($pattern === $hostname) return true;
+    if (substr($pattern, 0, 2) !== '*.') return false;
+    $suffix = substr($pattern, 2);
+    if ($suffix === '' || substr($hostname, -strlen('.' . $suffix)) !== '.' . $suffix) return false;
+    $prefix = substr($hostname, 0, strlen($hostname) - strlen('.' . $suffix));
+    return $prefix !== '' && strpos($prefix, '.') === false;
+}
+function _aot_x509_hostname_matches($extensions, $hostname) {
+    if (!is_array($extensions) || !is_string($hostname) || $hostname === '') return false;
+    $hostname = rtrim($hostname, '.');
+    if ($hostname === '' || filter_var($hostname, FILTER_VALIDATE_IP) !== false ||
+        !_aot_tls13_valid_server_name($hostname)) return false;
+    if (!isset($extensions['san_dns']) || !is_array($extensions['san_dns']) ||
+        count($extensions['san_dns']) === 0) return false;
+    foreach ($extensions['san_dns'] as $pattern) {
+        if (_aot_x509_dns_match($pattern, $hostname)) return true;
+    }
+    return false;
+}
+function _aot_x509_ip_matches($extensions, $ipAddress) {
+    if (!is_array($extensions) || !is_string($ipAddress) ||
+        filter_var($ipAddress, FILTER_VALIDATE_IP) === false ||
+        !isset($extensions['san_ip']) || !is_array($extensions['san_ip']) ||
+        !function_exists('inet_pton')) return false;
+    $packed = @inet_pton($ipAddress);
+    if (!is_string($packed)) return false;
+    foreach ($extensions['san_ip'] as $candidate) {
+        if (is_string($candidate) && strlen($candidate) === strlen($packed) &&
+            hash_equals($candidate, $packed)) return true;
+    }
+    return false;
+}
+function openssl_x509_check_host($certificate, $name, $flags = 0, &$peer_name = null) {
+    $rec = _aot_x509_get($certificate);
+    if ($rec === null || !is_string($name)) return false;
+    $peer_name = null;
+    if (!_aot_x509_hostname_matches($rec['info']['extensions'], $name)) return 0;
+    $peer_name = $name;
+    return 1;
+}
+function openssl_x509_check_ip($certificate, $ip, $flags = 0) {
+    $rec = _aot_x509_get($certificate);
+    if ($rec === null || !is_string($ip)) return false;
+    return _aot_x509_ip_matches($rec['info']['extensions'], $ip) ? 1 : 0;
+}
+function _aot_tls13_verify_certificate_chain($certificates, $trustAnchors, $hostname, $now = null) {
+    if (!is_array($certificates) || count($certificates) < 1 ||
+        !is_array($trustAnchors) || count($trustAnchors) < 1 ||
+        !is_string($hostname) || $hostname === '') return false;
+    $now = $now === null ? time() : $now;
+    if (!is_int($now) && !is_float($now)) return false;
+    $chain = [];
+    foreach ($certificates as $certificate) {
+        $record = _aot_x509_get($certificate);
+        if ($record === null) return false;
+        $info = $record['info'];
+        if ($now < $info['notBeforeTs'] || $now > $info['notAfterTs'] ||
+            !isset($info['extensions']) || !empty($info['extensions']['unknown_critical']) ||
+            $info['sigAlg'] !== 7) return false;
+        $chain[] = $record;
+    }
+    $leaf = $chain[0];
+    if (filter_var($hostname, FILTER_VALIDATE_IP) !== false) {
+        if (!_aot_x509_ip_matches($leaf['info']['extensions'], $hostname)) return false;
+    } elseif (!_aot_x509_hostname_matches($leaf['info']['extensions'], $hostname)) {
+        return false;
+    }
+    $leafUsage = $leaf['info']['extensions']['key_usage'];
+    if (is_array($leafUsage) && empty($leafUsage['digital_signature'])) return false;
+    $leafEku = $leaf['info']['extensions']['eku'];
+    if (count($leafEku) > 0 && !in_array('1.3.6.1.5.5.7.3.1', $leafEku, true)) return false;
+    $anchors = [];
+    foreach ($trustAnchors as $anchor) {
+        $record = _aot_x509_get($anchor);
+        if ($record === null) return false;
+        $anchors[] = $record;
+    }
+    $count = count($chain);
+    for ($i = 0; $i < $count; $i++) {
+        $child = $chain[$i];
+        $parent = isset($chain[$i + 1]) ? $chain[$i + 1] : null;
+        if ($parent !== null) {
+            if ($child['info']['issuerDer'] !== $parent['info']['subjectDer']) return false;
+            $parentUsage = $parent['info']['extensions']['key_usage'];
+            if ($parent['info']['extensions']['is_ca'] !== true ||
+                (is_array($parentUsage) && empty($parentUsage['key_cert_sign']))) return false;
+            if (openssl_x509_verify($child['pem'], $parent['pem']) !== 1) return false;
+            continue;
+        }
+        $trusted = false;
+        foreach ($anchors as $anchor) {
+            if ($child['der'] === $anchor['der']) {
+                $trusted = true;
+                break;
+            }
+            if ($child['info']['issuerDer'] !== $anchor['info']['subjectDer'] ||
+                $anchor['info']['extensions']['is_ca'] !== true) continue;
+            $anchorUsage = $anchor['info']['extensions']['key_usage'];
+            if (is_array($anchorUsage) && empty($anchorUsage['key_cert_sign'])) continue;
+            if (openssl_x509_verify($child['pem'], $anchor['pem']) === 1) {
+                $trusted = true;
+                break;
+            }
+        }
+        if (!$trusted) return false;
+    }
+    return true;
+}
+
 function _aot_x509_get($certificate) {
     if (is_int($certificate)) {
         $r = _aot_fs_op(1, $certificate);

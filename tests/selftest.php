@@ -15070,6 +15070,20 @@ echo bin2hex($alicePublic), '|', bin2hex($shared), '|', bin2hex($single);
 SRC
 , '8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a|4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742|c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552', 0],
 
+'tls13_certificate_name_matching' => [<<<'SRC'
+<?php
+$extensions = ['san_dns' => ['example.com', '*.service.example.com'],
+    'san_ip' => [chr(192) . chr(0) . chr(2) . chr(10)]];
+echo (_aot_x509_hostname_matches($extensions, 'example.com') ? 'exact' : 'no-exact'), '|',
+    (_aot_x509_hostname_matches($extensions, 'api.service.example.com') ? 'wildcard' : 'no-wildcard'), '|',
+    (_aot_x509_hostname_matches($extensions, 'a.b.service.example.com') ? 'bad-wildcard' : 'wildcard-depth-rejected'), '|',
+    (_aot_x509_hostname_matches($extensions, 'evil-example.com') ? 'bad-suffix' : 'suffix-rejected'), '|',
+    (_aot_x509_hostname_matches($extensions, '192.0.2.10') ? 'ip-as-dns' : 'ip-dns-rejected'), '|',
+    (_aot_x509_ip_matches($extensions, '192.0.2.10') ? 'ip-match' : 'ip-mismatch'), '|',
+    (_aot_x509_ip_matches($extensions, '192.0.2.11') ? 'bad-ip' : 'ip-rejected');
+SRC
+, 'exact|wildcard|wildcard-depth-rejected|suffix-rejected|ip-dns-rejected|ip-match|ip-rejected', 0],
+
 'tls13_record_layer' => [<<<'SRC'
 <?php
 $secret = str_repeat(chr(11), 32);
