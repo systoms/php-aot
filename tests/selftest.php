@@ -15778,6 +15778,7 @@ if (!is_dir($dir) && !@mkdir($dir, 0777, true) && !is_dir($dir)) {
 }
 
 $pass = 0;
+$skip = 0;
 $fail = 0;
 if ($selftestShard === 0 && $selftestTarget === 'elf') {
     try {
@@ -15809,6 +15810,16 @@ if ($selftestShard === 0 && $selftestTarget === 'pe') {
     }
 }
 foreach ($tests as $name => $testCase) {
+    // Unix-domain stream transports are not available in every Windows PHP
+    // build. Linux CI exercises the real MySQL Unix-socket path; on hosts
+    // without the transport, report an explicit platform capability skip
+    // instead of failing while starting the mock server.
+    if ($name === 'pdo_mysql_unix_socket' &&
+        !in_array('unix', stream_get_transports(), true)) {
+        echo "SKIP  {$name}: Unix-domain stream transport is unavailable on this host\n";
+        $skip++;
+        continue;
+    }
     $src = $testCase[0];
     $expectOut = $testCase[1];
     $expectCode = $testCase[2];
@@ -15870,7 +15881,17 @@ foreach ($tests as $name => $testCase) {
                 if (!$serverStatus['running']) break;
                 usleep(10000);
             }
-            if (!is_file($mockPortFile)) throw new \RuntimeException('Protocol test server did not become ready');
+            if (!is_file($mockPortFile)) {
+                $serverFailure = $serverErr !== null && is_file($serverErr)
+                    ? trim((string) file_get_contents($serverErr)) : '';
+                $serverOutput = $serverOut !== null && is_file($serverOut)
+                    ? trim((string) file_get_contents($serverOut)) : '';
+                $details = trim($serverFailure . "\n" . $serverOutput);
+                throw new \RuntimeException(
+                    'Protocol test server did not become ready' .
+                    ($details !== '' ? ': ' . $details : '')
+                );
+            }
             $testArgs[] = $unixMockServer ? $mockSocketFile : trim(file_get_contents($mockPortFile));
         }
         $r = runExe($exe, $selftestTarget, $testArgs);
@@ -16094,7 +16115,7 @@ if ($selftestShard === 0) {
     if (isset($cliExe)) @unlink($cliExe);
 }
 
-echo "\n{$pass} passed, {$fail} failed\n";
+echo "\n{$pass} passed, {$skip} skipped, {$fail} failed\n";
 if ($selftestTimingEnabled) {
     $elapsed = microtime(true) - $selftestStartedAt;
     echo sprintf("SELFTEST_TIMING shard=%d/%d elapsed=%.3fs\n",

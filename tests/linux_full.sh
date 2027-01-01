@@ -102,6 +102,19 @@ if [[ "$MODE" != "selftest-only" ]]; then
     echo "stage2 bytes=$(wc -c < "$STAGE2") sha256=$(sha256sum "$STAGE2" | cut -d' ' -f1)" >&2
     echo "first differing byte positions (1-based):" >&2
     cmp -l "$STAGE1" "$STAGE2" | head -n 12 >&2 || true
+
+    # Capture the self-host compiler's targeted data-layout diagnostics on
+    # mismatch. Keep the normal successful fixed-point path quiet and fast.
+    trace_output="${STAGE2}.trace"
+    trace_log="${STAGE2}.trace.log"
+    rm -f "$trace_output" "$trace_log"
+    if AOT_DEBUG_TRACE=1 "./$STAGE1" --target=linux "$SOURCE" "$trace_output" >"$trace_log" 2>&1; then
+      grep -E 'RUNTIME_SOURCE_LENGTHS|AOT_DATA_DIVERGENCE_DETAIL|STAGE2_LAYOUT' "$trace_log" | head -n 160 >&2 || true
+    else
+      echo "Self-host diagnostic compile failed; final trace output:" >&2
+      tail -n 80 "$trace_log" >&2 || true
+    fi
+    rm -f "$trace_output" "$trace_log"
     exit 1
   fi
   echo "FIXED POINT OK: stage1 == stage2 (byte-identical)"
