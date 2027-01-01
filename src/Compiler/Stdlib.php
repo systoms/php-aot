@@ -12549,11 +12549,16 @@ function _aot_gcm_mul($x, $y) {
         $carry = 0;
         for ($j = 0; $j < 16; $j++) {
             $current = ord($v[$j]);
-            $shifted .= chr(($current >> 1) | ($carry << 7));
+            $next = ($current >> 1) | ($carry << 7);
+            // Fold the reduction polynomial into the first output byte while
+            // constructing the block. Avoid mutating a string offset here:
+            // GHASH executes this path for every bit, and the generic
+            // copy-on-write string-offset runtime helper is unnecessary.
+            if ($j === 0 && $lsb !== 0) $next = $next ^ 0xE1;
+            $shifted .= chr($next);
             $carry = $current & 1;
         }
         $v = $shifted;
-        if ($lsb !== 0) $v[0] = chr(ord($v[0]) ^ 0xE1);
     }
     return $z;
 }
