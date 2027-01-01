@@ -16919,6 +16919,7 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
         }
 
         return self::$injectedGroupAst[$group] = $nodes;
+    }
 
     /**
      * Determine which optional runtime declaration groups the program can
