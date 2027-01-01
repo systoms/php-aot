@@ -1,0 +1,128 @@
+<?php
+
+function writePacket($stream, $payload, $sequence)
+{
+    $length = strlen($payload);
+    $packet = chr($length & 255) . chr(($length >> 8) & 255) .
+        chr(($length >> 16) & 255) . chr($sequence & 255) . $payload;
+    return fwrite($stream, $packet) === strlen($packet);
+}
+
+function readPacket($stream)
+{
+    $header = '';
+    while (strlen($header) < 4) {
+        $chunk = fread($stream, 4 - strlen($header));
+        if ($chunk === false || $chunk === '') return false;
+        $header .= $chunk;
+    }
+    $length = ord($header[0]) | (ord($header[1]) << 8) | (ord($header[2]) << 16);
+    $payload = '';
+    while (strlen($payload) < $length) {
+        $chunk = fread($stream, $length - strlen($payload));
+        if ($chunk === false || $chunk === '') return false;
+        $payload .= $chunk;
+    }
+    return ['sequence' => ord($header[3]), 'payload' => $payload];
+}
+
+function lenencString($value)
+{
+    $length = strlen($value);
+    if ($length < 251) $prefix = chr($length);
+    elseif ($length < 65536) $prefix = chr(252) . pack('v', $length);
+    else $prefix = chr(253) . chr($length & 255) . chr(($length >> 8) & 255) . chr(($length >> 16) & 255);
+    return $prefix . $value;
+}
+
+function columnPacket($table, $name, $type, $length)
+{
+    return lenencString('def') . lenencString('') . lenencString($table) .
+        lenencString($table) . lenencString($name) . lenencString($name) .
+        chr(12) . pack('v', 45) . pack('V', $length) . chr($type) .
+        pack('v', 0) . chr(0) . pack('v', 0);
+}
+
+if (($argv[2] ?? '') === 'unix') {
+    $socketPath = $argv[3];
+    @unlink($socketPath);
+    $server = stream_socket_server('unix://' . $socketPath, $errorCode, $errorMessage);
+    $port = $socketPath;
+} else {
+    $server = stream_socket_server('tcp://127.0.0.1:0', $errorCode, $errorMessage);
+    $address = $server !== false ? stream_socket_get_name($server, false) : '';
+    $port = (string) (int) substr($address, strrpos($address, ':') + 1);
+}
+if ($server === false) exit(1);
+file_put_contents($argv[1], $port);
+$client = stream_socket_accept($server, 10);
+if ($client === false) exit(2);
+
+$salt = '12345678abcdefghijklm';
+$sha2Full = ($argv[2] ?? '') === 'sha2';
+$authPlugin = $sha2Full ? 'caching_sha2_password' : 'mysql_native_password';
+$capabilities = 1 | 4 | 8 | 512 | 8192 | 32768 | 131072 | 524288;
+$greeting = chr(10) . "8.0-test\0" . pack('V', 1234) . substr($salt, 0, 8) . "\0" .
+    pack('v', $capabilities & 65535) . chr(45) . pack('v', 2) .
+    pack('v', ($capabilities >> 16) & 65535) . chr(21) . str_repeat("\0", 10) .
+    substr($salt, 8, 13) . $authPlugin . "\0";
+writePacket($client, $greeting, 0);
+$login = readPacket($client);
+if ($login === false || $login['sequence'] !== 1) exit(3);
+$loginPayload = $login['payload'];
+$position = 32;
+$usernameEnd = strpos($loginPayload, "\0", $position);
+if ($usernameEnd === false || substr($loginPayload, $position, $usernameEnd - $position) !== 'user') exit(5);
+$position = $usernameEnd + 1;
+$authLength = ord($loginPayload[$position]);
+$position = $position + 1;
+$authResponse = substr($loginPayload, $position, $authLength);
+$stage1 = $sha2Full ? hash('sha256', 'secret', true) : sha1('secret', true);
+$stage2 = $sha2Full ? hash('sha256', $stage1, true) : sha1($stage1, true);
+$stage3 = $sha2Full ? hash('sha256', $stage2 . $salt, true) : sha1($salt . $stage2, true);
+$expectedAuth = $stage1 ^ $stage3;
+if ($authResponse !== $expectedAuth) exit(6);
+if ($sha2Full) {
+    writePacket($client, "\x01\x04", 2);
+    $keyRequest = readPacket($client);
+    if ($keyRequest === false || $keyRequest['sequence'] !== 3 || $keyRequest['payload'] !== "\x02") exit(7);
+    $privateKey = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
+    if ($privateKey === false || !openssl_pkey_export($privateKey, $privatePem)) exit(8);
+    $keyDetails = openssl_pkey_get_details($privateKey);
+    if (!is_array($keyDetails) || !isset($keyDetails['key'])) exit(9);
+    writePacket($client, "\x01" . $keyDetails['key'], 4);
+    $encrypted = readPacket($client);
+    if ($encrypted === false || $encrypted['sequence'] !== 5 ||
+        !openssl_private_decrypt($encrypted['payload'], $clearPassword, $privateKey, OPENSSL_PKCS1_OAEP_PADDING)) exit(10);
+    $passwordData = "secret\0";
+    $expectedPassword = '';
+    for ($i = 0; $i < strlen($passwordData); $i++) {
+        $expectedPassword .= chr(ord($passwordData[$i]) ^ ord($salt[$i % strlen($salt)]));
+    }
+    if ($clearPassword !== $expectedPassword) exit(11);
+    writePacket($client, "\0\0\0\x02\0\0\0", 6);
+} else {
+    writePacket($client, "\0\0\0\x02\0\0\0", 2);
+}
+
+while (true) {
+    $request = readPacket($client);
+    if ($request === false) break;
+    $payload = $request['payload'];
+    if ($payload === '' || ord($payload[0]) !== 3) exit(4);
+    $sql = trim(substr($payload, 1));
+    if (stripos($sql, 'SELECT id, label FROM demo WHERE id = 7') === 0) {
+        writePacket($client, chr(2), 1);
+        writePacket($client, columnPacket('demo', 'id', 3, 11), 2);
+        writePacket($client, columnPacket('demo', 'label', 253, 32), 3);
+        writePacket($client, "\xfe\0\0\x02\0", 4);
+        writePacket($client, lenencString('7') . lenencString('seven'), 5);
+        writePacket($client, "\xfe\0\0\x02\0", 6);
+    } else {
+        writePacket($client, "\0\0\0\x02\0\0\0", 1);
+    }
+}
+
+fclose($client);
+fclose($server);
+if (isset($socketPath)) @unlink($socketPath);

@@ -4029,6 +4029,31 @@ toobig=false|badpad=false
 pubexp=false|badkey=false|badpub=false
 free=NULL
 ', 0],
+
+    'openssl_aes_gcm' => [<<<'SRC'
+<?php
+$key = hex2bin('00000000000000000000000000000000');
+$iv = hex2bin('000000000000000000000000');
+$plaintext = hex2bin('00000000000000000000000000000000');
+$tag = '';
+$ciphertext = openssl_encrypt($plaintext, 'aes-128-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+$decrypted = openssl_decrypt($ciphertext, 'aes-128-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+$badTag = $tag;
+$badTag[0] = chr(ord($badTag[0]) ^ 1);
+$emptyTag = '';
+openssl_encrypt('', 'aes-128-gcm', $key, OPENSSL_RAW_DATA, $iv, $emptyTag);
+$aadTag = '';
+$aadCiphertext = openssl_encrypt($plaintext, 'aes-128-gcm', $key, OPENSSL_RAW_DATA, $iv, $aadTag, str_repeat(chr(0), 16));
+$longIvTag = '';
+$longIvCiphertext = openssl_encrypt($plaintext, 'aes-128-gcm', $key, OPENSSL_RAW_DATA, str_repeat(chr(0), 16), $longIvTag);
+echo bin2hex($ciphertext), '|', bin2hex($tag), '|',
+    ($decrypted === $plaintext ? 'T' : 'F'), '|',
+    (openssl_decrypt($ciphertext, 'aes-128-gcm', $key, OPENSSL_RAW_DATA, $iv, $badTag) === false ? 'T' : 'F'), '|',
+    bin2hex($emptyTag), '|', bin2hex($aadCiphertext), ':', bin2hex($aadTag), '|',
+    bin2hex($longIvCiphertext), ':', bin2hex($longIvTag);
+SRC
+, '0388dace60b6a392f328c2b971b2fe78|ab6e47d42cec13bdf53a67b21257bddf|T|T|58e2fccefa7e3061367f1d57a4e7455a|0388dace60b6a392f328c2b971b2fe78:d24e503a1bb037071c71b35d987b8657|a3b22b8449afafbcd6c09f2cfa9de2be:d8b820bab954bd1647d8a9c3d534e7a3', 0],
+
     'openssl_x509_csr' => [<<<'SRC'
 <?php
 $cert = base64_decode('LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUMzakNDQWtlZ0F3SUJBZ0lVU3ZvS09VVFVnd3JidzhYK2hXUGRJWHdFVS84d0RRWUpLb1pJaHZjTkFRRUwKQlFBd2dZQXhDekFKQmdOVkJBWVRBa05PTVJBd0RnWURWUVFJREFkQ1pXbHFhVzVuTVJBd0RnWURWUVFIREFkSQpZV2xrYVdGdU1Rd3dDZ1lEVlFRS0RBTkJUMVF4RERBS0JnTlZCQXNNQTBSbGRqRVJNQThHQTFVRUF3d0lkR1Z6CmRDNWhiM1F4SGpBY0Jna3Foa2lHOXcwQkNRRVdEMkZ2ZEVCbGVHRnRjR3hsTG1OdmJUQWVGdzB5TmpFeU1qY3kKTXpJeE5UUmFGdzB5TnpFeU1qY3lNekl4TlRSYU1JR0FNUXN3Q1FZRFZRUUdFd0pEVGpFUU1BNEdBMVVFQ0F3SApRbVZwYW1sdVp6RVFNQTRHQTFVRUJ3d0hTR0ZwWkdsaGJqRU1NQW9HQTFVRUNnd0RRVTlVTVF3d0NnWURWUVFMCkRBTkVaWFl4RVRBUEJnTlZCQU1NQ0hSbGMzUXVZVzkwTVI0d0hBWUpLb1pJaHZjTkFRa0JGZzloYjNSQVpYaGgKYlhCc1pTNWpiMjB3Z1o4d0RRWUpLb1pJaHZjTkFRRUJCUUFEZ1kwQU1JR0pBb0dCQU1GQjV4YTJrSzZiTTk2TgpTYTBXYlJCeXpBUjhoekUxWVpYRE5xRVBBbzI4YTlPM2hQVmR1NldNTFBRZUM2dDdaZHJXVTZSZHdoQk9NOHhaCkNkMzJqS1hQbDE3WUhFZTNLWTJnZ0FyOEQ5a2FiMklyeDR5NmFtNi9jQ0t6dXpQZFJrN1U1TERjNk52ZzZQTW0Keko1SUpkR0JZcFFkR0RORjBVc1FLSDVpOUVGckFnTUJBQUdqVXpCUk1CMEdBMVVkRGdRV0JCVFQ2VVhlTWJneQpIdFpMLzhtVThPeWVOaG41VVRBZkJnTlZIU01FR0RBV2dCVFQ2VVhlTWJneUh0WkwvOG1VOE95ZU5objVVVEFQCkJnTlZIUk1CQWY4RUJUQURBUUgvTUEwR0NTcUdTSWIzRFFFQkN3VUFBNEdCQUZWNUFwdkt5MUNjSTVWRnA0WXkKWDhFeXZGZnh4WWYxTnJtd2VIOTVvbTZkL1FoODBPU0dnWnVLOHlGK0pYL2dROVBUQmZJelhGL2tXRk5qbllISwpyRUtLYzk5dFhzcWx6enhoUHQ0Q0RNdHprK1g1QkZyekNVQ09YRWhNempONDlsakVvaTcvcEVtWW50VDlVTHc5CjBSSEhzTHNLeGlKY0E3WnErM0FiWjAzMQotLS0tLUVORCBDRVJUSUZJQ0FURS0tLS0tCg==');
@@ -14902,7 +14927,102 @@ echo 'auto=' . $auto->lastInsertId() . '|';
 echo 'drivers=' . implode(',', PDO::getAvailableDrivers());
 @unlink(__DIR__ . '/_pdo_selftest.db.items.json');
 SRC
-, 'id=3|sel=2:apple,plum|upd=1|qty=7|quote=\'O\'\'Brien\'|tx=T:2|rb=3|del=1|final=2|null=NULL|default=9|mem=42|auto=1|drivers=sqlite', 0],
+, 'id=3|sel=2:apple,plum|upd=1|qty=7|quote=\'O\'\'Brien\'|tx=T:2|rb=3|del=1|final=2|null=NULL|default=9|mem=42|auto=1|drivers=sqlite,mysql', 0],
+
+'redis_runtime_injection' => [<<<'SRC'
+<?php
+$redis = new Redis();
+$redis->setPrefix('test:');
+$redis->setOption(Redis::OPT_PREFIX, 'app:');
+echo 'prefix=' . $redis->getOption(Redis::OPT_PREFIX) . '|';
+echo 'disconnected=' . ($redis->get('key') === false ? 'T' : 'F') . '|';
+$connected = $redis->connect('127.0.0.1', 1, 0.1);
+echo 'connect=' . ($connected ? 'T' : 'F') . '|';
+echo 'state=' . ($redis->isConnected() ? 'T' : 'F') . '|';
+echo 'error=' . ($redis->getLastError() !== false ? 'T' : 'F');
+SRC
+, 'prefix=app:|disconnected=T|connect=F|state=F|error=T', 0],
+
+'redis_wire_protocol' => [<<<'SRC'
+<?php
+$args = argv();
+$redis = new Redis();
+$connected = $redis->connect('127.0.0.1', intval($args[1]), 2);
+if (!$connected) { echo 'connect=F'; return; }
+$redis->set('visits', 1);
+echo 'connect=T|ping=' . ($redis->ping() ? 'T' : 'F') . '|';
+echo 'incr=' . $redis->incr('visits') . '|get=' . $redis->get('visits') . '|';
+echo 'del=' . $redis->del('visits') . '|missing=' . var_export($redis->get('visits'), true);
+$redis->multi();
+$redis->set('transaction', 'committed');
+$redis->get('transaction');
+$transaction = $redis->exec();
+echo '|multi=' . $transaction[0] . ':' . $transaction[1] . '|';
+$redis->multi(Redis::PIPELINE);
+$redis->set('pipeline', 'ready');
+$redis->get('pipeline');
+$pipeline = $redis->exec();
+echo 'pipeline=' . $pipeline[0] . ':' . $pipeline[1];
+$redis->close();
+SRC
+, 'connect=T|ping=T|incr=2|get=2|del=1|missing=NULL|multi=OK:committed|pipeline=OK:ready', 0],
+
+'pdo_mysql_wire_protocol' => [<<<'SRC'
+<?php
+$args = argv();
+$db = new PDO('mysql:host=127.0.0.1;port=' . intval($args[1]) . ';dbname=app;charset=utf8mb4', 'user', 'secret');
+$stmt = $db->prepare('SELECT id, label FROM demo WHERE id = ?');
+$stmt->execute([7]);
+$row = $stmt->fetch(PDO::FETCH_ASSOC);
+echo 'driver=' . $db->getAttribute(PDO::ATTR_DRIVER_NAME) . '|';
+echo 'rows=' . $stmt->rowCount() . '|id=' . $row['id'] . ':' . gettype($row['id']) . '|label=' . $row['label'] . '|';
+echo 'tx=' . ($db->beginTransaction() && $db->inTransaction() ? 'T' : 'F') . ':';
+echo ($db->commit() && !$db->inTransaction() ? 'T' : 'F');
+SRC
+, 'driver=mysql|rows=1|id=7:integer|label=seven|tx=T:T', 0],
+
+'pdo_mysql_unix_socket' => [<<<'SRC'
+<?php
+$args = argv();
+$db = new PDO('mysql:unix_socket=' . $args[1] . ';dbname=app;charset=utf8mb4', 'user', 'secret');
+$row = $db->query('SELECT id, label FROM demo WHERE id = 7')->fetch(PDO::FETCH_ASSOC);
+echo $row['id'], ':', $row['label'];
+SRC
+, '7:seven', 0],
+
+'pdo_mysql_caching_sha2_full_auth' => [<<<'SRC'
+<?php
+$args = argv();
+$db = new PDO('mysql:host=127.0.0.1;port=' . intval($args[1]) . ';dbname=app', 'user', 'secret');
+$row = $db->query('SELECT id, label FROM demo WHERE id = 7')->fetch(PDO::FETCH_ASSOC);
+echo $row['id'], ':', $row['label'];
+SRC
+, '7:seven', 0],
+
+'pdo_mysql_protocol_primitives' => [<<<'SRC'
+<?php
+$db = new PDO('sqlite::memory:');
+$db->driver = 'mysql';
+$encoded = _aot_mysql_lenenc(252);
+$position = 0;
+$decoded = _aot_mysql_read_lenenc($encoded, $position);
+$native = bin2hex(_aot_mysql_scramble('mysql_native_password', 'password', '12345678901234567890'));
+$sql = $db->interpolateMysqlSql("SELECT ?, ':ignored', :name, `?` # :ignored\n", [0 => "O'Reilly", 'name' => null], true);
+echo 'length=' . bin2hex($encoded) . ':' . $decoded . ':' . $position . '|';
+echo 'native=' . $native . '|sql=' . $sql;
+SRC
+, "length=fcfc00:252:3|native=1957dce2724282e018f40d905824cb6361f88d41|sql=SELECT CONVERT(X'4f275265696c6c79' USING utf8mb4), ':ignored', NULL, `?` # :ignored\n", 0],
+
+'pdo_mysql_connection_refusal' => [<<<'SRC'
+<?php
+try {
+    new PDO('mysql:host=127.0.0.1;port=1;dbname=missing', '', '', [PDO::ATTR_TIMEOUT => 1]);
+    echo 'connected';
+} catch (PDOException $e) {
+    echo 'refused';
+}
+SRC
+, 'refused', 0],
 
     'pdo_execute_parameter_validation' => [<<<'SRC'
 <?php
@@ -14971,14 +15091,14 @@ SRC
     'pdo_unsupported_driver_constructor_throws' => [<<<'SRC'
 <?php
 try {
-    new PDO('mysql:host=localhost;dbname=missing');
+    new PDO('pgsql:host=localhost;dbname=missing');
     echo 'default=miss';
 } catch (PDOException $e) {
     echo 'default=throw';
 }
 echo '|';
 try {
-    new PDO('mysql:host=localhost;dbname=missing', '', '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT]);
+    new PDO('pgsql:host=localhost;dbname=missing', '', '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT]);
     echo 'silent=miss';
 } catch (PDOException $e) {
     echo 'silent=throw';
@@ -15515,6 +15635,11 @@ foreach ($tests as $name => $testCase) {
     $expectOut = $testCase[1];
     $expectCode = $testCase[2];
     $testArgs = isset($testCase[3]) && is_array($testCase[3]) ? $testCase[3] : [];
+    $mockServer = null;
+    $mockPortFile = $dir . '/mock_' . $name . '.port';
+    $mockSocketFile = null;
+    $serverOut = null;
+    $serverErr = null;
     $testStartedAt = $selftestTimingEnabled ? microtime(true) : 0.0;
     $php = $dir . '/st_' . $name . '.php';
     $exe = $dir . '/st_' . $name . ($selftestTarget === 'elf' ? '' : '.exe');
@@ -15532,7 +15657,49 @@ foreach ($tests as $name => $testCase) {
         if (file_put_contents($exe, $binary) !== strlen($binary)) {
             throw new \RuntimeException("could not write executable {$exe}");
         }
+        $mockServerFixture = $name === 'redis_wire_protocol'
+            ? __DIR__ . '/fixtures/redis_mock_server.php'
+            : (in_array($name, ['pdo_mysql_wire_protocol', 'pdo_mysql_unix_socket', 'pdo_mysql_caching_sha2_full_auth'], true)
+                ? __DIR__ . '/fixtures/mysql_mock_server.php' : null);
+        if ($mockServerFixture !== null) {
+            $serverOut = $dir . '/mock_' . $name . '.out';
+            $serverErr = $dir . '/mock_' . $name . '.err';
+            $mockSocketFile = $dir . '/mock_' . $name . '.sock';
+            $unixMockServer = $name === 'pdo_mysql_unix_socket';
+            if ($unixMockServer) @unlink($mockSocketFile);
+            $serverPipes = [];
+            $serverCommand = [PHP_BINARY, $mockServerFixture, $mockPortFile];
+            if ($unixMockServer) {
+                $serverCommand[] = 'unix';
+                $serverCommand[] = $mockSocketFile;
+            } elseif ($name === 'pdo_mysql_caching_sha2_full_auth') {
+                $serverCommand[] = 'sha2';
+            }
+            $mockServer = proc_open(
+                $serverCommand,
+                [0 => ['pipe', 'r'], 1 => ['file', $serverOut, 'w'], 2 => ['file', $serverErr, 'w']],
+                $serverPipes
+            );
+            if (!is_resource($mockServer)) throw new \RuntimeException('could not start protocol test server');
+            fclose($serverPipes[0]);
+            $waitUntil = microtime(true) + 5.0;
+            while (!is_file($mockPortFile) && microtime(true) < $waitUntil) {
+                $serverStatus = proc_get_status($mockServer);
+                if (!$serverStatus['running']) break;
+                usleep(10000);
+            }
+            if (!is_file($mockPortFile)) throw new \RuntimeException('Protocol test server did not become ready');
+            $testArgs[] = $unixMockServer ? $mockSocketFile : trim(file_get_contents($mockPortFile));
+        }
         $r = runExe($exe, $selftestTarget, $testArgs);
+        if (is_resource($mockServer)) {
+            $serverExit = proc_close($mockServer);
+            $mockServer = null;
+            if ($serverExit !== 0) {
+                $serverFailure = $serverErr !== null && is_file($serverErr) ? file_get_contents($serverErr) : '';
+                throw new \RuntimeException('protocol test server exited with code ' . $serverExit . ': ' . $serverFailure);
+            }
+        }
         if ($r['out'] === $expectOut && $r['code'] === $expectCode) {
             echo "PASS  {$name}\n";
             $pass++;
@@ -15543,11 +15710,20 @@ foreach ($tests as $name => $testCase) {
             $fail++;
         }
     } catch (\Throwable $e) {
+        if (is_resource($mockServer)) {
+            $serverStatus = proc_get_status($mockServer);
+            if ($serverStatus['running']) proc_terminate($mockServer);
+            proc_close($mockServer);
+        }
         echo "ERROR {$name}: " . $e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine() . "\n";
         $fail++;
     }
     @unlink($php);
     @unlink($exe);
+    @unlink($mockPortFile);
+    if ($mockSocketFile !== null) @unlink($mockSocketFile);
+    if ($serverOut !== null) @unlink($serverOut);
+    if ($serverErr !== null) @unlink($serverErr);
     if ($selftestTimingEnabled) {
         $selftestTimings['fixture:' . $name] = microtime(true) - $testStartedAt;
     }

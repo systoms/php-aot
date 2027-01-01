@@ -5908,8 +5908,12 @@ function random_bytes($length) {
     $length = intval($length);
     if ($length < 1) return '';
     $out = '';
-    for ($i = 0; $i < $length; $i++) {
-        $out = $out . chr(_aot_mt_op(1) & 0xFF);
+    for ($i = 0; $i < $length; $i += 4) {
+        $word = __aot_random_u32();
+        if (!is_int($word)) throw new Exception('Cryptographic random source failed');
+        for ($j = 0; $j < 4 && $i + $j < $length; $j++) {
+            $out .= chr(($word >> ($j * 8)) & 0xFF);
+        }
     }
     return $out;
 }
@@ -11694,6 +11698,32 @@ function stream_socket_client($address, &$error_code = null, &$error_message = n
     if ($p !== false) {
         $scheme = strtolower(substr($a, 0, $p));
         $a = substr($a, $p + 3);
+        if ($scheme === 'unix') {
+            if ($a === '' || strpos($a, "\0") !== false || strlen($a) > 107) {
+                $error_code = 0;
+                $error_message = 'Invalid Unix socket path';
+                return false;
+            }
+            $fd = __aot_sock_open(1, 1, 0);
+            if ($fd === false) {
+                $error_code = __aot_sock_last_error();
+                $error_message = 'socket open failed';
+                return false;
+            }
+            if (__aot_sock_connect($fd, "\x01\x00" . $a . "\0") !== true) {
+                $error_code = __aot_sock_last_error();
+                $error_message = 'connect failed';
+                __aot_sock_close($fd);
+                return false;
+            }
+            $error_code = 0;
+            $error_message = '';
+            return _aot_fs_op(0, [
+                'path' => '', 'data' => '', 'pos' => 0, 'read' => true, 'write' => true,
+                'append' => false, 'closed' => false, 'sock' => true, 'fd' => $fd,
+                'rbuf' => '', 'eof' => false, 'mode' => 'r+', 'uri' => 'unix://' . $a,
+            ]);
+        }
         if ($scheme !== 'tcp' && $scheme !== 'udp') {
             $error_code = 0;
             $error_message = 'Unsupported transport';
@@ -11985,6 +12015,7 @@ function _aot_ossl_cipher($method) {
             'aes-128-cbc' => [16, 16, 'cbc'], 'aes-192-cbc' => [24, 16, 'cbc'], 'aes-256-cbc' => [32, 16, 'cbc'],
             'aes-128-ecb' => [16, 0, 'ecb'], 'aes-192-ecb' => [24, 0, 'ecb'], 'aes-256-ecb' => [32, 0, 'ecb'],
             'aes-128-ctr' => [16, 16, 'ctr'], 'aes-192-ctr' => [24, 16, 'ctr'], 'aes-256-ctr' => [32, 16, 'ctr'],
+            'aes-128-gcm' => [16, 12, 'gcm'], 'aes-192-gcm' => [24, 12, 'gcm'], 'aes-256-gcm' => [32, 12, 'gcm'],
         ];
     }
     $m = strtolower('' . $method);
@@ -11993,14 +12024,15 @@ function _aot_ossl_cipher($method) {
 function openssl_get_cipher_methods($aliases = false) {
     return ['aes-128-cbc', 'aes-192-cbc', 'aes-256-cbc',
         'aes-128-ecb', 'aes-192-ecb', 'aes-256-ecb',
-        'aes-128-ctr', 'aes-192-ctr', 'aes-256-ctr'];
+        'aes-128-ctr', 'aes-192-ctr', 'aes-256-ctr',
+        'aes-128-gcm', 'aes-192-gcm', 'aes-256-gcm'];
 }
 function openssl_cipher_iv_length($cipher) {
     $c = _aot_ossl_cipher($cipher);
     if ($c === null) return false;
     return $c[1];
 }
-function _aot_aes_key_iv($passphrase, $iv, $keyLen, $ivLen, $opt) {
+function _aot_aes_key_iv($passphrase, $iv, $keyLen, $ivLen, $opt, $mode = '') {
     $key = '' . $passphrase;
     if (strlen($key) > $keyLen) {
         if (($opt & 4) !== 0) return false;
@@ -12009,19 +12041,96 @@ function _aot_aes_key_iv($passphrase, $iv, $keyLen, $ivLen, $opt) {
         $key = $key . str_repeat("\0", $keyLen - strlen($key));
     }
     $ivs = '' . $iv;
-    if ($ivLen > 0) {
+    if ($ivLen > 0 && $mode !== 'gcm') {
         if (strlen($ivs) < $ivLen) $ivs = $ivs . str_repeat("\0", $ivLen - strlen($ivs));
         elseif (strlen($ivs) > $ivLen) $ivs = substr($ivs, 0, $ivLen);
     } else {
-        $ivs = '';
+        if ($ivLen === 0) $ivs = '';
     }
     return [$key, $ivs];
+}
+function _aot_gcm_xor_block($left, $right) {
+    $out = '';
+    for ($i = 0; $i < 16; $i++) $out .= chr(ord($left[$i]) ^ ord($right[$i]));
+    return $out;
+}
+function _aot_gcm_mul($x, $y) {
+    $z = str_repeat("\0", 16);
+    $v = $y;
+    for ($i = 0; $i < 128; $i++) {
+        $byte = ord($x[intdiv($i, 8)]);
+        if (($byte & (1 << (7 - ($i % 8)))) !== 0) $z = _aot_gcm_xor_block($z, $v);
+        $lsb = ord($v[15]) & 1;
+        $shifted = '';
+        $carry = 0;
+        for ($j = 0; $j < 16; $j++) {
+            $current = ord($v[$j]);
+            $shifted .= chr(($current >> 1) | ($carry << 7));
+            $carry = $current & 1;
+        }
+        $v = $shifted;
+        if ($lsb !== 0) $v[0] = chr(ord($v[0]) ^ 0xE1);
+    }
+    return $z;
+}
+function _aot_gcm_len64($length) {
+    $length = intval($length);
+    return _aot_be32(intdiv($length, 536870912)) . _aot_be32(($length % 536870912) * 8);
+}
+function _aot_gcm_hash_blocks($state, $hashKey, $data) {
+    $length = strlen($data);
+    for ($offset = 0; $offset < $length; $offset += 16) {
+        $block = substr($data, $offset, 16);
+        if (strlen($block) < 16) $block .= str_repeat("\0", 16 - strlen($block));
+        $state = _aot_gcm_mul(_aot_gcm_xor_block($state, $block), $hashKey);
+    }
+    return $state;
+}
+function _aot_aes_gcm_tag($rk, $nr, $iv, $aad, $ciphertext) {
+    $hashKey = _aot_aes_enc_block(str_repeat("\0", 16), $rk, $nr);
+    if (strlen($iv) === 12) {
+        $j0 = $iv . "\0\0\0\1";
+    } else {
+        $ivPadded = $iv . str_repeat("\0", (16 - strlen($iv) % 16) % 16);
+        $j0 = _aot_gcm_hash_blocks(str_repeat("\0", 16), $hashKey,
+            $ivPadded . str_repeat("\0", 8) . _aot_gcm_len64(strlen($iv)));
+    }
+    $state = _aot_gcm_hash_blocks(str_repeat("\0", 16), $hashKey, $aad);
+    $state = _aot_gcm_hash_blocks($state, $hashKey, $ciphertext);
+    $state = _aot_gcm_mul(
+        _aot_gcm_xor_block($state, _aot_gcm_len64(strlen($aad)) . _aot_gcm_len64(strlen($ciphertext))),
+        $hashKey
+    );
+    return _aot_gcm_xor_block(_aot_aes_enc_block($j0, $rk, $nr), $state);
+}
+function _aot_aes_gcm_crypt($input, $rk, $nr, $iv) {
+    $counter = strlen($iv) === 12 ? $iv . "\0\0\0\1" : '';
+    if (strlen($iv) !== 12) {
+        $hashKey = _aot_aes_enc_block(str_repeat("\0", 16), $rk, $nr);
+        $ivPadded = $iv . str_repeat("\0", (16 - strlen($iv) % 16) % 16);
+        $counter = _aot_gcm_hash_blocks(str_repeat("\0", 16), $hashKey,
+            $ivPadded . str_repeat("\0", 8) . _aot_gcm_len64(strlen($iv)));
+    }
+    $out = '';
+    for ($offset = 0; $offset < strlen($input); $offset += 16) {
+        for ($i = 15; $i >= 12; $i--) {
+            $value = ord($counter[$i]) + 1;
+            $counter[$i] = chr($value & 255);
+            if ($value <= 255) break;
+        }
+        $keyStream = _aot_aes_enc_block($counter, $rk, $nr);
+        $block = substr($input, $offset, 16);
+        for ($i = 0; $i < strlen($block); $i++) {
+            $out .= chr(ord($block[$i]) ^ ord($keyStream[$i]));
+        }
+    }
+    return $out;
 }
 function openssl_encrypt($data, $cipher_algo, $passphrase, $options = 0, $iv = '', &$tag = null, $aad = '', $tag_length = 16) {
     $info = _aot_ossl_cipher($cipher_algo);
     if ($info === null) return false;
     $opt = intval($options);
-    $kv = _aot_aes_key_iv($passphrase, $iv, $info[0], $info[1], $opt);
+    $kv = _aot_aes_key_iv($passphrase, $iv, $info[0], $info[1], $opt, $info[2]);
     if ($kv === false) return false;
     $key = $kv[0];
     $ivs = $kv[1];
@@ -12031,6 +12140,13 @@ function openssl_encrypt($data, $cipher_algo, $passphrase, $options = 0, $iv = '
     $d = '' . $data;
     $raw = ($opt & 1) !== 0;
     $zeroPad = ($opt & 2) !== 0;
+    if ($info[2] === 'gcm') {
+        $tagLength = intval($tag_length);
+        if ($tagLength < 4 || $tagLength > 16 || $ivs === '') return false;
+        $out = _aot_aes_gcm_crypt($d, $rk, $nr, $ivs);
+        $tag = substr(_aot_aes_gcm_tag($rk, $nr, $ivs, '' . $aad, $out), 0, $tagLength);
+        return $raw ? $out : base64_encode($out);
+    }
     if ($info[2] === 'ctr') {
         $out = '';
         $len = strlen($d);
@@ -12083,7 +12199,7 @@ function openssl_decrypt($data, $cipher_algo, $passphrase, $options = 0, $iv = '
     $info = _aot_ossl_cipher($cipher_algo);
     if ($info === null) return false;
     $opt = intval($options);
-    $kv = _aot_aes_key_iv($passphrase, $iv, $info[0], $info[1], $opt);
+    $kv = _aot_aes_key_iv($passphrase, $iv, $info[0], $info[1], $opt, $info[2]);
     if ($kv === false) return false;
     $key = $kv[0];
     $ivs = $kv[1];
@@ -12098,6 +12214,12 @@ function openssl_decrypt($data, $cipher_algo, $passphrase, $options = 0, $iv = '
     $exp = _aot_aes_expand($key);
     $rk = $exp[0];
     $nr = $exp[1];
+    if ($info[2] === 'gcm') {
+        if ($ivs === '' || !is_string($tag) || strlen($tag) < 4 || strlen($tag) > 16) return false;
+        $plain = _aot_aes_gcm_crypt($in, $rk, $nr, $ivs);
+        $expectedTag = substr(_aot_aes_gcm_tag($rk, $nr, $ivs, '' . $aad, $in), 0, strlen($tag));
+        return hash_equals($expectedTag, $tag) ? $plain : false;
+    }
     if ($info[2] === 'ctr') {
         $out = '';
         $len = strlen($in);
@@ -16540,7 +16662,7 @@ function get_mangled_object_vars($obj) {
 }
 function gc_mem_caches() { return 0; }
 function ob_list_handlers() { return []; }
-function pdo_drivers() { return ['sqlite']; }
+function pdo_drivers() { return ['sqlite', 'mysql']; }
 function spl_autoload($class_name) { return null; }
 function spl_autoload_extensions($extensions = null) {
     static $ext = '.inc,.php';
@@ -17761,6 +17883,33 @@ function _aot_rsa_unpad_type2($em) {
     }
     return false;
 }
+function _aot_mgf1_sha1($seed, $length) {
+    $mask = '';
+    for ($counter = 0; strlen($mask) < $length; $counter++) {
+        $mask .= sha1($seed . _aot_be32($counter), true);
+    }
+    return substr($mask, 0, $length);
+}
+function _aot_rsa_oaep_pad_sha1($message, $modulusLength) {
+    $message = '' . $message;
+    $hashLength = 20;
+    if (strlen($message) > $modulusLength - 2 * $hashLength - 2) return false;
+    $dataBlock = sha1('', true) .
+        str_repeat("\0", $modulusLength - strlen($message) - 2 * $hashLength - 2) .
+        "\x01" . $message;
+    $seed = random_bytes($hashLength);
+    $maskedData = '';
+    $dataMask = _aot_mgf1_sha1($seed, strlen($dataBlock));
+    for ($i = 0; $i < strlen($dataBlock); $i++) {
+        $maskedData .= chr(ord($dataBlock[$i]) ^ ord($dataMask[$i]));
+    }
+    $seedMask = _aot_mgf1_sha1($maskedData, $hashLength);
+    $maskedSeed = '';
+    for ($i = 0; $i < $hashLength; $i++) {
+        $maskedSeed .= chr(ord($seed[$i]) ^ ord($seedMask[$i]));
+    }
+    return "\0" . $maskedSeed . $maskedData;
+}
 function _aot_rsa_digestinfo($algorithm) {
     $a = intval($algorithm);
     if ($a === 1) return ['sha1', "\x30\x21\x30\x09\x06\x05\x2b\x0e\x03\x02\x1a\x05\x00\x04\x14"];
@@ -17823,12 +17972,16 @@ function openssl_private_decrypt($data, &$decrypted, $private_key, $padding = OP
     return true;
 }
 function openssl_public_encrypt($data, &$encrypted, $public_key, $padding = OPENSSL_PKCS1_PADDING) {
-    if (intval($padding) !== 1) return false;
+    $padding = intval($padding);
+    if ($padding !== 1 && $padding !== 4) return false;
     $k = _aot_rsa_get_key($public_key, 'public');
     if ($k === null) return false;
     $nbytes = strlen($k['n']);
-    $em = _aot_rsa_pad_type2('' . $data, $nbytes);
+    $em = $padding === 4
+        ? _aot_rsa_oaep_pad_sha1('' . $data, $nbytes)
+        : _aot_rsa_pad_type2('' . $data, $nbytes);
     if ($em === null) return false;
+    if ($em === false) return false;
     $encrypted = _aot_rsa_powmod($em, $k['e'], $k['n'], $nbytes);
     return true;
 }

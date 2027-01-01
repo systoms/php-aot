@@ -11633,6 +11633,7 @@ final class Compiler
             '__aot_thread_id' => 'rt_thread_id',
             '__aot_time'      => 'rt_time',
             '__aot_time_ms'   => 'rt_time_ms',
+            '__aot_random_u32' => 'rt_random_u32',
             '__aot_tz_offset' => 'rt_tz_offset',
             '__aot_tz_name'   => 'rt_tz_name',
             '__aot_tz_set'    => 'rt_tz_set',
@@ -16816,6 +16817,9 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
                 'pdo' => [
                     'PDO', 'PDOStatement', 'PDOException',
                 ],
+                'redis' => [
+                    'Redis', 'RedisException',
+                ],
                 'net' => [
                     'Socket', 'Http', 'HttpRequest', 'HttpServer', 'CurlHandle',
                     'WebSocketConnection', 'WebSocketServer', 'WebSocketClient',
@@ -16873,6 +16877,7 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
         elseif ($group === 'thread') $src = ThreadRuntime::source();
         elseif ($group === 'net') $src = NetRuntime::source();
         elseif ($group === 'pdo') $src = PdoRuntime::source();
+        elseif ($group === 'redis') $src = RedisRuntime::source();
         if (strncmp($src, '<?php', 5) === 0) $src = substr($src, 5);
         // Keep runtime injection on the same non-Emulative PHP 8 parser used
         // by parseIncludedFile(). The newest-version Emulative lexer can
@@ -16896,7 +16901,7 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
     private function detectInjectedGroups(array $ast): array
     {
         [$sym, $pre] = self::injectedSymbolMaps();
-        $needed = ['async' => false, 'thread' => false, 'net' => false, 'pdo' => false];
+        $needed = ['async' => false, 'thread' => false, 'net' => false, 'pdo' => false, 'redis' => false];
         $stack = [];
         foreach ($ast as $root) if ($root instanceof Node) $stack[] = $root;
         while (!empty($stack)) {
@@ -16931,7 +16936,7 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
                 || ($n instanceof Expr\Instanceof_ && !($n->class instanceof Node\Name))) {
                 // A runtime-selected class name could resolve to any injected
                 // class; include all groups to preserve dynamic dispatch.
-                return ['async' => true, 'thread' => true, 'net' => true, 'pdo' => true];
+                return ['async' => true, 'thread' => true, 'net' => true, 'pdo' => true, 'redis' => true];
             }
             foreach ($this->subNodeNames($n) as $sub) {
                 $v = $n->$sub;
@@ -16941,6 +16946,7 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
                 }
             }
         }
+        if ($needed['pdo'] || $needed['redis']) $needed['net'] = true;
         return $needed;
     }
 
@@ -17839,7 +17845,7 @@ AOT_SPL_SRC;
             foreach (self::$injectedSplAst as $sn) $extra[] = $sn;
         }
         $neededGroups = $this->detectInjectedGroups($ast);
-        foreach (['async', 'thread', 'net', 'pdo'] as $groupName) {
+        foreach (['async', 'thread', 'net', 'pdo', 'redis'] as $groupName) {
             if (empty($neededGroups[$groupName])) continue;
             foreach (self::injectedGroupAst($groupName) as $gn) $extra[] = $gn;
         }
