@@ -18680,8 +18680,13 @@ function _aot_x509_analyze($der) {
     $spki = _aot_der_tlv(0x30, $tbs[$idx + 5][1]);
     $pub = _aot_rsa_parse_spki($spki);
     if ($pub === null) return null;
+    // RFC 5280 requires the TBSCertificate signature algorithm to match
+    // the outer Certificate.signatureAlgorithm. Accepting a mismatch makes
+    // certificate parsing and signature verification disagree about which
+    // algorithm authenticated the signed bytes.
+    $innerOid = _aot_der_alg_oid($tbs[$idx + 1][1]);
     $outerOid = _aot_der_alg_oid($kids[1][1]);
-    if ($outerOid === null) return null;
+    if ($innerOid === null || $outerOid === null || $innerOid !== $outerOid) return null;
     $sigBit = $kids[2][1];
     if (strlen($sigBit) < 2 || ord($sigBit[0]) !== 0) return null;
     $alg = _aot_x509_sig_alg($outerOid);

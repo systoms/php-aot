@@ -4088,9 +4088,18 @@ $cert2 = base64_decode('LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUI2VENDQVZLZ0F3
 $csr = base64_decode('LS0tLS1CRUdJTiBDRVJUSUZJQ0FURSBSRVFVRVNULS0tLS0KTUlJQmJEQ0IxZ0lCQURBdE1Rc3dDUVlEVlFRR0V3SkRUakVNTUFvR0ExVUVDZ3dEUVU5VU1SQXdEZ1lEVlFRRApEQWRqYzNJdVlXOTBNSUdmTUEwR0NTcUdTSWIzRFFFQkFRVUFBNEdOQURDQmlRS0JnUURCUWVjV3RwQ3VtelBlCmpVbXRGbTBRY3N3RWZJY3hOV0dWd3phaER3S052R3ZUdDRUMVhidWxqQ3owSGd1cmUyWGExbE9rWGNJUVRqUE0KV1FuZDlveWx6NWRlMkJ4SHR5bU5vSUFLL0EvWkdtOWlLOGVNdW1wdXYzQWlzN3N6M1VaTzFPU3czT2piNE9qegpKc3llU0NYUmdXS1VIUmd6UmRGTEVDaCtZdlJCYXdJREFRQUJvQUF3RFFZSktvWklodmNOQVFFTEJRQURnWUVBCnFoUlUvOGlEZGc3U2REUWNhdjdiRWdvRnIvbDNpY3hKanY4MkQ3NjFaeFlCL1ZWRk00S1FyM0NFQmJNK3JpMXcKZ2MvZ3dIN2FVYzdNZnhiRUNLVjI5YXpKKzZuN3hyblFWQW9PV05HQzZxTUlJZVdPelFuNnZKcTRvYlFrNzRNWgprMUxIajdRRHNVRHlSL1NheDJCU1pDRUgyZ1RUMXBIbk5ueE5wb2tiRHMwPQotLS0tLUVORCBDRVJUSUZJQ0FURSBSRVFVRVNULS0tLS0K');
 $priv = base64_decode('LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCk1JSUNkd0lCQURBTkJna3Foa2lHOXcwQkFRRUZBQVNDQW1Fd2dnSmRBZ0VBQW9HQkFNRkI1eGEya0s2Yk05Nk4KU2EwV2JSQnl6QVI4aHpFMVlaWEROcUVQQW8yOGE5TzNoUFZkdTZXTUxQUWVDNnQ3WmRyV1U2UmR3aEJPTTh4WgpDZDMyaktYUGwxN1lIRWUzS1kyZ2dBcjhEOWthYjJJcng0eTZhbTYvY0NLenV6UGRSazdVNUxEYzZOdmc2UE1tCnpKNUlKZEdCWXBRZEdETkYwVXNRS0g1aTlFRnJBZ01CQUFFQ2dZQS9VM3dJeWt3QW15VFZBVkVxSVpZZGRMQjcKcTk2VTlsd0N1aFFWbEppT256WnFDdEhMb1NwUzVlcjVGenRWdHJxNmljNmdwb1JuMldoSnhzZGY3MkZJaFNTegplaW96dytyekhXYXJLZWhVNThESCt1VVgvMDVOcnp6ME9Ta1hOMVozMGs5UVdySDl5SlMrdHh4U0hpS2VZWTJDClBHR3BWZ3g1WUE2Q20wQUJzUUpCQVB2MzhYdjhvL2pPNmF0b2pFZFRxL0s3U2FXWXQ4TmRzTGVISGZKZXJyZGMKWjFGQy9CaUhBbUxXR1NnL1RKU1RHZTVHREZKOHBsZk5YYjNhSlFHcCtBa0NRUURFV1hyd2RWbnRwYjNKSVZ2UgptZmMvZ0ZDYWgrcm9FdGlNWGZIUHprT21ZRndkVTA2SXJiVkZLRUlCWUhoaEQyb3h4M1EwOFZZUzBUWHk1NnJFCk5zTFRBa0FDckF0MGpDWlZBaVM2TzU2Wk53cnd4UW12NXVHMEFhOVpFdWEvWmorbUZDWElWOVNDa2hQMVpsM1gKN212cWUzRGY5UUEyYzduejNtcXJFOEFtdDEyNUFrRUFqLzNDMzZaZnJaelhZakY1Z1d1MDJ6ZkJaS0g2VGZqTQpINXdoWWpDMGdjVzJwN2JaSi9panI3VEhPdlZCTW9TNGJ3c0RHSFJIbUFNZTJpUzBvYkk3Q3dKQkFKWDEycnU1ClgxbEVtWElGeUYrK2RnSjRhbExrejYxUWtPVDEydUVkakc2SnpGTSs2UU14Nm0xNXpadTY0Y01iMm1STnZWM3UKNHpkN0ptZEdVWFc1NUJnPQotLS0tLUVORCBQUklWQVRFIEtFWS0tLS0tCg==');
 
+$decodedCert = _aot_pem_decode($cert);
+$signatureOid = hex2bin('06092a864886f70d01010b');
+$firstSignatureOid = strpos($decodedCert[1], $signatureOid);
+$secondSignatureOid = $firstSignatureOid === false ? false : strpos($decodedCert[1], $signatureOid, $firstSignatureOid + strlen($signatureOid));
+$mismatchCert = $secondSignatureOid === false ? '' :
+    "-----BEGIN CERTIFICATE-----\\n" . chunk_split(base64_encode(substr_replace(
+        $decodedCert[1], hex2bin('06092a864886f70d010105'), $secondSignatureOid, strlen($signatureOid)
+    )), 64, "\\n") . "-----END CERTIFICATE-----\\n";
+$algorithmMismatchRejected = $mismatchCert !== '' && openssl_x509_read($mismatchCert) === false;
 $c = openssl_x509_read($cert);
 $c2 = openssl_x509_read($cert2);
-echo 'read=', ($c !== false ? 'T' : 'F'), ($c2 !== false ? 'T' : 'F'), "\n";
+echo 'read=', ($c !== false ? 'T' : 'F'), ($c2 !== false ? 'T' : 'F'), '|algorithm-mismatch=', ($algorithmMismatchRejected ? 'rejected' : 'accepted'), "\n";
 $p = openssl_x509_parse($cert);
 echo 'name=', $p['name'], "\n";
 echo 'subj=', json_encode($p['subject']), "\n";
@@ -4127,7 +4136,7 @@ echo 'csrK=', $cd['bits'], '|', ($cd['rsa']['n'] === openssl_pkey_get_details($k
 echo 'bad=', var_export(@openssl_x509_read('bad'), true), '|', var_export(@openssl_x509_parse('bad'), true),
     '|', var_export(@openssl_csr_get_subject('bad'), true), "\n";
 echo 'free=', var_export(openssl_x509_free($c), true), '|', var_export(@openssl_x509_parse($c), true), "\n";
-SRC, 'read=TT
+SRC, 'read=TT|algorithm-mismatch=rejected
 name=/C=CN/ST=Beijing/L=Haidian/O=AOT/OU=Dev/CN=test.aot/emailAddress=aot@example.com
 subj={"C":"CN","ST":"Beijing","L":"Haidian","O":"AOT","OU":"Dev","CN":"test.aot","emailAddress":"aot@example.com"}
 issuer={"C":"CN","ST":"Beijing","L":"Haidian","O":"AOT","OU":"Dev","CN":"test.aot","emailAddress":"aot@example.com"}
