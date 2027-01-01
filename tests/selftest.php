@@ -4666,7 +4666,7 @@ SRC
     'include_async_runtime_long_nowdoc_preserved' => ["<?php include __DIR__ . '/../AsyncRuntime.php'; \$s = AsyncRuntime::source(); echo (strlen(\$s) > 30000 && strpos(\$s, 'BEGIN_ASYNC_LONG_NOWDOC') === 0 && substr(\$s, -strlen('END_ASYNC_LONG_NOWDOC_PAYLOAD') - 1, strlen('END_ASYNC_LONG_NOWDOC_PAYLOAD')) === 'END_ASYNC_LONG_NOWDOC_PAYLOAD' && substr(\$s, -1) === chr(10)) ? 'OK' : 'FAIL';", 'OK', 0],
     'include_thread_runtime_long_nowdoc_preserved' => ["<?php include __DIR__ . '/../ThreadRuntime.php'; \$s = ThreadRuntime::source(); echo (strlen(\$s) > 30000 && strpos(\$s, 'BEGIN_THREAD_LONG_NOWDOC') === 0 && substr(\$s, -strlen('END_THREAD_LONG_NOWDOC_PAYLOAD') - 1, strlen('END_THREAD_LONG_NOWDOC_PAYLOAD')) === 'END_THREAD_LONG_NOWDOC_PAYLOAD' && substr(\$s, -1) === chr(10)) ? 'OK' : 'FAIL';", 'OK', 0],
     'include_redis_runtime_long_nowdoc_preserved' => ["<?php include __DIR__ . '/../../src/Compiler/RedisRuntime.php'; \$s = \\Aot\\Compiler\\RedisRuntime::source(); echo (strlen(\$s) > 30000 && strpos(\$s, '<?php' . chr(10) . 'class RedisException') === 0 && strpos(\$s, 'class RedisCluster') !== false && strpos(\$s, 'class RedisArray') !== false && strpos(\$s, 'class RedisSentinel') !== false && substr(\$s, -1) === chr(10)) ? 'OK' : 'FAIL';", 'OK', 0],
-    'redis_runtime_injection_smoke' => ["<?php $redis = new Redis(); echo $redis->getLastError() === false ? 'OK' : 'FAIL';", 'OK', 0],
+    'redis_runtime_injection_smoke' => ["<?php \$redis = new Redis(); echo \$redis->getLastError() === false ? 'OK' : 'FAIL';", 'OK', 0],
 
     // ---- batch: finally on control flow ----
     'finally_bare_return' => [<<<'SRC'
