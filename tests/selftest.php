@@ -2633,14 +2633,18 @@ $second = $first;
 $first[6] = chr(ord($first[6]) ^ 1);
 $second[6] = chr(ord($second[6]) ^ 1);
 $third = mutate_shared_offset($original, 1);
+$thirdCopy = $third;
+unset($third);
 $fourth = mutate_shared_offset($original, 2);
 $copies = [$original, $original, $original];
 $copies[0][6] = 'A';
 $copies[1][6] = 'B';
-unset($first, $second, $third, $fourth);
-echo $original, '|', $copies[0], '|', $copies[1], '|', $copies[2], '|',
+$firstCopy = $first;
+unset($first);
+unset($second, $fourth);
+echo $original, '|', $firstCopy, '|', $thirdCopy, '|', $copies[0], '|', $copies[1], '|', $copies[2], '|',
     mutate_shared_offset($original, 1), '|', mutate_shared_offset($original, 2), "\n";
-SRC, "0123456789abcdef|012345A789abcdef|012345B789abcdef|0123456789abcdef|0123457789abcdef|0123456789abcdef\n", 0],
+SRC, "0123456789abcdef|0123457789abcdef|0123457789abcdef|012345A789abcdef|012345B789abcdef|0123456789abcdef|0123457789abcdef|0123456789abcdef\n", 0],
     'string_offset_numeric_string_reads' => [<<<'SRC'
 <?php
 $s = 'abcdef';

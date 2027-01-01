@@ -10624,7 +10624,9 @@ final class Runtime
         $asm->movRFromBp(X64::RDX, -56);
         $asm->movByteFromDL(X64::RAX);
 
-        // NUL terminator at bytes[newLen], refs = 0 at obj + 17 + newLen.
+        // NUL terminator at bytes[newLen]. The raw lvalue writeback
+        // transfers this fresh allocation directly into its destination slot,
+        // so it must already carry that slot's initial owner (refs = 1).
         $asm->movRFromBp(X64::RAX, -64);
         $asm->movRFromBp(X64::R10, -48);
         $asm->lea(X64::R11, X64::RAX, 16);
@@ -10633,7 +10635,7 @@ final class Runtime
         $asm->movRFromBp(X64::RAX, -64);
         $asm->lea(X64::R11, X64::RAX, 17);
         $asm->addRR(X64::R11, X64::R10);
-        $asm->zero(X64::R10);
+        $asm->movImm(X64::R10, 1);
         $asm->movMem0FromR(X64::R11, X64::R10);
 
         // Release only strings created by rt_to_string. Existing strings,
