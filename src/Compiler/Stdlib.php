@@ -18838,6 +18838,12 @@ function openssl_x509_check_ip($certificate, $ip, $flags = 0) {
     if ($rec === null || !is_string($ip) || intval($flags) !== 0) return false;
     return _aot_x509_ip_matches($rec['info']['extensions'], $ip) ? 1 : 0;
 }
+function _aot_x509_path_length_allows($pathLength, $subordinateCaCount) {
+    if ($pathLength === null) return true;
+    if (!is_int($pathLength) || $pathLength < 0 ||
+        !is_int($subordinateCaCount) || $subordinateCaCount < 0) return false;
+    return $subordinateCaCount <= $pathLength;
+}
 function _aot_tls13_verify_certificate_chain($certificates, $trustAnchors, $hostname, $now = null) {
     if (!is_array($certificates) || count($certificates) < 1 ||
         !is_array($trustAnchors) || count($trustAnchors) < 1 ||
@@ -18882,8 +18888,8 @@ function _aot_tls13_verify_certificate_chain($certificates, $trustAnchors, $host
             $parentUsage = $parent['info']['extensions']['key_usage'];
             if ($parent['info']['extensions']['is_ca'] !== true ||
                 (is_array($parentUsage) && empty($parentUsage['key_cert_sign'])) ||
-                ($parent['info']['extensions']['path_len'] !== null &&
-                $parent['info']['extensions']['path_len'] < $i)) return false;
+                !_aot_x509_path_length_allows(
+                $parent['info']['extensions']['path_len'], $i - 1)) return false;
             if (openssl_x509_verify($child['pem'], $parent['pem']) !== 1) return false;
             continue;
         }

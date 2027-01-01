@@ -15084,6 +15084,18 @@ echo (_aot_x509_hostname_matches($extensions, 'example.com') ? 'exact' : 'no-exa
 SRC
 , 'exact|wildcard|wildcard-depth-rejected|suffix-rejected|ip-dns-rejected|ip-match|ip-rejected', 0],
 
+'tls13_path_length_constraints' => [<<<'SRC'
+<?php
+echo (_aot_x509_path_length_allows(null, 0) ? 'unbounded' : 'bad-unbounded'), '|',
+    (_aot_x509_path_length_allows(0, 0) ? 'zero-allows-no-intermediate' : 'bad-zero'), '|',
+    (_aot_x509_path_length_allows(0, 1) ? 'bad-zero-allows-intermediate' : 'zero-rejects-intermediate'), '|',
+    (_aot_x509_path_length_allows(1, 1) ? 'one-allows-one-intermediate' : 'bad-one'), '|',
+    (_aot_x509_path_length_allows(1, 2) ? 'bad-one-allows-two' : 'one-rejects-two'), '|',
+    (_aot_x509_path_length_allows(-1, 0) ? 'bad-negative-pathlen' : 'negative-pathlen-rejected'), '|',
+    (_aot_x509_path_length_allows(1, -1) ? 'bad-negative-count' : 'negative-count-rejected');
+SRC
+, 'unbounded|zero-allows-no-intermediate|zero-rejects-intermediate|one-allows-one-intermediate|one-rejects-two|negative-pathlen-rejected|negative-count-rejected', 0],
+
 'tls13_record_layer' => [<<<'SRC'
 <?php
 $secret = str_repeat(chr(11), 32);
