@@ -15078,6 +15078,7 @@ SRC
 <?php
 $args = argv();
 $db = new PDO('mysql:host=127.0.0.1;port=' . intval($args[1]) . ';dbname=app;charset=utf8mb4', 'user', 'secret');
+$db->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);
 $stmt = $db->prepare("SELECT id, label, score FROM demo WHERE id = :id AND label = :label AND :optional IS NULL AND note = ':ignored' /* ? */");
 if ($stmt === false) { echo 'prepare=failed'; return; }
 $stmt->execute(['id' => 7, 'label' => 'seven', 'optional' => null]);
