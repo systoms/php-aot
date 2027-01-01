@@ -18827,7 +18827,7 @@ function _aot_x509_ip_matches($extensions, $ipAddress) {
 }
 function openssl_x509_check_host($certificate, $name, $flags = 0, &$peer_name = null) {
     $rec = _aot_x509_get($certificate);
-    if ($rec === null || !is_string($name)) return false;
+    if ($rec === null || !is_string($name) || intval($flags) !== 0) return false;
     $peer_name = null;
     if (!_aot_x509_hostname_matches($rec['info']['extensions'], $name)) return 0;
     $peer_name = $name;
@@ -18835,7 +18835,7 @@ function openssl_x509_check_host($certificate, $name, $flags = 0, &$peer_name = 
 }
 function openssl_x509_check_ip($certificate, $ip, $flags = 0) {
     $rec = _aot_x509_get($certificate);
-    if ($rec === null || !is_string($ip)) return false;
+    if ($rec === null || !is_string($ip) || intval($flags) !== 0) return false;
     return _aot_x509_ip_matches($rec['info']['extensions'], $ip) ? 1 : 0;
 }
 function _aot_tls13_verify_certificate_chain($certificates, $trustAnchors, $hostname, $now = null) {
@@ -18851,10 +18851,11 @@ function _aot_tls13_verify_certificate_chain($certificates, $trustAnchors, $host
         $info = $record['info'];
         if ($now < $info['notBeforeTs'] || $now > $info['notAfterTs'] ||
             !isset($info['extensions']) || !empty($info['extensions']['unknown_critical']) ||
-            $info['sigAlg'] !== 7) return false;
+            $info['sigAlg'] !== 7 || _aot_rsa_bitlen($info['n']) < 2048) return false;
         $chain[] = $record;
     }
     $leaf = $chain[0];
+    if ($leaf['info']['extensions']['is_ca'] === true) return false;
     if (filter_var($hostname, FILTER_VALIDATE_IP) !== false) {
         if (!_aot_x509_ip_matches($leaf['info']['extensions'], $hostname)) return false;
     } elseif (!_aot_x509_hostname_matches($leaf['info']['extensions'], $hostname)) {
@@ -18867,7 +18868,9 @@ function _aot_tls13_verify_certificate_chain($certificates, $trustAnchors, $host
     $anchors = [];
     foreach ($trustAnchors as $anchor) {
         $record = _aot_x509_get($anchor);
-        if ($record === null) return false;
+        if ($record === null || $now < $record['info']['notBeforeTs'] ||
+            $now > $record['info']['notAfterTs'] ||
+            !empty($record['info']['extensions']['unknown_critical'])) return false;
         $anchors[] = $record;
     }
     $count = count($chain);
@@ -18878,7 +18881,9 @@ function _aot_tls13_verify_certificate_chain($certificates, $trustAnchors, $host
             if ($child['info']['issuerDer'] !== $parent['info']['subjectDer']) return false;
             $parentUsage = $parent['info']['extensions']['key_usage'];
             if ($parent['info']['extensions']['is_ca'] !== true ||
-                (is_array($parentUsage) && empty($parentUsage['key_cert_sign']))) return false;
+                (is_array($parentUsage) && empty($parentUsage['key_cert_sign'])) ||
+                ($parent['info']['extensions']['path_len'] !== null &&
+                $parent['info']['extensions']['path_len'] < $i)) return false;
             if (openssl_x509_verify($child['pem'], $parent['pem']) !== 1) return false;
             continue;
         }
@@ -18889,9 +18894,12 @@ function _aot_tls13_verify_certificate_chain($certificates, $trustAnchors, $host
                 break;
             }
             if ($child['info']['issuerDer'] !== $anchor['info']['subjectDer'] ||
-                $anchor['info']['extensions']['is_ca'] !== true) continue;
+                $anchor['info']['extensions']['is_ca'] !== true ||
+                _aot_rsa_bitlen($anchor['info']['n']) < 2048) continue;
             $anchorUsage = $anchor['info']['extensions']['key_usage'];
-            if (is_array($anchorUsage) && empty($anchorUsage['key_cert_sign'])) continue;
+            if ((is_array($anchorUsage) && empty($anchorUsage['key_cert_sign'])) ||
+                ($anchor['info']['extensions']['path_len'] !== null &&
+                $anchor['info']['extensions']['path_len'] < $count - 1)) continue;
             if (openssl_x509_verify($child['pem'], $anchor['pem']) === 1) {
                 $trusted = true;
                 break;
