@@ -15180,16 +15180,16 @@ SRC
 
 'tls13_record_stream_deframer' => [<<<'SRC'
 <?php
-$first = "\\x16\\x03\\x03\\x00\\x03abc";
-$second = "\\x17\\x03\\x03\\x00\\x02xy";
-$third = "\\x15\\x03\\x03\\x00\\x01z";
+$first = chr(22) . chr(3) . chr(3) . chr(0) . chr(3) . 'abc';
+$second = chr(23) . chr(3) . chr(3) . chr(0) . chr(2) . 'xy';
+$third = chr(21) . chr(3) . chr(3) . chr(0) . chr(1) . 'z';
 $a = _aot_tls13_record_buffer_feed('', substr($first, 0, 3));
 $b = _aot_tls13_record_buffer_feed($a['buffer'], substr($first, 3) . substr($second, 0, 6));
 $c = _aot_tls13_record_buffer_feed($b['buffer'], substr($second, 6) . $third);
-$badType = _aot_tls13_record_buffer_feed('', "\\x19\\x03\\x03\\x00\\x00");
-$badVersion = _aot_tls13_record_buffer_feed('', "\\x16\\x03\\x04\\x00\\x00");
-$badLength = _aot_tls13_record_buffer_feed('', "\\x16\\x03\\x03\\x40\\x01");
-$badCipherLength = _aot_tls13_record_buffer_feed('', "\\x17\\x03\\x03\\x41\\x01");
+$badType = _aot_tls13_record_buffer_feed('', chr(25) . chr(3) . chr(3) . chr(0) . chr(0));
+$badVersion = _aot_tls13_record_buffer_feed('', chr(22) . chr(3) . chr(4) . chr(0) . chr(0));
+$badLength = _aot_tls13_record_buffer_feed('', chr(22) . chr(3) . chr(3) . chr(64) . chr(1));
+$badCipherLength = _aot_tls13_record_buffer_feed('', chr(23) . chr(3) . chr(3) . chr(65) . chr(1));
 echo (is_array($a) && count($a['records']) === 0 && $a['buffer'] === substr($first, 0, 3) ? 'header-fragment' : 'bad-header-fragment'), '|',
     (is_array($b) && count($b['records']) === 1 && $b['records'][0] === $first && $b['buffer'] === substr($second, 0, 6) ? 'body-fragment' : 'bad-body-fragment'), '|',
     (is_array($c) && count($c['records']) === 2 && $c['records'][0] === $second && $c['records'][1] === $third && $c['buffer'] === '' ? 'coalesced-records' : 'bad-coalesced-records'), '|',
