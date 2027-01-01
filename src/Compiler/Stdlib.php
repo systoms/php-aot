@@ -18896,15 +18896,17 @@ function _aot_x509_path_length_allows($pathLength, $subordinateCaCount) {
         !is_int($subordinateCaCount) || $subordinateCaCount < 0) return false;
     return $subordinateCaCount <= $pathLength;
 }
+function _aot_x509_eku_allows_server_auth($eku) {
+    if (!is_array($eku)) return false;
+    return count($eku) === 0 ||
+        in_array('1.3.6.1.5.5.7.3.1', $eku, true) ||
+        in_array('2.5.29.37.0', $eku, true);
+}
 function _aot_x509_chain_eku_allows_server_auth($chain) {
     if (!is_array($chain) || count($chain) < 1) return false;
     foreach ($chain as $record) {
         if (!is_array($record) || !isset($record['info']['extensions']['eku']) ||
-            !is_array($record['info']['extensions']['eku'])) return false;
-        $eku = $record['info']['extensions']['eku'];
-        if (count($eku) > 0 &&
-            !in_array('1.3.6.1.5.5.7.3.1', $eku, true) &&
-            !in_array('2.5.29.37.0', $eku, true)) return false;
+            !_aot_x509_eku_allows_server_auth($record['info']['extensions']['eku'])) return false;
     }
     return true;
 }
@@ -18934,8 +18936,6 @@ function _aot_tls13_verify_certificate_chain($certificates, $trustAnchors, $host
     }
     $leafUsage = $leaf['info']['extensions']['key_usage'];
     if (is_array($leafUsage) && empty($leafUsage['digital_signature'])) return false;
-    $leafEku = $leaf['info']['extensions']['eku'];
-    if (count($leafEku) > 0 && !in_array('1.3.6.1.5.5.7.3.1', $leafEku, true)) return false;
     $anchors = [];
     foreach ($trustAnchors as $anchor) {
         $record = _aot_x509_get($anchor);

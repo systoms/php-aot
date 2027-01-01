@@ -15178,9 +15178,11 @@ echo (_aot_x509_chain_eku_allows_server_auth([$record([]), $record($server)]) ? 
     (_aot_x509_chain_eku_allows_server_auth([$record([]), $record($any)]) ? 'any-eku-allowed' : 'bad-any-eku'), '|',
     (_aot_x509_chain_eku_allows_server_auth([$record([]), $record($client)]) ? 'bad-client-auth-allowed' : 'client-auth-rejected'), '|',
     (_aot_x509_chain_eku_allows_server_auth([$record($server), $record($client)]) ? 'bad-ca-eku-ignored' : 'ca-eku-rejected'), '|',
+    (_aot_x509_eku_allows_server_auth($any) ? 'leaf-any-eku-allowed' : 'bad-leaf-any-eku'), '|',
+    (_aot_x509_eku_allows_server_auth($client) ? 'bad-leaf-client-eku-allowed' : 'leaf-client-eku-rejected'), '|',
     (_aot_x509_chain_eku_allows_server_auth([]) ? 'bad-empty-chain' : 'empty-chain-rejected');
 SRC
-, 'server-auth-allowed|any-eku-allowed|client-auth-rejected|ca-eku-rejected|empty-chain-rejected', 0],
+, 'server-auth-allowed|any-eku-allowed|client-auth-rejected|ca-eku-rejected|leaf-any-eku-allowed|leaf-client-eku-rejected|empty-chain-rejected', 0],
 
 'tls13_path_length_constraints' => [<<<'SRC'
 <?php
