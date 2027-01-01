@@ -911,11 +911,13 @@ class PDO {
 
     function setAttribute($attr, $value) {
         $a = intval($attr);
+        if ($a === self::ATTR_EMULATE_PREPARES && $this->driver !== 'mysql') return false;
         if (!in_array($a, [
             self::ATTR_CASE,
             self::ATTR_ERRMODE,
             self::ATTR_DEFAULT_FETCH_MODE,
-            self::ATTR_STRINGIFY_FETCHES
+            self::ATTR_STRINGIFY_FETCHES,
+            self::ATTR_EMULATE_PREPARES
         ], true)) return false;
         $this->attrs[$a] = $value;
         return true;
@@ -1494,7 +1496,7 @@ class PDO {
 
     function prepare($sql) {
         $stmt = new PDOStatement($this, $sql);
-        if ($this->driver === 'mysql') {
+        if ($this->driver === 'mysql' && empty($this->attrs[self::ATTR_EMULATE_PREPARES])) {
             if (!$this->mysqlPrepareStatement($stmt)) {
                 $stmt->errorCodeValue = $this->errorCodeValue;
                 $stmt->errorInfoValue = $this->errorInfoValue;

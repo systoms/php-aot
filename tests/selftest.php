@@ -14987,17 +14987,19 @@ $case = $db->setAttribute(PDO::ATTR_CASE, PDO::CASE_LOWER);
 $errmode = $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $fetchmode = $db->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
 $stringify = $db->setAttribute(PDO::ATTR_STRINGIFY_FETCHES, true);
+$emulateUnsupported = $db->setAttribute(PDO::ATTR_EMULATE_PREPARES, true);
 $readonly = $db->setAttribute(PDO::ATTR_DRIVER_NAME, 'mysql');
 $timeout = $db->setAttribute(PDO::ATTR_TIMEOUT, 3);
 $mysql = $db->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
 $unknown = $db->setAttribute(99999, true);
 echo 'supported=' . ($case && $errmode && $fetchmode && $stringify ? 'T' : 'F') . '|';
+echo 'sqlite-emulate=' . var_export($emulateUnsupported, true) . '|';
 echo 'readonly=' . var_export($readonly, true) . '|';
 echo 'timeout=' . var_export($timeout, true) . '|';
 echo 'mysql=' . var_export($mysql, true) . '|';
 echo 'unknown=' . var_export($unknown, true);
 SRC
-, 'supported=T|readonly=false|timeout=false|mysql=false|unknown=false', 0],
+, 'supported=T|sqlite-emulate=false|readonly=false|timeout=false|mysql=false|unknown=false', 0],
 
 'redis_runtime_injection' => [<<<'SRC'
 <?php
