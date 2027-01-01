@@ -18896,6 +18896,18 @@ function _aot_x509_path_length_allows($pathLength, $subordinateCaCount) {
         !is_int($subordinateCaCount) || $subordinateCaCount < 0) return false;
     return $subordinateCaCount <= $pathLength;
 }
+function _aot_x509_chain_eku_allows_server_auth($chain) {
+    if (!is_array($chain) || count($chain) < 1) return false;
+    foreach ($chain as $record) {
+        if (!is_array($record) || !isset($record['info']['extensions']['eku']) ||
+            !is_array($record['info']['extensions']['eku'])) return false;
+        $eku = $record['info']['extensions']['eku'];
+        if (count($eku) > 0 &&
+            !in_array('1.3.6.1.5.5.7.3.1', $eku, true) &&
+            !in_array('2.5.29.37.0', $eku, true)) return false;
+    }
+    return true;
+}
 function _aot_tls13_verify_certificate_chain($certificates, $trustAnchors, $hostname, $now = null) {
     if (!is_array($certificates) || count($certificates) < 1 ||
         !is_array($trustAnchors) || count($trustAnchors) < 1 ||
@@ -18912,6 +18924,7 @@ function _aot_tls13_verify_certificate_chain($certificates, $trustAnchors, $host
             $info['sigAlg'] !== 7 || _aot_rsa_bitlen($info['n']) < 2048) return false;
         $chain[] = $record;
     }
+    if (!_aot_x509_chain_eku_allows_server_auth($chain)) return false;
     $leaf = $chain[0];
     if ($leaf['info']['extensions']['is_ca'] === true) return false;
     if (filter_var($hostname, FILTER_VALIDATE_IP) !== false) {

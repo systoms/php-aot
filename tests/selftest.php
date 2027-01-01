@@ -15166,6 +15166,22 @@ echo (_aot_x509_hostname_matches($extensions, 'example.com') ? 'exact' : 'no-exa
 SRC
 , 'exact|wildcard|wildcard-depth-rejected|suffix-rejected|ip-dns-rejected|ip-match|ip-rejected', 0],
 
+'tls13_certificate_chain_eku_constraints' => [<<<'SRC'
+<?php
+$record = static function ($eku) {
+    return ['info' => ['extensions' => ['eku' => $eku]]];
+};
+$server = ['1.3.6.1.5.5.7.3.1'];
+$client = ['1.3.6.1.5.5.7.3.2'];
+$any = ['2.5.29.37.0'];
+echo (_aot_x509_chain_eku_allows_server_auth([$record([]), $record($server)]) ? 'server-auth-allowed' : 'bad-server-auth'), '|',
+    (_aot_x509_chain_eku_allows_server_auth([$record([]), $record($any)]) ? 'any-eku-allowed' : 'bad-any-eku'), '|',
+    (_aot_x509_chain_eku_allows_server_auth([$record([]), $record($client)]) ? 'bad-client-auth-allowed' : 'client-auth-rejected'), '|',
+    (_aot_x509_chain_eku_allows_server_auth([$record($server), $record($client)]) ? 'bad-ca-eku-ignored' : 'ca-eku-rejected'), '|',
+    (_aot_x509_chain_eku_allows_server_auth([]) ? 'bad-empty-chain' : 'empty-chain-rejected');
+SRC
+, 'server-auth-allowed|any-eku-allowed|client-auth-rejected|ca-eku-rejected|empty-chain-rejected', 0],
+
 'tls13_path_length_constraints' => [<<<'SRC'
 <?php
 echo (_aot_x509_path_length_allows(null, 0) ? 'unbounded' : 'bad-unbounded'), '|',
