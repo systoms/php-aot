@@ -12342,6 +12342,26 @@ function _aot_tls13_record_buffer_feed($buffer, $chunk) {
     if (strlen($remaining) > 16644) return false;
     return ['records' => $records, 'buffer' => $remaining];
 }
+function _aot_tls13_handshake_buffer_feed($buffer, $chunk) {
+    // A handshake message has a one-byte type and a three-byte body length.
+    // The 24-bit length is the protocol maximum; messages may span records.
+    if (!is_string($buffer) || !is_string($chunk) || strlen($buffer) > 16777219) return false;
+    $pending = $buffer . $chunk;
+    $total = strlen($pending);
+    $offset = 0;
+    $messages = [];
+    while ($total - $offset >= 4) {
+        $length = (ord($pending[$offset + 1]) << 16) |
+            (ord($pending[$offset + 2]) << 8) | ord($pending[$offset + 3]);
+        $messageLength = 4 + $length;
+        if ($total - $offset < $messageLength) break;
+        $messages[] = substr($pending, $offset, $messageLength);
+        $offset += $messageLength;
+    }
+    $remaining = substr($pending, $offset);
+    if (strlen($remaining) > 16777219) return false;
+    return ['messages' => $messages, 'buffer' => $remaining];
+}
 function _aot_tls13_record_seal($key, $iv, $sequence, $contentType, $content, $padding = 0) {
     if (!is_string($key) || strlen($key) !== 16 ||
         !is_int($contentType) || $contentType < 20 || $contentType > 23 ||

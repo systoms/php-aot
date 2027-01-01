@@ -15200,6 +15200,25 @@ echo (is_array($a) && count($a['records']) === 0 && $a['buffer'] === substr($fir
 SRC
 , 'header-fragment|body-fragment|coalesced-records|bad-type-rejected|bad-version-rejected|bad-length-rejected|bad-cipher-length-rejected', 0],
 
+'tls13_handshake_stream_deframer' => [<<<'SRC'
+<?php
+$one = chr(2) . chr(0) . chr(0) . chr(3) . 'abc';
+$two = chr(8) . chr(0) . chr(0) . chr(0);
+$three = chr(11) . chr(0) . chr(0) . chr(2) . 'xy';
+$a = _aot_tls13_handshake_buffer_feed('', substr($one, 0, 2));
+$b = _aot_tls13_handshake_buffer_feed($a['buffer'], substr($one, 2) . substr($two, 0, 2));
+$c = _aot_tls13_handshake_buffer_feed($b['buffer'], substr($two, 2) . $three);
+$maxHeader = chr(11) . chr(255) . chr(255) . chr(255);
+$max = _aot_tls13_handshake_buffer_feed('', $maxHeader);
+$invalid = _aot_tls13_handshake_buffer_feed([], '');
+echo (is_array($a) && count($a['messages']) === 0 && $a['buffer'] === substr($one, 0, 2) ? 'header-fragment' : 'bad-header-fragment'), '|',
+    (is_array($b) && count($b['messages']) === 1 && $b['messages'][0] === $one && $b['buffer'] === substr($two, 0, 2) ? 'body-fragment' : 'bad-body-fragment'), '|',
+    (is_array($c) && count($c['messages']) === 2 && $c['messages'][0] === $two && $c['messages'][1] === $three && $c['buffer'] === '' ? 'coalesced-messages' : 'bad-coalesced-messages'), '|',
+    (is_array($max) && $max['messages'] === [] && $max['buffer'] === $maxHeader ? 'maximum-length-header-accepted' : 'bad-maximum-length-header'), '|',
+    ($invalid === false ? 'invalid-input-rejected' : 'invalid-input-accepted');
+SRC
+, 'header-fragment|body-fragment|coalesced-messages|maximum-length-header-accepted|invalid-input-rejected', 0],
+
 'tls13_record_layer' => [<<<'SRC'
 <?php
 $secret = str_repeat(chr(11), 32);
