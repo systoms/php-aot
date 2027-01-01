@@ -18941,7 +18941,7 @@ function _aot_tls13_verify_certificate_chain($certificates, $trustAnchors, $host
             if ($parent['info']['extensions']['is_ca'] !== true ||
                 (is_array($parentUsage) && empty($parentUsage['key_cert_sign'])) ||
                 !_aot_x509_path_length_allows(
-                $parent['info']['extensions']['path_len'], $i - 1)) return false;
+                $parent['info']['extensions']['path_len'], $i)) return false;
             if (openssl_x509_verify($child['pem'], $parent['pem']) !== 1) return false;
             continue;
         }
