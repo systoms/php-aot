@@ -117,7 +117,23 @@ if [[ "$MODE" != "selftest-only" ]]; then
       echo "Self-host diagnostic compile failed; final trace output:" >&2
       tail -n 100 "$trace_log" >&2 || true
     fi
-    # Preserve the stage2 binary and diagnostic trace for CI artifact upload.
+    # Re-run the host PHP compiler with detailed data-label tracing. This
+    # records stage1 code/data sizes and label checkpoints for comparison with
+    # the native stage1 -> stage2 trace above. Only runs on a real mismatch.
+    host_trace_log="${STAGE1}.host.trace.log"
+    host_trace_output="${STAGE1}.host-debug"
+    if command -v "$PHP" >/dev/null 2>&1; then
+      if AOT_DEBUG_TRACE=1 "$PHP" -d memory_limit=2048M bin/aot compile "$SOURCE" -o "$host_trace_output" --target=linux >"$host_trace_log" 2>&1; then
+        grep -E '^(AOT_TRACE |AOT_DATA_CHECKPOINT:)' "$host_trace_log" | tail -n 16 >&2 || true
+      else
+        echo "Host PHP diagnostic compile failed; final output:" >&2
+        tail -n 80 "$host_trace_log" >&2 || true
+      fi
+      rm -f "$host_trace_output"
+    else
+      echo "PHP unavailable; skipped host-side layout diagnostics" >&2
+    fi
+    # Preserve stage1/stage2 binaries and both diagnostic traces for CI artifact upload.
     exit 1
   fi
   echo "FIXED POINT OK: stage1 == stage2 (byte-identical)"

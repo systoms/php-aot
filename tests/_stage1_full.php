@@ -536,6 +536,23 @@ $code2 = $asm->code();
     ' data_items=' . count($data->labelNames()) .
     ' imports=' . count($imports) .
     ' labels=' . $asm->labelCount() . ';';
+if (getenv('AOT_DEBUG_TRACE')) {
+    echo "\n";
+    $traceNames = $data->labelNames();
+    $traceOffsets = $data->labelOffsetList();
+    $traceCount = count($traceNames);
+    for ($traceIndex = 0; $traceIndex < $traceCount; $traceIndex += 16) {
+        $traceNext = ($traceIndex + 1 < $traceCount) ? $traceOffsets[$traceIndex + 1] : $data->size();
+        echo 'AOT_DATA_CHECKPOINT:' . $traceIndex . ':' . $traceNames[$traceIndex] . ':' .
+            $traceOffsets[$traceIndex] . ':' . ($traceNext - $traceOffsets[$traceIndex]) . ";\n";
+    }
+    echo 'AOT_TRACE code_bytes=' . strlen($code2) .
+        ' data_bytes=' . strlen($data->blob()) .
+        ' data_size=' . $data->size() .
+        ' data_items=' . $traceCount .
+        ' imports=' . count($imports) .
+        ' labels=' . $asm->labelCount() . ";\n";
+}
 if ($target === 'elf') {
     $traceCompilePhase('ELF_LAYOUT');
     $layout = \Aot\Backend\ELF::layout($imports, strlen($code2), strlen($data->blob()));

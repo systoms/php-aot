@@ -58,6 +58,7 @@ jobs:
             tests/_stage2_linux
             tests/_stage2_linux.trace
             tests/_stage2_linux.trace.log
+            tests/_stage1_linux.host.trace.log
           if-no-files-found: warn
           retention-days: 7
 
