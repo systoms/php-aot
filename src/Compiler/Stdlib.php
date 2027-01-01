@@ -12232,6 +12232,8 @@ function _aot_tls13_parse_server_hello($message, $expectedSessionId) {
                 _aot_tls13_read_u16($extensionData, 0) !== 29 ||
                 _aot_tls13_read_u16($extensionData, 2) !== 32) return false;
             $keyShare = substr($extensionData, 4, 32);
+        } else {
+            return false;
         }
         $offset += $extensionLength;
     }
@@ -12241,6 +12243,80 @@ function _aot_tls13_parse_server_hello($message, $expectedSessionId) {
         'session_id' => $sessionId,
         'cipher_suite' => $cipherSuite,
         'key_share' => $keyShare,
+    ];
+}
+function _aot_tls13_server_handshake_keys($clientHello, $serverHelloMessage) {
+    if (!is_array($clientHello) ||
+        !isset($clientHello['message'], $clientHello['session_id'], $clientHello['private_key']) ||
+        !is_string($clientHello['message']) ||
+        !is_string($clientHello['session_id']) ||
+        !is_string($clientHello['private_key']) || strlen($clientHello['private_key']) !== 32) return false;
+    $serverHello = _aot_tls13_parse_server_hello($serverHelloMessage, $clientHello['session_id']);
+    if ($serverHello === false) return false;
+    $sharedSecret = _aot_x25519($clientHello['private_key'], $serverHello['key_share']);
+    if (!is_string($sharedSecret) || strlen($sharedSecret) !== 32 ||
+        hash_equals($sharedSecret, str_repeat("\0", 32))) return false;
+    $emptyHash = hash('sha256', '', true);
+    $transcriptHash = hash('sha256', $clientHello['message'] . $serverHelloMessage, true);
+    if (!is_string($emptyHash) || strlen($emptyHash) !== 32 ||
+        !is_string($transcriptHash) || strlen($transcriptHash) !== 32) return false;
+    $earlySecret = _aot_tls13_hkdf_extract(str_repeat("\0", 32), str_repeat("\0", 32));
+    if ($earlySecret === false) return false;
+    $derivedSecret = _aot_tls13_derive_secret($earlySecret, 'derived', $emptyHash);
+    if ($derivedSecret === false) return false;
+    $handshakeSecret = _aot_tls13_hkdf_extract($derivedSecret, $sharedSecret);
+    if ($handshakeSecret === false) return false;
+    $clientTrafficSecret = _aot_tls13_derive_secret($handshakeSecret, 'c hs traffic', $transcriptHash);
+    $serverTrafficSecret = _aot_tls13_derive_secret($handshakeSecret, 's hs traffic', $transcriptHash);
+    if ($clientTrafficSecret === false || $serverTrafficSecret === false) return false;
+    $clientKeys = _aot_tls13_traffic_keys($clientTrafficSecret);
+    $serverKeys = _aot_tls13_traffic_keys($serverTrafficSecret);
+    if ($clientKeys === false || $serverKeys === false) return false;
+    return [
+        'server_hello' => $serverHello,
+        'shared_secret' => $sharedSecret,
+        'transcript_hash' => $transcriptHash,
+        'handshake_secret' => $handshakeSecret,
+        'client_traffic_secret' => $clientTrafficSecret,
+        'server_traffic_secret' => $serverTrafficSecret,
+        'client_keys' => $clientKeys,
+        'server_keys' => $serverKeys,
+    ];
+}
+function _aot_tls13_finished_verify_data($trafficSecret, $transcriptHash) {
+    if (!is_string($trafficSecret) || strlen($trafficSecret) !== 32 ||
+        !is_string($transcriptHash) || strlen($transcriptHash) !== 32) return false;
+    $finishedKey = _aot_tls13_hkdf_expand_label($trafficSecret, 'finished', '', 32);
+    if ($finishedKey === false) return false;
+    $verifyData = hash_hmac('sha256', $transcriptHash, $finishedKey, true);
+    return is_string($verifyData) && strlen($verifyData) === 32 ? $verifyData : false;
+}
+function _aot_tls13_verify_finished($trafficSecret, $transcriptHash, $verifyData) {
+    if (!is_string($verifyData) || strlen($verifyData) !== 32) return false;
+    $expected = _aot_tls13_finished_verify_data($trafficSecret, $transcriptHash);
+    return is_string($expected) && hash_equals($expected, $verifyData);
+}
+function _aot_tls13_application_keys($handshakeSecret, $transcriptHash) {
+    if (!is_string($handshakeSecret) || strlen($handshakeSecret) !== 32 ||
+        !is_string($transcriptHash) || strlen($transcriptHash) !== 32) return false;
+    $emptyHash = hash('sha256', '', true);
+    if (!is_string($emptyHash) || strlen($emptyHash) !== 32) return false;
+    $derivedSecret = _aot_tls13_derive_secret($handshakeSecret, 'derived', $emptyHash);
+    if ($derivedSecret === false) return false;
+    $masterSecret = _aot_tls13_hkdf_extract($derivedSecret, str_repeat("\0", 32));
+    if ($masterSecret === false) return false;
+    $clientTrafficSecret = _aot_tls13_derive_secret($masterSecret, 'c ap traffic', $transcriptHash);
+    $serverTrafficSecret = _aot_tls13_derive_secret($masterSecret, 's ap traffic', $transcriptHash);
+    if ($clientTrafficSecret === false || $serverTrafficSecret === false) return false;
+    $clientKeys = _aot_tls13_traffic_keys($clientTrafficSecret);
+    $serverKeys = _aot_tls13_traffic_keys($serverTrafficSecret);
+    if ($clientKeys === false || $serverKeys === false) return false;
+    return [
+        'master_secret' => $masterSecret,
+        'client_traffic_secret' => $clientTrafficSecret,
+        'server_traffic_secret' => $serverTrafficSecret,
+        'client_keys' => $clientKeys,
+        'server_keys' => $serverKeys,
     ];
 }
 function _aot_tls13_record_seal($key, $iv, $sequence, $contentType, $content, $padding = 0) {
