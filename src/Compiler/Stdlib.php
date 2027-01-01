@@ -8795,6 +8795,38 @@ function _aot_unpack_int($s, $off, $bytes, $signed, $be) {
     }
     return $v;
 }
+function _aot_unpack_float32($s, $off, $be) {
+    if ($off + 4 > strlen($s)) return null;
+    $bits = _aot_unpack_int($s, $off, 4, false, $be);
+    $sign = ($bits >= 2147483648) ? -1.0 : 1.0;
+    $exponent = ($bits >> 23) & 255;
+    $mantissa = $bits & 8388607;
+    if ($exponent === 255) return $mantissa === 0 ? $sign * INF : NAN;
+    if ($exponent === 0) {
+        if ($mantissa === 0) return 0.0 * $sign;
+        return $sign * ($mantissa / 8388608.0) * pow(2.0, -126.0);
+    }
+    return $sign * (1.0 + $mantissa / 8388608.0) * pow(2.0, $exponent - 127);
+}
+function _aot_unpack_float64($s, $off, $be) {
+    if ($off + 8 > strlen($s)) return null;
+    if ($be) {
+        $high = _aot_unpack_int($s, $off, 4, false, true);
+        $low = _aot_unpack_int($s, $off + 4, 4, false, true);
+    } else {
+        $low = _aot_unpack_int($s, $off, 4, false, false);
+        $high = _aot_unpack_int($s, $off + 4, 4, false, false);
+    }
+    $sign = ($high >= 2147483648) ? -1.0 : 1.0;
+    $exponent = ($high >> 20) & 2047;
+    $mantissa = ($high & 1048575) * 4294967296.0 + $low;
+    if ($exponent === 2047) return $mantissa === 0.0 ? $sign * INF : NAN;
+    if ($exponent === 0) {
+        if ($mantissa === 0.0) return 0.0 * $sign;
+        return $sign * ($mantissa / 4503599627370496.0) * pow(2.0, -1022.0);
+    }
+    return $sign * (1.0 + $mantissa / 4503599627370496.0) * pow(2.0, $exponent - 1023);
+}
 function _aot_unpack_hex($s, $off, $chars, $highFirst) {
     $len = strlen($s);
     $need = intdiv($chars + 1, 2);
@@ -8847,7 +8879,8 @@ function unpack($format, $string, $offset = 0) {
         elseif ($code === 'c' || $code === 'C' || $code === 'h' || $code === 'H') $unit = 1;
         elseif ($code === 's' || $code === 'S' || $code === 'v' || $code === 'n') $unit = 2;
         elseif ($code === 'l' || $code === 'L' || $code === 'V' || $code === 'N') $unit = 4;
-        elseif ($code === 'q' || $code === 'Q' || $code === 'P' || $code === 'J') $unit = 8;
+        elseif ($code === 'q' || $code === 'Q' || $code === 'P' || $code === 'J' || $code === 'e' || $code === 'E') $unit = 8;
+        elseif ($code === 'g' || $code === 'G') $unit = 4;
         else return false;
         if ($code === 'h' || $code === 'H') {
             $chars = $star ? ($len - $pos) * 2 : $count;
@@ -8875,7 +8908,13 @@ function unpack($format, $string, $offset = 0) {
         for ($c = 0; $c < $count; $c++) {
             $signed = ($code === 'c' || $code === 's' || $code === 'l' || $code === 'q');
             $be = ($code === 'n' || $code === 'N' || $code === 'J');
-            $v = _aot_unpack_int($s, $pos, $unit, $signed, $be);
+            if ($code === 'g' || $code === 'G') {
+                $v = _aot_unpack_float32($s, $pos, $code === 'G');
+            } elseif ($code === 'e' || $code === 'E') {
+                $v = _aot_unpack_float64($s, $pos, $code === 'E');
+            } else {
+                $v = _aot_unpack_int($s, $pos, $unit, $signed, $be);
+            }
             if ($v === null) return false;
             $pos = $pos + $unit;
             if ($name === '') $key = $idx;

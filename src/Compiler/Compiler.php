@@ -16818,7 +16818,7 @@ private function compileFuncCall(Expr\FuncCall $node, bool $wantRef = false): vo
                     'PDO', 'PDOStatement', 'PDOException',
                 ],
                 'redis' => [
-                    'Redis', 'RedisException',
+                    'Redis', 'RedisException', 'RedisCluster', 'RedisArray', 'RedisSentinel',
                 ],
                 'net' => [
                     'Socket', 'Http', 'HttpRequest', 'HttpServer', 'CurlHandle',
