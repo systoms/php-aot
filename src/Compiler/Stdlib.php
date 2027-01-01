@@ -11918,6 +11918,242 @@ function uuid_compare($a, $b) {
 // ---------------------------------------------------------------------------
 // AES-128/192/256 CBC/ECB/CTR implementation for openssl_encrypt/decrypt.
 // ---------------------------------------------------------------------------
+function _aot_x25519_fe_reduce($value) {
+    for ($pass = 0; $pass < 32; $pass++) {
+        for ($i = 0; $i < 15; $i++) {
+            $carry = intdiv($value[$i], 65536);
+            $value[$i] -= $carry * 65536;
+            $value[$i + 1] += $carry;
+        }
+        $carry = intdiv($value[15], 32768);
+        $value[15] -= $carry * 32768;
+        $value[0] += $carry * 19;
+        if ($carry === 0) break;
+    }
+    $geP = $value[15] > 32767;
+    if ($value[15] === 32767) {
+        for ($i = 14; $i >= 0; $i--) {
+            $pLimb = $i === 0 ? 65517 : 65535;
+            if ($value[$i] > $pLimb) { $geP = true; break; }
+            if ($value[$i] < $pLimb) break;
+            if ($i === 0) $geP = true;
+        }
+    }
+    if ($geP) {
+        $borrow = 0;
+        for ($i = 0; $i < 16; $i++) {
+            $pLimb = $i === 15 ? 32767 : ($i === 0 ? 65517 : 65535);
+            $limb = $value[$i] - $pLimb - $borrow;
+            if ($limb < 0) { $limb += 65536; $borrow = 1; }
+            else $borrow = 0;
+            $value[$i] = $limb;
+        }
+    }
+    return $value;
+}
+function _aot_x25519_fe_add($left, $right) {
+    $out = [];
+    for ($i = 0; $i < 16; $i++) $out[$i] = $left[$i] + $right[$i];
+    return _aot_x25519_fe_reduce($out);
+}
+function _aot_x25519_fe_sub($left, $right) {
+    $out = [];
+    $borrow = 0;
+    for ($i = 0; $i < 16; $i++) {
+        $pLimb = $i === 15 ? 32767 : ($i === 0 ? 65517 : 65535);
+        $limb = $left[$i] + $pLimb - $right[$i] - $borrow;
+        if ($limb < 0) { $limb += 65536; $borrow = 1; }
+        else $borrow = 0;
+        $out[$i] = $limb;
+    }
+    return _aot_x25519_fe_reduce($out);
+}
+function _aot_x25519_fe_mul($left, $right) {
+    $product = array_fill(0, 31, 0);
+    for ($i = 0; $i < 16; $i++) {
+        for ($j = 0; $j < 16; $j++) $product[$i + $j] += $left[$i] * $right[$j];
+    }
+    for ($i = 30; $i >= 16; $i--) $product[$i - 16] += $product[$i] * 38;
+    return _aot_x25519_fe_reduce(array_slice($product, 0, 16));
+}
+function _aot_x25519_fe_decode($bytes) {
+    $bytes = substr($bytes . str_repeat("\0", 32), 0, 32);
+    $bytes[31] = chr(ord($bytes[31]) & 127);
+    $out = [];
+    for ($i = 0; $i < 16; $i++) {
+        $out[$i] = ord($bytes[$i * 2]) | (ord($bytes[$i * 2 + 1]) << 8);
+    }
+    $out[15] = $out[15] & 32767;
+    return _aot_x25519_fe_reduce($out);
+}
+function _aot_x25519_fe_encode($value) {
+    $value = _aot_x25519_fe_reduce($value);
+    $out = '';
+    for ($i = 0; $i < 16; $i++) {
+        $out .= chr($value[$i] & 255) . chr(($value[$i] >> 8) & 255);
+    }
+    return $out;
+}
+function _aot_x25519_fe_cswap(&$left, &$right, $swap) {
+    $mask = 0 - intval($swap);
+    for ($i = 0; $i < 16; $i++) {
+        $difference = ($left[$i] ^ $right[$i]) & $mask;
+        $left[$i] = $left[$i] ^ $difference;
+        $right[$i] = $right[$i] ^ $difference;
+    }
+}
+function _aot_x25519_fe_inverse($value) {
+    $result = array_fill(0, 16, 0);
+    $result[0] = 1;
+    for ($bit = 254; $bit >= 0; $bit--) {
+        $result = _aot_x25519_fe_mul($result, $result);
+        $set = $bit >= 8 || $bit === 0 || $bit === 1 || $bit === 3 ||
+            $bit === 5 || $bit === 6 || $bit === 7;
+        if ($set) $result = _aot_x25519_fe_mul($result, $value);
+    }
+    return $result;
+}
+function _aot_x25519($scalar, $uCoordinate) {
+    if (!is_string($scalar) || strlen($scalar) !== 32 ||
+        !is_string($uCoordinate) || strlen($uCoordinate) !== 32) return false;
+    $scalar[0] = chr(ord($scalar[0]) & 248);
+    $scalar[31] = chr((ord($scalar[31]) & 127) | 64);
+    $x1 = _aot_x25519_fe_decode($uCoordinate);
+    $x2 = array_fill(0, 16, 0);
+    $x2[0] = 1;
+    $z2 = array_fill(0, 16, 0);
+    $x3 = $x1;
+    $z3 = array_fill(0, 16, 0);
+    $z3[0] = 1;
+    $swap = 0;
+    for ($bit = 254; $bit >= 0; $bit--) {
+        $current = (ord($scalar[intdiv($bit, 8)]) >> ($bit % 8)) & 1;
+        $swap = $swap ^ $current;
+        _aot_x25519_fe_cswap($x2, $x3, $swap);
+        _aot_x25519_fe_cswap($z2, $z3, $swap);
+        $swap = $current;
+        $a = _aot_x25519_fe_add($x2, $z2);
+        $aa = _aot_x25519_fe_mul($a, $a);
+        $b = _aot_x25519_fe_sub($x2, $z2);
+        $bb = _aot_x25519_fe_mul($b, $b);
+        $e = _aot_x25519_fe_sub($aa, $bb);
+        $c = _aot_x25519_fe_add($x3, $z3);
+        $d = _aot_x25519_fe_sub($x3, $z3);
+        $da = _aot_x25519_fe_mul($d, $a);
+        $cb = _aot_x25519_fe_mul($c, $b);
+        $sum = _aot_x25519_fe_add($da, $cb);
+        $difference = _aot_x25519_fe_sub($da, $cb);
+        $x3 = _aot_x25519_fe_mul($sum, $sum);
+        $difference = _aot_x25519_fe_mul($difference, $difference);
+        $z3 = _aot_x25519_fe_mul($x1, $difference);
+        $x2 = _aot_x25519_fe_mul($aa, $bb);
+        $scaled = _aot_x25519_fe_mul($e, [121665, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        $z2 = _aot_x25519_fe_mul($e, _aot_x25519_fe_add($aa, $scaled));
+    }
+    _aot_x25519_fe_cswap($x2, $x3, $swap);
+    _aot_x25519_fe_cswap($z2, $z3, $swap);
+    $result = _aot_x25519_fe_encode(_aot_x25519_fe_mul($x2, _aot_x25519_fe_inverse($z2)));
+    if ($result === str_repeat("\0", 32)) return false;
+    return $result;
+}
+function _aot_tls13_sequence_bytes($sequence) {
+    if (!is_int($sequence) || $sequence < 0) return false;
+    $high = intdiv($sequence, 4294967296);
+    $low = $sequence % 4294967296;
+    return chr(intdiv($high, 16777216) & 255) .
+        chr(intdiv($high, 65536) & 255) . chr(intdiv($high, 256) & 255) . chr($high & 255) .
+        chr(intdiv($low, 16777216) & 255) .
+        chr(intdiv($low, 65536) & 255) . chr(intdiv($low, 256) & 255) . chr($low & 255);
+}
+function _aot_tls13_nonce($iv, $sequence) {
+    if (!is_string($iv) || strlen($iv) !== 12) return false;
+    $seqBytes = _aot_tls13_sequence_bytes($sequence);
+    if ($seqBytes === false) return false;
+    $padded = str_repeat("\0", 4) . $seqBytes;
+    $nonce = '';
+    for ($i = 0; $i < 12; $i++) $nonce .= chr(ord($iv[$i]) ^ ord($padded[$i]));
+    return $nonce;
+}
+function _aot_tls13_hkdf_expand_label($secret, $label, $context, $length) {
+    if (!is_string($secret) || strlen($secret) !== 32 ||
+        !is_string($label) || !is_string($context) ||
+        !is_int($length) || $length < 0 || $length > 255 * 32) return false;
+    $fullLabel = 'tls13 ' . $label;
+    if (strlen($fullLabel) > 255 || strlen($context) > 255 || $length > 65535) return false;
+    $info = chr(intdiv($length, 256)) . chr($length % 256) .
+        chr(strlen($fullLabel)) . $fullLabel . chr(strlen($context)) . $context;
+    $blocks = intdiv($length + 31, 32);
+    $output = '';
+    $previous = '';
+    for ($i = 1; $i <= $blocks; $i++) {
+        $previous = hash_hmac('sha256', $previous . $info . chr($i), $secret, true);
+        if (!is_string($previous) || strlen($previous) !== 32) return false;
+        $output .= $previous;
+    }
+    return substr($output, 0, $length);
+}
+function _aot_tls13_hkdf_extract($salt, $inputKeyMaterial) {
+    if (!is_string($salt) || !is_string($inputKeyMaterial)) return false;
+    if ($salt === '') $salt = str_repeat("\0", 32);
+    $secret = hash_hmac('sha256', $inputKeyMaterial, $salt, true);
+    return is_string($secret) && strlen($secret) === 32 ? $secret : false;
+}
+function _aot_tls13_derive_secret($secret, $label, $transcriptHash) {
+    if (!is_string($secret) || strlen($secret) !== 32 ||
+        !is_string($transcriptHash) || strlen($transcriptHash) !== 32) return false;
+    return _aot_tls13_hkdf_expand_label($secret, $label, $transcriptHash, 32);
+}
+function _aot_tls13_traffic_keys($trafficSecret) {
+    if (!is_string($trafficSecret) || strlen($trafficSecret) !== 32) return false;
+    $key = _aot_tls13_hkdf_expand_label($trafficSecret, 'key', '', 16);
+    $iv = _aot_tls13_hkdf_expand_label($trafficSecret, 'iv', '', 12);
+    if (!is_string($key) || !is_string($iv)) return false;
+    return ['key' => $key, 'iv' => $iv];
+}
+function _aot_tls13_record_seal($key, $iv, $sequence, $contentType, $content, $padding = 0) {
+    if (!is_string($key) || strlen($key) !== 16 ||
+        !is_int($contentType) || $contentType < 20 || $contentType > 23 ||
+        !is_string($content) || strlen($content) > 16384 ||
+        !is_int($padding) || $padding < 0 || $padding > 255) return false;
+    $nonce = _aot_tls13_nonce($iv, $sequence);
+    if ($nonce === false) return false;
+    $inner = $content . chr($contentType) . str_repeat("\0", $padding);
+    $encryptedLength = strlen($inner) + 16;
+    if ($encryptedLength > 16640) return false;
+    $header = "\x17\x03\x03" . chr(intdiv($encryptedLength, 256)) . chr($encryptedLength % 256);
+    $expanded = _aot_aes_expand($key);
+    $ciphertext = _aot_aes_gcm_crypt($inner, $expanded[0], $expanded[1], $nonce);
+    $tag = _aot_aes_gcm_tag($expanded[0], $expanded[1], $nonce, $header, $ciphertext);
+    return $header . $ciphertext . $tag;
+}
+function _aot_tls13_record_open($key, $iv, $sequence, $record) {
+    if (!is_string($key) || strlen($key) !== 16 ||
+        !is_string($record) || strlen($record) < 22 || strlen($record) > 16645 ||
+        ord($record[0]) !== 23 || ord($record[1]) !== 3 || ord($record[2]) !== 3) return false;
+    $encryptedLength = (ord($record[3]) << 8) | ord($record[4]);
+    if ($encryptedLength < 17 || $encryptedLength > 16640 ||
+        strlen($record) !== $encryptedLength + 5) return false;
+    $nonce = _aot_tls13_nonce($iv, $sequence);
+    if ($nonce === false) return false;
+    $header = substr($record, 0, 5);
+    $ciphertextLength = $encryptedLength - 16;
+    $ciphertext = substr($record, 5, $ciphertextLength);
+    $tag = substr($record, 5 + $ciphertextLength, 16);
+    $expanded = _aot_aes_expand($key);
+    $expectedTag = _aot_aes_gcm_tag($expanded[0], $expanded[1], $nonce, $header, $ciphertext);
+    if (!hash_equals($expectedTag, $tag)) return false;
+    $inner = _aot_aes_gcm_crypt($ciphertext, $expanded[0], $expanded[1], $nonce);
+    if ($inner === '') return false;
+    $last = strlen($inner) - 1;
+    while ($last >= 0 && ord($inner[$last]) === 0) $last--;
+    if ($last < 0) return false;
+    $contentType = ord($inner[$last]);
+    $padding = strlen($inner) - $last - 1;
+    if ($contentType < 20 || $contentType > 23 ||
+        $padding > 255 || $last > 16384) return false;
+    return ['type' => $contentType, 'data' => substr($inner, 0, $last)];
+}
+
 function _aot_aes_sbox() {
     static $s = null;
     if ($s === null) {
@@ -12143,8 +12379,9 @@ function _aot_aes_gcm_tag($rk, $nr, $iv, $aad, $ciphertext) {
     return _aot_gcm_xor_block(_aot_aes_enc_block($j0, $rk, $nr), $state);
 }
 function _aot_aes_gcm_crypt($input, $rk, $nr, $iv) {
-    $counter = strlen($iv) === 12 ? $iv . "\0\0\0\1" : '';
-    if (strlen($iv) !== 12) {
+    $standardIv = strlen($iv) === 12;
+    $counter = '';
+    if (!$standardIv) {
         $hashKey = _aot_aes_enc_block(str_repeat("\0", 16), $rk, $nr);
         $ivPadded = $iv . str_repeat("\0", (16 - strlen($iv) % 16) % 16);
         $counter = _aot_gcm_hash_blocks(str_repeat("\0", 16), $hashKey,
@@ -12152,10 +12389,17 @@ function _aot_aes_gcm_crypt($input, $rk, $nr, $iv) {
     }
     $out = '';
     for ($offset = 0; $offset < strlen($input); $offset += 16) {
-        for ($i = 15; $i >= 12; $i--) {
-            $value = ord($counter[$i]) + 1;
-            $counter[$i] = chr($value & 255);
-            if ($value <= 255) break;
+        if ($standardIv) {
+            $blockNumber = intdiv($offset, 16) + 2;
+            $counter = $iv . chr(intdiv($blockNumber, 16777216) & 255) .
+                chr(intdiv($blockNumber, 65536) & 255) .
+                chr(intdiv($blockNumber, 256) & 255) . chr($blockNumber & 255);
+        } else {
+            for ($i = 15; $i >= 12; $i--) {
+                $value = ord($counter[$i]) + 1;
+                $counter[$i] = chr($value & 255);
+                if ($value <= 255) break;
+            }
         }
         $keyStream = _aot_aes_enc_block($counter, $rk, $nr);
         $block = substr($input, $offset, 16);

@@ -559,7 +559,7 @@ $localMysql = new PDO('mysql:unix_socket=/run/mysqld/mysqld.sock;dbname=app', 'u
 - 支持 SQL：`CREATE TABLE`、`DROP TABLE`、`INSERT`、`SELECT`（`WHERE`/`ORDER BY`/`LIMIT`/`OFFSET`、列投影/别名）、`UPDATE`、`DELETE`、`BEGIN/COMMIT/ROLLBACK`；表达式支持整数运算、比较、`AND/OR/NOT`、`IS NULL`、`LIKE`。
 - 文件库以 JSON 文件保存在 DSN 路径旁（`<path>.<table>.json`）。
 - Redis 提供 `Redis`（RESP2 常用命令）、`RedisCluster`（CRC16 槽路由及 MOVED/ASK 重定向）、`RedisArray`（按键分片）和 `RedisSentinel`（主节点发现）的初步实现。
-- 限制：SQLite 内置引擎无 JOIN、聚合、索引、UNIQUE/FOREIGN KEY 约束，不与 SQLite C 库文件格式互通。MySQL TLS 暂不支持。Redis 客户端仍未完整兼容 phpredis：仅支持 TCP/RESP2，Cluster/Array/Sentinel 的选项、故障转移、多键语义及扩展 API 尚不完整。
+- 限制：SQLite 内置引擎无 JOIN、聚合、索引、UNIQUE/FOREIGN KEY 约束，不与 SQLite C 库文件格式互通。TLS 目前只有内部 X25519、TLS 1.3 HKDF/AES-GCM 记录层基础原语；握手、证书链/主机名验证与 `stream_socket_enable_crypto()` 集成仍未实现，因此 MySQL TLS 暂不支持，现有 TLS 原语也不应作为生产 TLS 使用。Redis 客户端仍未完整兼容 phpredis：仅支持 TCP/RESP2，Cluster/Array/Sentinel 的选项、故障转移、多键语义及扩展 API 尚不完整。
 
 ---
 
