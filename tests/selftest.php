@@ -15055,6 +15055,116 @@ echo $single, ':', $double;
 SRC
 , '1.5:1.5', 0],
 
+'x25519_rfc7748_vectors' => [<<<'SRC'
+<?php
+$alice = hex2bin('77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a');
+$base = "\x09" . str_repeat("\0", 31);
+$alicePublic = _aot_x25519($alice, $base);
+$bobPublic = hex2bin('de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f');
+$shared = _aot_x25519($alice, $bobPublic);
+$single = _aot_x25519(
+    hex2bin('a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4'),
+    hex2bin('e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c')
+);
+echo bin2hex($alicePublic), '|', bin2hex($shared), '|', bin2hex($single);
+SRC
+, '8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a|4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742|c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552', 0],
+
+'tls13_record_layer' => [<<<'SRC'
+<?php
+$secret = str_repeat(chr(11), 32);
+$scheduleSecret = hex2bin('000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f');
+$trafficSecret = _aot_tls13_derive_secret($scheduleSecret, 'c hs traffic', str_repeat(chr(170), 32));
+$trafficKeys = _aot_tls13_traffic_keys($scheduleSecret);
+$key = str_repeat("\x11", 16);
+$iv = "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b";
+$content = "hello\0world\0";
+$record = _aot_tls13_record_seal($key, $iv, 4294967297, 22, $content, 7);
+$opened = _aot_tls13_record_open($key, $iv, 4294967297, $record);
+$bad = $record;
+$bad[6] = chr(ord($bad[6]) ^ 1);
+$tampered = _aot_tls13_record_open($key, $iv, 4294967297, $bad);
+$wrongSequence = _aot_tls13_record_open($key, $iv, 4294967298, $record);
+echo bin2hex(_aot_tls13_nonce($iv, 4294967297)), '|',
+    bin2hex(_aot_tls13_hkdf_expand_label($secret, 'key', '', 16)), '|',
+    bin2hex($trafficSecret), '|',
+    bin2hex($trafficKeys['key']), ':', bin2hex($trafficKeys['iv']), '|',
+    bin2hex(substr($record, 0, 5)), '|',
+    bin2hex($record), '|',
+    $opened['type'], ':', bin2hex($opened['data']), '|',
+    ($tampered === false ? 'bad-tag' : 'accepted'), '|',
+    ($wrongSequence === false ? 'bad-sequence' : 'accepted');
+SRC
+, '000102030405060608090a0a|4ae137372e8502a12c7248420cf5a932|f30b6ca42b6f0fa79df8fa5e50400ad9ef3886ac3439b76a46dc407cd0222406|9c9783cf77ea32d44f369da41f19f3cc:2f41c846a431a163814bcd71|1703030024|1703030024214b341f2c7249a4f3ef5a3d163d532743d02bcbdbbad02f2a669990feabff6a063d8c1f|22:68656c6c6f00776f726c6400|bad-tag|bad-sequence', 0],
+
+'tls13_handshake_messages' => [<<<'SRC'
+<?php
+$client = _aot_tls13_build_client_hello(
+    'example.com',
+    hex2bin('000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f'),
+    '',
+    hex2bin('77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a')
+);
+$serverRandom = str_repeat('R', 32);
+$serverKeyShare = hex2bin('de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f');
+$serverExtensions = _aot_tls13_extension(43, "\x03\x04") .
+    _aot_tls13_extension(51, "\x00\x1d\x00\x20" . $serverKeyShare);
+$serverBody = "\x03\x03" . $serverRandom . "\0\x13\x01\0" .
+    _aot_tls13_u16(strlen($serverExtensions)) . $serverExtensions;
+$serverHello = _aot_tls13_frame_handshake(2, $serverBody);
+$parsed = _aot_tls13_parse_server_hello($serverHello, '');
+$schedule = _aot_tls13_server_handshake_keys($client, $serverHello);
+$finishData = _aot_tls13_finished_verify_data($schedule['server_traffic_secret'], $schedule['transcript_hash']);
+$finishValid = _aot_tls13_verify_finished($schedule['server_traffic_secret'], $schedule['transcript_hash'], $finishData);
+$finishTampered = $finishData;
+$finishTampered[0] = chr(ord($finishTampered[0]) ^ 1);
+$finishInvalid = _aot_tls13_verify_finished($schedule['server_traffic_secret'], $schedule['transcript_hash'], $finishTampered);
+$application = _aot_tls13_application_keys(
+    $schedule['handshake_secret'],
+    hash('sha256', 'server finished transcript', true)
+);
+$wrongSession = _aot_tls13_parse_server_hello($serverHello, 'not-the-session');
+$duplicateExtensions = $serverExtensions . _aot_tls13_extension(43, "\x03\x04");
+$duplicateBody = "\x03\x03" . $serverRandom . "\0\x13\x01\0" .
+    _aot_tls13_u16(strlen($duplicateExtensions)) . $duplicateExtensions;
+$duplicate = _aot_tls13_parse_server_hello(_aot_tls13_frame_handshake(2, $duplicateBody), '');
+$unknownExtensions = $serverExtensions . _aot_tls13_extension(42, '');
+$unknownBody = "\x03\x03" . $serverRandom . "\0\x13\x01\0" .
+    _aot_tls13_u16(strlen($unknownExtensions)) . $unknownExtensions;
+$unknown = _aot_tls13_parse_server_hello(_aot_tls13_frame_handshake(2, $unknownBody), '');
+$zeroShareExtensions = _aot_tls13_extension(43, "\x03\x04") .
+    _aot_tls13_extension(51, "\x00\x1d\x00\x20" . str_repeat("\0", 32));
+$zeroShareBody = "\x03\x03" . $serverRandom . "\0\x13\x01\0" .
+    _aot_tls13_u16(strlen($zeroShareExtensions)) . $zeroShareExtensions;
+$zeroShare = _aot_tls13_server_handshake_keys(
+    $client,
+    _aot_tls13_frame_handshake(2, $zeroShareBody)
+);
+$retryRandom = hex2bin('cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c');
+$retryBody = "\x03\x03" . $retryRandom . substr($serverBody, 34);
+$retry = _aot_tls13_parse_server_hello(_aot_tls13_frame_handshake(2, $retryBody), '');
+$invalidName = _aot_tls13_build_client_hello('bad_name.example', str_repeat("\0", 32), '', str_repeat("\0", 32));
+echo bin2hex($client['message']), '|',
+    ($parsed === false ? 'invalid' : bin2hex($parsed['random']) . ':' . bin2hex($parsed['key_share'])), '|',
+    bin2hex($schedule['transcript_hash']), ':', bin2hex($schedule['handshake_secret']), ':',
+    bin2hex($schedule['client_traffic_secret']), ':', bin2hex($schedule['server_traffic_secret']), ':',
+    bin2hex($schedule['client_keys']['key']), ':', bin2hex($schedule['client_keys']['iv']), ':',
+    bin2hex($schedule['server_keys']['key']), ':', bin2hex($schedule['server_keys']['iv']), '|',
+    bin2hex($finishData), ':', ($finishValid ? 'finished-valid' : 'finished-invalid'), ':',
+    ($finishInvalid ? 'tamper-accepted' : 'tamper-rejected'), '|',
+    bin2hex($application['master_secret']), ':',
+    bin2hex($application['client_traffic_secret']), ':', bin2hex($application['server_traffic_secret']), ':',
+    bin2hex($application['client_keys']['key']), ':', bin2hex($application['client_keys']['iv']), ':',
+    bin2hex($application['server_keys']['key']), ':', bin2hex($application['server_keys']['iv']), '|',
+    ($wrongSession === false ? 'session-rejected' : 'session-accepted'), '|',
+    ($duplicate === false ? 'duplicate-rejected' : 'duplicate-accepted'), '|',
+    ($unknown === false ? 'unknown-rejected' : 'unknown-accepted'), '|',
+    ($zeroShare === false ? 'zero-share-rejected' : 'zero-share-accepted'), '|',
+    ($retry === false ? 'retry-rejected' : 'retry-accepted'), '|',
+    ($invalidName === false ? 'name-rejected' : 'name-accepted');
+SRC
+, '010000800303000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000213010100005500000010000e00000b6578616d706c652e636f6d000a00040002001d000d000400020804002b0003020304003300260026001d00208520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a|5252525252525252525252525252525252525252525252525252525252525252:de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f|2d11e7fafb1d4dec6cf5146e7fe3a5a8fac34e322128d3e5f1a0ffff0bbfdae5:e4e520f8ca639e6562121a8d006bbce3e012f049744806f283e99c54cab713f3:b3c2bdc4ab2c5c70d399190184586fcf188231603e7d81cce26ccdc21bd92349:55b567473824a6bbaedf53cbbdb44a0338402b1dae2e10a6194baa4eee0d3119:861f8dece7b457114bce1aedc46ebdf7:9a70c36663da023913369bc1:d01582924f224909e5dc14b69f7ae84b:32dd764e7c22e096a4b1eddb|016ddaab3d18eb77e70d9a3a4df2c3ddae92bdc7c6530b355ee9d2d669a312a6:finished-valid:tamper-rejected|34f6eb660fafe5471a480c287f29ec6f688153423a8c35ad4c15e072c576875a:6ff9fd6ce6bb1440c1342df174ce16dec645d1170a113fd33542a60eb0628407:6d8ff71ea6a0a5846d7a5e78155673551cfb2eb47587d3a112ae74cc53569b20:979b752c88f0ec32196b4c5ed1f62510:58bf45b957b85635f12a08e3:57e906b0b8e97030a93073b2824c53ad:af798bf90d8613c23cf58f3f|session-rejected|duplicate-rejected|unknown-rejected|zero-share-rejected|retry-rejected|name-rejected', 0],
+
 'pdo_mysql_connection_refusal' => [<<<'SRC'
 <?php
 try {
