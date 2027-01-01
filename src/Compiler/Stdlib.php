@@ -12319,6 +12319,29 @@ function _aot_tls13_application_keys($handshakeSecret, $transcriptHash) {
         'server_keys' => $serverKeys,
     ];
 }
+function _aot_tls13_record_buffer_feed($buffer, $chunk) {
+    if (!is_string($buffer) || !is_string($chunk) || strlen($buffer) > 16644) return false;
+    $pending = $buffer . $chunk;
+    $total = strlen($pending);
+    $offset = 0;
+    $records = [];
+    while ($total - $offset >= 5) {
+        $type = ord($pending[$offset]);
+        $major = ord($pending[$offset + 1]);
+        $minor = ord($pending[$offset + 2]);
+        $length = (ord($pending[$offset + 3]) << 8) | ord($pending[$offset + 4]);
+        if ($type < 20 || $type > 23 || $major !== 3 ||
+            $minor < 1 || $minor > 3 ||
+            $length > ($type === 23 ? 16640 : 16384)) return false;
+        $recordLength = 5 + $length;
+        if ($total - $offset < $recordLength) break;
+        $records[] = substr($pending, $offset, $recordLength);
+        $offset += $recordLength;
+    }
+    $remaining = substr($pending, $offset);
+    if (strlen($remaining) > 16644) return false;
+    return ['records' => $records, 'buffer' => $remaining];
+}
 function _aot_tls13_record_seal($key, $iv, $sequence, $contentType, $content, $padding = 0) {
     if (!is_string($key) || strlen($key) !== 16 ||
         !is_int($contentType) || $contentType < 20 || $contentType > 23 ||
