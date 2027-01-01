@@ -15214,7 +15214,7 @@ $invalid = _aot_tls13_handshake_buffer_feed([], '');
 echo (is_array($a) && count($a['messages']) === 0 && $a['buffer'] === substr($one, 0, 2) ? 'header-fragment' : 'bad-header-fragment'), '|',
     (is_array($b) && count($b['messages']) === 1 && $b['messages'][0] === $one && $b['buffer'] === substr($two, 0, 2) ? 'body-fragment' : 'bad-body-fragment'), '|',
     (is_array($c) && count($c['messages']) === 2 && $c['messages'][0] === $two && $c['messages'][1] === $three && $c['buffer'] === '' ? 'coalesced-messages' : 'bad-coalesced-messages'), '|',
-    (is_array($max) && $max['messages'] === [] && $max['buffer'] === $maxHeader ? 'maximum-length-header-accepted' : 'bad-maximum-length-header'), '|',
+    (is_array($max) && count($max['messages']) === 0 && strlen($max['buffer']) === 4 && $max['buffer'] === $maxHeader ? 'maximum-length-header-accepted' : 'bad-maximum-length-header'), '|',
     ($invalid === false ? 'invalid-input-rejected' : 'invalid-input-accepted');
 SRC
 , 'header-fragment|body-fragment|coalesced-messages|maximum-length-header-accepted|invalid-input-rejected', 0],
