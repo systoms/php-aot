@@ -14146,6 +14146,8 @@ final class Runtime
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->je('rt_win_root_open_user');
         $asm->movMemFromR(X64::RBP, -8, X64::RAX);
+        $asm->zero(X64::R10);
+        $asm->movMemFromR(X64::RBP, -104, X64::R10); // machine store phase
         $asm->jmp('rt_win_root_next');
 
         // CurrentUser ROOT is also trusted by Windows and may contain
@@ -14158,6 +14160,8 @@ final class Runtime
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->je('rt_win_root_fail');
         $asm->movMemFromR(X64::RBP, -8, X64::RAX);
+        $asm->movImm(X64::R10, 1);
+        $asm->movMemFromR(X64::RBP, -104, X64::R10); // user store phase
 
         $asm->label('rt_win_root_next');
         $asm->movRFromBp(X64::RCX, -8);
@@ -14214,6 +14218,29 @@ final class Runtime
         $asm->jmp('rt_win_root_next');
 
         $asm->label('rt_win_root_done');
+        $asm->movRFromBp(X64::R10, -104);
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jne('rt_win_root_finish');
+        // A successfully opened machine store can still be empty on hosted
+        // Windows runners. Enumerate CurrentUser ROOT as a second source.
+        $asm->movRFromBp(X64::RCX, -8);
+        $asm->zero(X64::RDX);
+        $asm->movRFromBp(X64::R11, -80);
+        $asm->callReg(X64::R11);
+        $asm->zero(X64::R10);
+        $asm->movMemFromR(X64::RBP, -16, X64::R10);
+        $asm->zero(X64::RCX);
+        $asm->leaRip(X64::RDX, '__aot_win_root_store_name');
+        $asm->movRFromBp(X64::R10, -96);
+        $asm->callReg(X64::R10);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_win_root_finish');
+        $asm->movMemFromR(X64::RBP, -8, X64::RAX);
+        $asm->movImm(X64::R10, 1);
+        $asm->movMemFromR(X64::RBP, -104, X64::R10);
+        $asm->jmp('rt_win_root_next');
+
+        $asm->label('rt_win_root_finish');
         $asm->movRFromBp(X64::RCX, -8);
         $asm->zero(X64::RDX);
         $asm->movRFromBp(X64::R10, -80);
