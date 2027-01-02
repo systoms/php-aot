@@ -3873,16 +3873,9 @@ function websocket_accept_key($key) {
 }
 
 function websocket_generate_key() {
-    $seed = __aot_monotonic_ms();
-    $raw = '';
-    for ($i = 0; $i < 16; $i = $i + 1) {
-        // Split the 63-bit multiplier into two safe literals: native integer
-        // literal parsing caps at 62 bits while host PHP wraps at 64 bits.
-        $mult = (0x5851F42D * 4294967296) + 0x4C957F2D;
-        $seed = ($seed * $mult + 1442695040888963407) & 0x7FFFFFFFFFFFFFFF;
-        $raw .= chr((intdiv($seed, 8)) % 256);
-    }
-    return base64_encode($raw);
+    // RFC 6455 requires unpredictable client masking keys. Use the runtime's
+    // OS-backed CSPRNG instead of a monotonic-time-seeded integer generator.
+    return base64_encode(random_bytes(16));
 }
 
 function _aot_ws_frame($opcode, $payload = '', $mask = false) {
