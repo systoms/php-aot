@@ -102,6 +102,29 @@ function _aot_mysql_read_lenenc_string($data, &$position) {
     return $value;
 }
 
+function _aot_mysql_ca_bundle_from_dir($dir) {
+    if (!is_dir($dir)) return false;
+    $entries = scandir($dir);
+    if (!is_array($entries)) return false;
+    $bundle = '';
+    $prefix = rtrim($dir, '/\\') . '/';
+    foreach ($entries as $name) {
+        if (strncmp($name, '.', 1) === 0) continue;
+        $ext = strtolower(substr($name, -4));
+        if ($ext !== '.pem' && $ext !== '.crt') continue;
+        $path = $prefix . $name;
+        if (!is_file($path)) continue;
+        $pem = file_get_contents($path);
+        if ($pem !== false && $pem !== '') {
+            $bundle .= $pem . (substr($pem, -1) === "\n" ? '' : "\n");
+        }
+    }
+    if ($bundle === '') return false;
+    $cache = rtrim(sys_get_temp_dir(), '/\\') . '/aot_mysql_capath_' . md5($dir) . '.pem';
+    file_put_contents($cache, $bundle);
+    return $cache;
+}
+
 function _aot_mysql_scramble($plugin, $password, $salt) {
     if ($password === '') return '';
     if ($plugin === 'mysql_native_password') {
@@ -228,10 +251,33 @@ function _aot_sql_tokens($sql) {
             $i = $i + 1;
             continue;
         }
+        if ($c === '.' && $i + 1 < $n && ctype_digit($sql[$i + 1])) {
+            $j = $i + 1;
+            while ($j < $n && ctype_digit($sql[$j])) $j = $j + 1;
+            $out[] = ['t' => 'num', 'v' => floatval(substr($sql, $i, $j - $i))];
+            $i = $j;
+            continue;
+        }
         if (ctype_digit($c)) {
             $j = $i;
             while ($j < $n && ctype_digit($sql[$j])) $j = $j + 1;
-            $out[] = ['t' => 'num', 'v' => intval(substr($sql, $i, $j - $i))];
+            $isFloat = false;
+            if ($j + 1 < $n && $sql[$j] === '.' && ctype_digit($sql[$j + 1])) {
+                $isFloat = true;
+                $j = $j + 1;
+                while ($j < $n && ctype_digit($sql[$j])) $j = $j + 1;
+            }
+            if ($j < $n && ($sql[$j] === 'e' || $sql[$j] === 'E')) {
+                $k = $j + 1;
+                if ($k < $n && ($sql[$k] === '+' || $sql[$k] === '-')) $k = $k + 1;
+                if ($k < $n && ctype_digit($sql[$k])) {
+                    $isFloat = true;
+                    $j = $k;
+                    while ($j < $n && ctype_digit($sql[$j])) $j = $j + 1;
+                }
+            }
+            $numText = substr($sql, $i, $j - $i);
+            $out[] = ['t' => 'num', 'v' => $isFloat ? floatval($numText) : intval($numText)];
             $i = $j;
             continue;
         }
@@ -271,12 +317,22 @@ function _aot_sql_param_value($name, $params, $positionalParams, &$pidx) {
 function _aot_sql_eval($tokens, &$pos, $row, $params, $positionalParams, &$pidx) {
     $v = _aot_sql_term($tokens, $pos, $row, $params, $positionalParams, $pidx);
     while ($pos < count($tokens) && $tokens[$pos]['t'] === 'op' &&
-        ($tokens[$pos]['v'] === '+' || $tokens[$pos]['v'] === '-')) {
+        ($tokens[$pos]['v'] === '+' || $tokens[$pos]['v'] === '-' ||
+         $tokens[$pos]['v'] === '*' || $tokens[$pos]['v'] === '/')) {
         $op = $tokens[$pos]['v'];
         $pos = $pos + 1;
         $rhs = _aot_sql_term($tokens, $pos, $row, $params, $positionalParams, $pidx);
-        if ($op === '+') $v = intval($v) + intval($rhs);
-        else $v = intval($v) - intval($rhs);
+        if ($op === '+') {
+            $v = (is_int($v) && is_int($rhs)) ? ($v + $rhs) : (floatval($v) + floatval($rhs));
+        } elseif ($op === '-') {
+            $v = (is_int($v) && is_int($rhs)) ? ($v - $rhs) : (floatval($v) - floatval($rhs));
+        } elseif ($op === '*') {
+            $v = (is_int($v) && is_int($rhs)) ? ($v * $rhs) : (floatval($v) * floatval($rhs));
+        } else {
+            $d = floatval($rhs);
+            if ($d == 0.0) return null;
+            $v = floatval($v) / $d;
+        }
     }
     return $v;
 }
@@ -329,14 +385,16 @@ function _aot_sql_term($tokens, &$pos, $row, $params, $positionalParams, &$pidx)
 
 function _aot_sql_compare($a, $b) {
     if ($a === null || $b === null) return 0;
-    if (is_int($a) && is_int($b)) {
-        if ($a < $b) return -1;
-        if ($a > $b) return 1;
+    $numA = is_int($a) || is_float($a) || (is_string($a) && is_numeric($a));
+    $numB = is_int($b) || is_float($b) || (is_string($b) && is_numeric($b));
+    if ($numA && $numB) {
+        $fa = floatval($a);
+        $fb = floatval($b);
+        if ($fa < $fb) return -1;
+        if ($fa > $fb) return 1;
         return 0;
     }
-    $sa = is_int($a) ? strval($a) : strval($a);
-    $sb = strval($b);
-    return strcmp($sa, $sb);
+    return strcmp(strval($a), strval($b));
 }
 
 function _aot_sql_cond_or($tokens, &$pos, $row, $params, $positionalParams, &$pidx) {
@@ -452,6 +510,19 @@ class PDOFetchObject {
 // ---------------------------------------------------------------------------
 // PDOStatement
 // ---------------------------------------------------------------------------
+function _aot_pdo_fetch_func($callback, $values) {
+    if (is_array($callback) && count($callback) === 2) {
+        $recv = $callback[0];
+        $meth = $callback[1];
+        if (is_object($recv)) return $recv->$meth(...$values);
+        if (is_string($recv)) return __aot_call_static_by_name($recv, $meth, $values);
+        return false;
+    }
+    if (is_string($callback)) return call_user_func_array($callback, $values);
+    if (is_object($callback)) return $callback(...$values);
+    return false;
+}
+
 class PDOStatement {
     public $sql = '';
     public $db = null;
@@ -472,6 +543,11 @@ class PDOStatement {
     public $mysqlStatementId = null;
     public $mysqlParamNames = [];
     public $mysqlParamCount = 0;
+    public $fetchClass = '';
+    public $fetchInto = null;
+    public $fetchFunc = null;
+    public $fetchClassType = false;
+    public $ctorArgs = [];
 
     function __construct($db, $sql) {
         $this->db = $db;
@@ -486,11 +562,23 @@ class PDOStatement {
         }
     }
 
-    function setFetchMode($mode, $argument = null) {
+    function setFetchMode($mode, $argument = null, $constructorArgs = null) {
         $this->fetchMode = intval($mode);
-        if (($this->fetchMode & 15) === 7 && $argument !== null) {
+        $base = $this->fetchMode & 15;
+        if ($base === 7 && $argument !== null) {
             $this->fetchColumn = intval($argument);
+        } elseif ($base === 8 && is_string($argument)) {
+            $this->fetchClass = $argument;
+            $this->ctorArgs = is_array($constructorArgs) ? $constructorArgs : [];
+            $this->fetchInto = null;
+        } elseif ($base === 9 && is_object($argument)) {
+            $this->fetchInto = $argument;
+            $this->fetchClass = '';
+            $this->ctorArgs = [];
+        } elseif ($base === 10) {
+            $this->fetchFunc = $argument;
         }
+        $this->fetchClassType = ($this->fetchMode & 128) !== 0;
         return true;
     }
 
@@ -544,8 +632,15 @@ class PDOStatement {
     }
 
     function formatRow($row, $values, $mode, $columns = null) {
+        $fullMode = intval($mode);
+        $flags = $fullMode & ~15;
+        $mode = $fullMode & 15;
         if ($mode === 0) $mode = $this->fetchMode & 15;
         if ($mode === 3) return array_values($values);
+        if ($mode === 10) {
+            if ($this->fetchFunc === null) return false;
+            return _aot_pdo_fetch_func($this->fetchFunc, array_values($values));
+        }
         if ($mode === 7) return array_key_exists($this->fetchColumn, $values) ? $values[$this->fetchColumn] : null;
         if ($columns === null) $columns = $this->columns;
         $case = intval($this->db->getAttribute(PDO::ATTR_CASE));
@@ -570,13 +665,41 @@ class PDOStatement {
             return $both;
         }
         if ($mode === 5) return new PDOFetchObject($named);
+        if ($mode === 8) {
+            $ct = ($flags & 128) !== 0 || $this->fetchClassType;
+            $cls = $this->fetchClass;
+            $props = $named;
+            if ($ct) {
+                $vals = array_values($values);
+                if (count($vals) < 1) return false;
+                $cls = $vals[0];
+                $props = [];
+                $case2 = intval($this->db->getAttribute(PDO::ATTR_CASE));
+                for ($i = 1; $i < count($vals); $i++) {
+                    $cname = isset($columns[$i]) ? $columns[$i] : (string) $i;
+                    if ($case2 === PDO::CASE_LOWER) $cname = strtolower($cname);
+                    elseif ($case2 === PDO::CASE_UPPER) $cname = strtoupper($cname);
+                    $props[$cname] = $vals[$i];
+                }
+            }
+            $late = ($flags & 256) !== 0 || ($this->fetchMode & 256) !== 0;
+            $obj = __aot_new_object_by_name($cls, $this->ctorArgs, $late ? 0 : 1);
+            if ($obj === null) return false;
+            foreach ($props as $k => $v) $obj->$k = $v;
+            if (!$late) __aot_invoke_ctor($obj, $this->ctorArgs);
+            return $obj;
+        }
+        if ($mode === 9) {
+            if ($this->fetchInto === null) return false;
+            foreach ($named as $k => $v) $this->fetchInto->$k = $v;
+            return $this->fetchInto;
+        }
         return $named;
     }
 
     function fetch($mode = -1, $orientation = 0, $offset = 0) {
         $m = $mode === -1 ? $this->fetchMode : intval($mode);
-        $m = $m & 15;
-        if ($m === 0) $m = $this->fetchMode & 15;
+        if (($m & 15) === 0) $m = ($m & ~15) | ($this->fetchMode & 15);
         if ($this->pos >= count($this->rows)) return false;
         $index = $this->pos;
         $row = $this->rows[$index];
@@ -587,7 +710,7 @@ class PDOStatement {
 
     function fetchAll($mode = -1, $argument = null, $constructorArgs = null) {
         $m = $mode === -1 ? $this->fetchMode : intval($mode);
-        $flags = $m & 96;
+        $flags = $m & 224;
         $baseMode = $m & 15;
         if ($baseMode === 0) $baseMode = $this->fetchMode & 15;
         $out = [];
@@ -599,6 +722,19 @@ class PDOStatement {
                 $out[$values[0]] = $values[1];
             }
             return $out;
+        }
+        if ($baseMode === 8 && is_string($argument)) {
+            $this->fetchClass = $argument;
+            $this->ctorArgs = is_array($constructorArgs) ? $constructorArgs : [];
+            $this->fetchInto = null;
+        } elseif ($baseMode === 9 && is_object($argument)) {
+            $this->fetchInto = $argument;
+            $this->fetchClass = '';
+        } elseif ($baseMode === 10 && $argument !== null) {
+            $this->fetchFunc = $argument;
+        }
+        if ($baseMode === 8 && (($flags & 128) !== 0 || ($this->fetchMode & 128) !== 0)) {
+            $this->fetchClassType = true;
         }
         $columnIndex = $argument === null
             ? (($mode === -1 && $baseMode === 7) ? $this->fetchColumn : (($baseMode === 7 && ($flags & 32) !== 0) ? 1 : 0))
@@ -621,7 +757,7 @@ class PDOStatement {
                     foreach ($restColumns as $i => $column) {
                         if (array_key_exists($i, $restValues)) $restRow[$column] = $restValues[$i];
                     }
-                    $formatted = $this->formatRow($restRow, $restValues, $baseMode, $restColumns);
+                    $formatted = $this->formatRow($restRow, $restValues, $baseMode | $flags, $restColumns);
                 }
                 if (($flags & 64) !== 0) {
                     $out[$key] = $formatted;
@@ -658,6 +794,33 @@ class PDOStatement {
         return array_key_exists($column, $row) ? $row[$column] : null;
     }
 
+    function nextRowset() {
+        if ($this->db === null || $this->db->driver !== 'mysql') return false;
+        $this->pos = 0;
+        $ok = $this->db->nextMysqlRowset($this);
+        if (!$ok) {
+            $this->errorCodeValue = $this->db->errorCodeValue;
+            $this->errorInfoValue = $this->db->errorInfoValue;
+        }
+        return $ok;
+    }
+    function closeCursor() {
+        if ($this->db === null || $this->db->driver !== 'mysql') {
+            $this->rows = [];
+            $this->rowValues = [];
+            $this->columns = [];
+            $this->pos = 0;
+            return true;
+        }
+        while (($this->db->mysqlServerStatus & 8) !== 0) {
+            if (!$this->db->nextMysqlRowset($this)) return false;
+        }
+        $this->rows = [];
+        $this->rowValues = [];
+        $this->columns = [];
+        $this->pos = 0;
+        return true;
+    }
     function rowCount() { return $this->affected; }
     function columnCount() { return count($this->columns); }
     function errorCode() { return $this->errorCodeValue; }
@@ -705,6 +868,12 @@ class PDO {
     const ATTR_EMULATE_PREPARES = 20;
     const MYSQL_ATTR_INIT_COMMAND = 1002;
     const MYSQL_ATTR_USE_BUFFERED_QUERY = 1000;
+    const MYSQL_ATTR_SSL_CA = 1009;
+    const MYSQL_ATTR_SSL_CAPATH = 1010;
+    const MYSQL_ATTR_SSL_CERT = 1011;
+    const MYSQL_ATTR_SSL_CIPHER = 1012;
+    const MYSQL_ATTR_SSL_KEY = 1013;
+    const MYSQL_ATTR_SSL_VERIFY_SERVER_CERT = 1014;
     const CASE_NATURAL = 0;
     const CASE_LOWER = 1;
     const CASE_UPPER = 2;
@@ -725,7 +894,9 @@ class PDO {
     public $mysqlPort = 3306;
     public $mysqlUser = '';
     public $mysqlPassword = '';
+    public $mysqlUnixSocket = false;
     public $mysqlServerStatus = 0;
+    public $mysqlBinaryRows = false;
     private $mysqlCharset = 'utf8mb4';
 
     function __construct($dsn, $username = '', $password = '', $options = []) {
@@ -772,16 +943,20 @@ class PDO {
         $this->mysqlPassword = '' . $password;
         $this->mysqlCharset = $settings['charset'] === '' ? 'utf8mb4' : '' . $settings['charset'];
         $timeout = isset($this->attrs[2]) ? floatval($this->attrs[2]) : 0.0;
-        $address = $settings['unix_socket'] !== ''
+        $this->mysqlUnixSocket = $settings['unix_socket'] !== '';
+        $mysqlHostTrim = _aot_sock_strip_brackets($this->mysqlHost);
+        $address = $this->mysqlUnixSocket
             ? 'unix://' . $settings['unix_socket']
-            : 'tcp://' . $this->mysqlHost . ':' . $this->mysqlPort;
+            : 'tcp://' . _aot_sock_url_host($mysqlHostTrim) . ':' . $this->mysqlPort;
+        $sslOpts = $this->mysqlSslOptions($options);
+        $ctx = count($sslOpts) > 0 ? stream_context_create(['ssl' => $sslOpts]) : null;
         $errorCode = 0;
         $errorMessage = '';
-        $this->mysqlStream = stream_socket_client($address, $errorCode, $errorMessage, $timeout);
+        $this->mysqlStream = stream_socket_client($address, $errorCode, $errorMessage, $timeout, 0, $ctx);
         if ($this->mysqlStream === false) {
             throw new PDOException('SQLSTATE[HY000] [2002] ' . $errorMessage);
         }
-        if (!$this->mysqlHandshake($settings['dbname'])) {
+        if (!$this->mysqlHandshake($settings['dbname'], $sslOpts)) {
             if ($this->mysqlStream !== false) fclose($this->mysqlStream);
             $this->mysqlStream = false;
             throw new PDOException('MySQL authentication or protocol negotiation failed');
@@ -808,7 +983,35 @@ class PDO {
         }
     }
 
-    function mysqlHandshake($database) {
+    function mysqlSslOptions($options) {
+        if ($this->mysqlUnixSocket) return [];
+        $cfg = [];
+        $all = [];
+        if (is_array($options)) {
+            foreach ($options as $k => $v) $all[intval($k)] = $v;
+        }
+        foreach ($this->attrs as $k => $v) $all[intval($k)] = $v;
+        $ca = isset($all[self::MYSQL_ATTR_SSL_CA]) ? '' . $all[self::MYSQL_ATTR_SSL_CA] : '';
+        $caPath = isset($all[self::MYSQL_ATTR_SSL_CAPATH]) ? '' . $all[self::MYSQL_ATTR_SSL_CAPATH] : '';
+        $cert = isset($all[self::MYSQL_ATTR_SSL_CERT]) ? '' . $all[self::MYSQL_ATTR_SSL_CERT] : '';
+        $key = isset($all[self::MYSQL_ATTR_SSL_KEY]) ? '' . $all[self::MYSQL_ATTR_SSL_KEY] : '';
+        if ($ca === '' && $caPath === '' && $cert === '' && $key === '') return [];
+        if ($ca !== '') $cfg['cafile'] = $ca;
+        elseif ($caPath !== '') {
+            $bundle = _aot_mysql_ca_bundle_from_dir($caPath);
+            $cfg['cafile'] = $bundle === false ? $caPath : $bundle;
+        }
+        if ($cert !== '') $cfg['local_cert'] = $cert;
+        if ($key !== '') $cfg['local_pk'] = $key;
+        $verify = !isset($all[self::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT]) ||
+            (bool) $all[self::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT];
+        $cfg['verify_peer'] = $verify;
+        $cfg['verify_peer_name'] = $verify;
+        if ($this->mysqlHost !== '') $cfg['peer_name'] = $this->mysqlHost;
+        return $cfg;
+    }
+
+    function mysqlHandshake($database, $sslOpts = []) {
         $packet = _aot_mysql_read_packet($this->mysqlStream);
         if ($packet === false) return false;
         $greeting = $packet['payload'];
@@ -842,10 +1045,25 @@ class PDO {
             $plugin = rtrim(substr($greeting, $pos), "\0");
             if ($plugin === '') $plugin = 'mysql_native_password';
         }
-        $clientCaps = 1 | 4 | 8 | 512 | 8192 | 32768 | 131072 | 524288;
+        // CLIENT_MULTI_STATEMENTS (65536) + CLIENT_MULTI_RESULTS (131072)
+        // enable stored procedures and multi-statement queries via nextRowset().
+        $clientCaps = 1 | 4 | 8 | 512 | 8192 | 32768 | 65536 | 131072 | 524288;
         $clientCaps = $clientCaps & $serverCaps;
         if (($clientCaps & 512) === 0 || ($clientCaps & 32768) === 0) return false;
         if ($database === '') $clientCaps = $clientCaps & ~8;
+        $responseSeq = 1;
+        if (is_array($sslOpts) && count($sslOpts) > 0) {
+            if (($serverCaps & 2048) === 0) return false;
+            $clientCaps = $clientCaps | 2048;
+            $sslRequest = chr($clientCaps & 255) . chr(($clientCaps >> 8) & 255) .
+                chr(($clientCaps >> 16) & 255) . chr(($clientCaps >> 24) & 255) .
+                pack('V', 16777216) . chr($charset === 0 ? 45 : $charset) . str_repeat("\0", 23);
+            if (!_aot_mysql_write_packet($this->mysqlStream, $sslRequest, 1)) return false;
+            if (stream_socket_enable_crypto($this->mysqlStream, true, STREAM_CRYPTO_METHOD_TLS_CLIENT) !== true) {
+                return false;
+            }
+            $responseSeq = 2;
+        }
         $auth = _aot_mysql_scramble($plugin, $this->mysqlPassword, $salt);
         if ($auth === false) return false;
         $response = chr($clientCaps & 255) . chr(($clientCaps >> 8) & 255) .
@@ -854,7 +1072,7 @@ class PDO {
             $this->mysqlUser . "\0" . chr(strlen($auth)) . $auth;
         if (($clientCaps & 8) !== 0) $response .= $database . "\0";
         if (($clientCaps & 524288) !== 0) $response .= $plugin . "\0";
-        if (!_aot_mysql_write_packet($this->mysqlStream, $response, 1)) return false;
+        if (!_aot_mysql_write_packet($this->mysqlStream, $response, $responseSeq)) return false;
         $reply = _aot_mysql_read_packet($this->mysqlStream);
         if ($reply === false) return false;
         $payload = $reply['payload'];
@@ -1242,7 +1460,10 @@ class PDO {
                 $types[] = chr(8) . chr(0);
                 $values[] = pack('P', $value);
             } elseif (is_float($value)) {
-                $types[] = chr(5) . chr(0);
+                // MYSQL_TYPE_DOUBLE (8): pack('e') emits an 8-byte IEEE-754
+                // double in AOT/Stdlib; declaring type 5 (FLOAT, 4 bytes)
+                // would shift every following parameter in the wire payload.
+                $types[] = chr(8) . chr(0);
                 $values[] = pack('e', $value);
             } else {
                 $types[] = chr(253) . chr(0);
@@ -1323,26 +1544,8 @@ class PDO {
         return unpack($unsigned ? 'P' : 'q', $raw)[1];
     }
 
-    function runMysqlStatement($stmt, $params, $hasPositional) {
-        if ($this->mysqlStream === false || $this->mysqlStream === null) {
-            return $this->fail('HY000', 'MySQL connection is closed');
-        }
-        $binaryRows = false;
-        if ($stmt->mysqlPrepared) {
-            $payload = $this->mysqlExecutePayload($stmt, $params);
-            if ($payload === false) return $this->fail('HY093', 'Could not bind MySQL statement parameters');
-            $binaryRows = true;
-        } else {
-            $sql = $this->interpolateMysqlSql($stmt->sql, $params, $hasPositional);
-            if ($sql === false) return $this->fail('HY093', 'Could not bind MySQL statement parameters');
-            $payload = chr(3) . $sql;
-        }
-        if (!_aot_mysql_write_packet($this->mysqlStream, $payload, 0)) {
-            return $this->fail('HY000', $stmt->mysqlPrepared ? 'MySQL statement execute write failed' : 'MySQL query write failed');
-        }
-        $packet = _aot_mysql_read_packet($this->mysqlStream);
-        if ($packet === false || $packet['payload'] === '') return $this->fail('HY000', 'MySQL query returned an incomplete response');
-        $payload = $packet['payload'];
+    function readMysqlResultSet($stmt, $payload, $binaryRows) {
+        $stmt->pos = 0;
         if (ord($payload[0]) === 255) return $this->mysqlFailPacket($payload);
         if (ord($payload[0]) === 0) {
             $offset = 1;
@@ -1451,6 +1654,39 @@ class PDO {
         $stmt->affected = count($rows);
         return true;
     }
+    function nextMysqlRowset($stmt) {
+        if ($this->mysqlStream === false || $this->mysqlStream === null) {
+            return $this->fail('HY000', 'MySQL connection is closed');
+        }
+        if (($this->mysqlServerStatus & 8) === 0) return false;
+        $packet = _aot_mysql_read_packet($this->mysqlStream);
+        if ($packet === false || $packet['payload'] === '') {
+            return $this->fail('HY000', 'Incomplete MySQL result set');
+        }
+        return $this->readMysqlResultSet($stmt, $packet['payload'], $this->mysqlBinaryRows);
+    }
+    function runMysqlStatement($stmt, $params, $hasPositional) {
+        if ($this->mysqlStream === false || $this->mysqlStream === null) {
+            return $this->fail('HY000', 'MySQL connection is closed');
+        }
+        $binaryRows = false;
+        if ($stmt->mysqlPrepared) {
+            $payload = $this->mysqlExecutePayload($stmt, $params);
+            if ($payload === false) return $this->fail('HY093', 'Could not bind MySQL statement parameters');
+            $binaryRows = true;
+        } else {
+            $sql = $this->interpolateMysqlSql($stmt->sql, $params, $hasPositional);
+            if ($sql === false) return $this->fail('HY093', 'Could not bind MySQL statement parameters');
+            $payload = chr(3) . $sql;
+        }
+        if (!_aot_mysql_write_packet($this->mysqlStream, $payload, 0)) {
+            return $this->fail('HY000', $stmt->mysqlPrepared ? 'MySQL statement execute write failed' : 'MySQL query write failed');
+        }
+        $packet = _aot_mysql_read_packet($this->mysqlStream);
+        if ($packet === false || $packet['payload'] === '') return $this->fail('HY000', 'MySQL query returned an incomplete response');
+        $this->mysqlBinaryRows = $binaryRows;
+        return $this->readMysqlResultSet($stmt, $packet['payload'], $binaryRows);
+    }
 
     function tablePath($name) {
         return $this->path . '.' . $name . '.json';
@@ -1515,7 +1751,14 @@ class PDO {
     function exec($sql) {
         $stmt = new PDOStatement($this, $sql);
         if (!$stmt->execute([])) return false;
-        return $stmt->rowCount();
+        $total = intval($stmt->rowCount());
+        if ($this->driver === 'mysql') {
+            while (($this->mysqlServerStatus & 8) !== 0) {
+                if (!$this->nextMysqlRowset($stmt)) return false;
+                $total = $total + intval($stmt->rowCount());
+            }
+        }
+        return $total;
     }
 
     function beginTransaction() {
@@ -2107,6 +2350,15 @@ class PDO {
         }
 
         if ($verb === 'BEGIN' || $verb === 'COMMIT' || $verb === 'ROLLBACK' || $verb === 'PRAGMA') {
+            if ($this->driver === 'sqlite') {
+                if ($verb === 'BEGIN') {
+                    if (!$this->beginTransaction()) return $this->fail('HY000', 'Transaction already active');
+                } elseif ($verb === 'COMMIT') {
+                    if (!$this->commit()) return $this->fail('HY000', 'No active transaction');
+                } elseif ($verb === 'ROLLBACK') {
+                    if (!$this->rollBack()) return $this->fail('HY000', 'No active transaction');
+                }
+            }
             $stmt->affected = 0;
             return true;
         }

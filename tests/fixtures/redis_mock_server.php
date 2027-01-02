@@ -32,7 +32,7 @@ file_put_contents($argv[1], (string) $port);
 $clientsMode = ($argv[2] ?? '') === 'clients';
 $values = [];
 for ($connectionIndex = 0; $connectionIndex < ($clientsMode ? 3 : 1); $connectionIndex++) {
-    $client = stream_socket_accept($server, 15);
+    $client = stream_socket_accept($server, 60);
     if ($client === false) exit(2);
     $inTransaction = false;
     $queued = [];

@@ -1,0 +1,20 @@
+[ req ]
+distinguished_name = dn
+prompt = no
+[ dn ]
+C = US
+O = Example Root
+CN = DN Root CA
+[ v3_ca ]
+basicConstraints = critical,CA:TRUE,pathlen:0
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+nameConstraints = critical,permitted;dirName:dir_sect
+[ dir_sect ]
+C = US
+O = Example Corp
+[ v3_leaf ]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:api.example.test,IP:127.0.0.1

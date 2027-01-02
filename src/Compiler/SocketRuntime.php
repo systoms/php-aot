@@ -33,6 +33,8 @@ final class SocketRuntime
             'connect'         => 'ws2_32.dll',
             'send'            => 'ws2_32.dll',
             'recv'            => 'ws2_32.dll',
+            'sendto'          => 'ws2_32.dll',
+            'recvfrom'        => 'ws2_32.dll',
             'setsockopt'      => 'ws2_32.dll',
             'getsockopt'      => 'ws2_32.dll',
             'shutdown'        => 'ws2_32.dll',
@@ -45,6 +47,8 @@ final class SocketRuntime
     {
         if (!$data->has('__aot_sock_errno')) $data->add(pack('q', 1), '__aot_sock_errno'); // tagged int 0
         if (!$data->has('__aot_wsa_ready')) $data->add(str_repeat("\0", 8), '__aot_wsa_ready');
+        if (!$data->has('__aot_sock_peer')) $data->add(str_repeat("\0", 32), '__aot_sock_peer');
+        if (!$data->has('__aot_sock_peer_len')) $data->add(str_repeat("\0", 8), '__aot_sock_peer_len');
         // Persistent Linux epoll instance (created lazily by rt_sock_poll).
         if (!$data->has('__aot_epoll_fd')) $data->add(str_repeat("\0", 8), '__aot_epoll_fd');
 
@@ -56,6 +60,9 @@ final class SocketRuntime
         self::emitAccept($asm, $target);
         self::emitSend($asm, $target);
         self::emitRecv($asm, $target);
+        self::emitSendTo($asm, $target);
+        self::emitRecvFrom($asm, $target);
+        self::emitPeerByte($asm, $target);
         self::emitSetSockOpt($asm, $target);
         self::emitGetSockOpt($asm, $target);
         self::emitPoll($asm, $target);
@@ -515,6 +522,164 @@ final class SocketRuntime
         $asm->label('rt_sock_recv_fail');
         $asm->movImm(X64::RAX, Value::FALSE_);
         $asm->label('rt_sock_recv_done');
+        self::epilogue($asm);
+    }
+
+    /** rt_sock_sendto(fd, string data, string sockaddr16) -> tagged bytes | false */
+    private static function emitSendTo(X64 $asm, string $target): void
+    {
+        $asm->label('rt_sock_sendto');
+        self::prologue($asm, 224);
+        self::untagInt($asm, X64::RCX, X64::R10, 'rt_sock_sendto_fail');
+        $asm->movToBp(-96, X64::R10);
+        self::strPtr($asm, X64::RDX, X64::R11, X64::R12, 'rt_sock_sendto_fail');
+        $asm->movToBp(-104, X64::R11);
+        $asm->movToBp(-112, X64::R12);
+        self::strPtr($asm, X64::R8, X64::R9, X64::R13, 'rt_sock_sendto_fail');
+        $asm->movToBp(-120, X64::R9);
+        if ($target === 'pe') {
+            $asm->movRFromBp(X64::RCX, -96);
+            $asm->movRFromBp(X64::RDX, -104);
+            $asm->movRFromBp(X64::R8, -112);
+            $asm->zero(X64::R9);
+            $asm->subImm(X64::RSP, 64);
+            $asm->movRFromBp(X64::R10, -120);
+            $asm->lea(X64::RAX, X64::RSP, 32);
+            $asm->movMem0FromR(X64::RAX, X64::R10);
+            $asm->movImm(X64::R10, 16);
+            $asm->lea(X64::RAX, X64::RSP, 40);
+            $asm->movMem0FromR(X64::RAX, X64::R10);
+            $asm->callIndirectRip('sendto');
+            $asm->addImm(X64::RSP, 64);
+            $asm->movImm(X64::R10, 0xFFFFFFFF);
+            $asm->cmpRR(X64::RAX, X64::R10);
+            $asm->je('rt_sock_sendto_err');
+        } else {
+            $asm->movRFromBp(X64::RDI, -96);
+            $asm->movRFromBp(X64::RSI, -104);
+            $asm->movRFromBp(X64::RDX, -112);
+            $asm->zero(X64::R10);
+            $asm->movRFromBp(X64::R8, -120);
+            $asm->movImm(X64::R9, 16);
+            $asm->movImm(X64::RAX, 44);
+            $asm->syscall();
+            $asm->testRR(X64::RAX, X64::RAX);
+            $asm->jl('rt_sock_sendto_err');
+        }
+        self::clearErrno($asm);
+        self::tagRax($asm);
+        $asm->jmp('rt_sock_sendto_done');
+        $asm->label('rt_sock_sendto_err');
+        if ($target === 'pe') self::errnoWsa($asm);
+        else self::errnoSyscall($asm);
+        $asm->label('rt_sock_sendto_fail');
+        $asm->movImm(X64::RAX, Value::FALSE_);
+        $asm->label('rt_sock_sendto_done');
+        self::epilogue($asm);
+    }
+
+    /** rt_sock_recvfrom(fd, maxLen) -> tagged string | false (peer written to __aot_sock_peer) */
+    private static function emitRecvFrom(X64 $asm, string $target): void
+    {
+        $asm->label('rt_sock_recvfrom');
+        self::prologue($asm, 256);
+        self::untagInt($asm, X64::RCX, X64::R10, 'rt_sock_recvfrom_fail');
+        $asm->movToBp(-96, X64::R10);
+        self::untagInt($asm, X64::RDX, X64::R11, 'rt_sock_recvfrom_fail');
+        $asm->testRR(X64::R11, X64::R11);
+        $asm->jle('rt_sock_recvfrom_fail');
+        $asm->movToBp(-104, X64::R11);
+        $asm->movRR(X64::RCX, X64::R11);
+        $asm->addImm(X64::RCX, 25);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_alloc');
+        $asm->addImm(X64::RSP, 32);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_sock_recvfrom_fail');
+        $asm->movToBp(-112, X64::RAX);
+        // __aot_sock_peer_len = 16
+        $asm->leaRip(X64::R10, '__aot_sock_peer_len');
+        $asm->movImm(X64::R11, 16);
+        $asm->movMem32FromR(X64::R10, 0, X64::R11);
+        $asm->movRFromBp(X64::R10, -112);
+        $asm->lea(X64::R11, X64::R10, 16);
+        if ($target === 'pe') {
+            $asm->movRFromBp(X64::RCX, -96);
+            $asm->movRR(X64::RDX, X64::R11);
+            $asm->movRFromBp(X64::R8, -104);
+            $asm->zero(X64::R9);
+            $asm->subImm(X64::RSP, 64);
+            $asm->leaRip(X64::R10, '__aot_sock_peer');
+            $asm->lea(X64::RAX, X64::RSP, 32);
+            $asm->movMem0FromR(X64::RAX, X64::R10);
+            $asm->leaRip(X64::R10, '__aot_sock_peer_len');
+            $asm->lea(X64::RAX, X64::RSP, 40);
+            $asm->movMem0FromR(X64::RAX, X64::R10);
+            $asm->callIndirectRip('recvfrom');
+            $asm->addImm(X64::RSP, 64);
+            $asm->movImm(X64::R10, 0xFFFFFFFF);
+            $asm->cmpRR(X64::RAX, X64::R10);
+            $asm->je('rt_sock_recvfrom_io_err');
+        } else {
+            $asm->movRFromBp(X64::RDI, -96);
+            $asm->movRR(X64::RSI, X64::R11);
+            $asm->movRFromBp(X64::RDX, -104);
+            $asm->zero(X64::R10);
+            $asm->leaRip(X64::R8, '__aot_sock_peer');
+            $asm->leaRip(X64::R9, '__aot_sock_peer_len');
+            $asm->movImm(X64::RAX, 45);
+            $asm->syscall();
+            $asm->testRR(X64::RAX, X64::RAX);
+            $asm->jl('rt_sock_recvfrom_io_err');
+        }
+        $asm->movToBp(-120, X64::RAX);
+        $asm->movRFromBp(X64::R10, -112);
+        $asm->movImm(X64::R11, Value::TYPE_STRING);
+        $asm->movMem0FromR(X64::R10, X64::R11);
+        $asm->movRFromBp(X64::R11, -120);
+        $asm->lea(X64::R9, X64::R10, 8);
+        $asm->movMem0FromR(X64::R9, X64::R11);
+        $asm->lea(X64::R9, X64::R10, 16);
+        $asm->addRR(X64::R9, X64::R11);
+        $asm->movByteImm(X64::R9, 0, 0);
+        $asm->lea(X64::R9, X64::R10, 17);
+        $asm->addRR(X64::R9, X64::R11);
+        $asm->zero(X64::R8);
+        $asm->movMem0FromR(X64::R9, X64::R8);
+        self::clearErrno($asm);
+        $asm->movRFromBp(X64::RAX, -112);
+        $asm->jmp('rt_sock_recvfrom_done');
+        $asm->label('rt_sock_recvfrom_io_err');
+        $asm->movRFromBp(X64::RCX, -112);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_free');
+        $asm->addImm(X64::RSP, 32);
+        if ($target === 'pe') self::errnoWsa($asm);
+        else self::errnoSyscall($asm);
+        $asm->label('rt_sock_recvfrom_fail');
+        $asm->movImm(X64::RAX, Value::FALSE_);
+        $asm->label('rt_sock_recvfrom_done');
+        self::epilogue($asm);
+    }
+
+    /** rt_sock_peer_byte(index) -> tagged byte of last recvfrom peer address */
+    private static function emitPeerByte(X64 $asm, string $target): void
+    {
+        $asm->label('rt_sock_peer_byte');
+        self::prologue($asm, 192);
+        self::untagInt($asm, X64::RCX, X64::R10, 'rt_sock_peer_byte_fail');
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->jl('rt_sock_peer_byte_fail');
+        $asm->cmpImm(X64::R10, 31);
+        $asm->jg('rt_sock_peer_byte_fail');
+        $asm->leaRip(X64::RAX, '__aot_sock_peer');
+        $asm->addRR(X64::RAX, X64::R10);
+        $asm->movzxByteFromMem(X64::RAX, X64::RAX, 0);
+        self::tagRax($asm);
+        $asm->jmp('rt_sock_peer_byte_done');
+        $asm->label('rt_sock_peer_byte_fail');
+        $asm->movImm(X64::RAX, Value::FALSE_);
+        $asm->label('rt_sock_peer_byte_done');
         self::epilogue($asm);
     }
 

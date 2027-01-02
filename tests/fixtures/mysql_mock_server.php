@@ -58,7 +58,7 @@ if ($server === false) exit(1);
 file_put_contents($argv[1], $port);
 // CI runs many native fixtures concurrently; tolerate scheduler contention
 // without making a genuinely missing client hang indefinitely.
-$client = stream_socket_accept($server, 30);
+$client = stream_socket_accept($server, 90);
 if ($client === false) exit(2);
 
 $salt = '12345678abcdefghijklm';
@@ -89,8 +89,38 @@ if ($sha2Full) {
     writePacket($client, "\x01\x04", 2);
     $keyRequest = readPacket($client);
     if ($keyRequest === false || $keyRequest['sequence'] !== 3 || $keyRequest['payload'] !== "\x02") exit(7);
-    $privateKey = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
-    if ($privateKey === false || !openssl_pkey_export($privateKey, $privatePem)) exit(8);
+    $privatePem = <<<'RSAKEY'
+-----BEGIN PRIVATE KEY-----
+MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCWVemdT3VcHVJR
+rbfbTUItR6vwljBaSMtXwWTaEKLSyvQaLYets/DyH02t1NhqXghw90jjHo5/Uwjq
+ZC+HqOQlC+a6XfJx0Nl9M4MUxC1dOyCirnCpptft/CygCZlNhUJPKHRTxuxi7GvE
+V0BCy7rjo84w1Up+/9p7CDZRWH8UVaes8wMJzSUkLmOPn7Fhq2SKqfYjDzhULEAo
+NTcpFlL6fBhAfTAaExXREpVhFbadMj7X172VqF7YdnPEckdC/U7avHidwJ0hFsmo
+QnsPv3T+eEqJJfFDKvJfegZ1B5l2SZblu9AcQ80CToCp3wOSIBAatqhotfx5FbXT
+5+vMUa4HAgMBAAECggEASVV1VRBqnlmLS16jXi3Mx0u7+us4gQIbdx5WtO0CkDMC
+ajalhb1OHr3YZaB7RT/DfF+URX4lYsS9h6EBcnqXd97bWTP0zUJkpWdYXOvpeR4b
+qF/Rg2Bo2qV1m0ezaZZEp1qDjE5wBz1uwGMTbMH2046XSUjyQwtJp1R1Mq8ppl/2
+dOQ+1jJr/4gwIQp3QJ9BpNyHMNuipn6/gjh/8UqCLfWasjLOZKan5H3/DhAbgc9Q
+Os5wwpvqp4In7UglA9dXq5DuYbpTnafyo+dZhYdmW/J/TgULpMkq6rE6+UG4466P
+gwAGDrofleAyk+lVw3Rs/sEMGbZjZxFULe4mB+PHkQKBgQDO953ud7zkhYWWhDXV
+wUYeqJOXIWIeYRRyIGVpFLqwck2XQNhktEjqkq6dJt/WWIlucfJuUXTOkyLj/6hk
+7uc6cI2uDCuRs/aL+gQrTXoCswwiyRtUoojQzkv3iKAINd+DEUhcjnNZWwccDsJF
+bYdy08Zhjt4/xmW9TZsLWRhKOQKBgQC586KU5C5T94Uc88D630KrWTeosNrzIH5o
+fg3hPFpj0cheImjNvX+Qdei/+PAbn1MfaulG5d1XiE4IYtRCgHJE2rwpIIPXWhpe
+bv1+TQnQR2VOft0O8pQGGgPqiEUd6aOB7puoakhLGibiyIRXeihTc7/pO/MpqfYJ
+ZRbprLq6PwKBgH0hWlveCtdDHuREpOPKiaFpnGoIJfFmEl151rY0cTbStLSY4Pvp
+wBgKfQXIhhZqyxR6Ue9+0hc/AB5G6MG1axl7CT3MX98kphA1JaYknnrZU6IIYrzF
+0+Aiie1rrg2ovKzamxxSh8zjayX8ilo9gWHcRhmfriFyyvor3Gx8/mGJAoGABEXm
+/Ijpz6AmfO3VB27N92YLc2LtBR1ACmKrKvvaD+UoN5GO2vt5zPYIrTCpQ9k7bcNl
+LO3nUjWdpW+v9P9CoPZt0Hwgy3gUlwrx5E8c5J5fY5hiuA82+5TpdiA/hlpyGXBE
+P3CBzMgDEL8O23vBJXnJdTCde92d+8VI64G+oL0CgYAIplHVI34rl2RfBX6bqBe2
+xAZUBCCnEqC+Rit/C+5uC9G1A5xe3vKWzmyOledT8CN9r/WsSzVS6MpUg0Epxh22
+YGPHzdAcr3W3maVIQLHISoM32PZJ2/pduxYk+Hcn2DM5lz7gXRv/iXjf6YcHWLtE
+FJt8A6V8UQvbvMWuxPfYcg==
+-----END PRIVATE KEY-----
+RSAKEY;
+    $privateKey = openssl_pkey_get_private($privatePem);
+    if ($privateKey === false) exit(8);
     $keyDetails = openssl_pkey_get_details($privateKey);
     if (!is_array($keyDetails) || !isset($keyDetails['key'])) exit(9);
     writePacket($client, "\x01" . $keyDetails['key'], 4);

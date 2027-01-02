@@ -78,7 +78,7 @@ if (!$selftestShardExplicit) {
         $tmpDir = null;
     }
     if ($shardCount > 1) {
-        $childArgs = [PHP_BINARY, __FILE__];
+        $childArgs = [PHP_BINARY, '-d', 'memory_limit=2048M', __FILE__];
         for ($i = 1; $i < $argc; $i++) {
             if ($argv[$i] === '--target' && isset($argv[$i + 1])) {
                 $childArgs[] = '--target';
@@ -771,6 +771,17 @@ function runBumpAllocatorRuntimeProbe(string $dir): void
     $data->add(str_repeat("\0", 8), '__aot_class_table');
     $data->add(str_repeat("\0", 8), '__aot_class_props');
     $data->add(str_repeat("\0", 4097 * 8), '__probe_chunk_ptrs');
+        foreach (['__aot_class_table', '__aot_class_props', '__aot_class_ctor_meta', '__aot_ctor_slot'] as $tbl) {
+            if (!$data->has($tbl)) $data->add(str_repeat("\0", 8), $tbl);
+        }
+        $asm->label('__aot_class_id_by_name');
+        $asm->movImm(X64::RAX, 10); // Value::FALSE_
+        $asm->ret();
+        $asm->label('__aot_apply_prop_defaults');
+        $asm->ret();
+        $asm->label('__aot_call_static_by_name');
+        $asm->movImm(X64::RAX, 10); // Value::NULL_
+        $asm->ret();
     Runtime::emit($asm, $data, 'pe');
 
     $asm->label('_start');
@@ -1047,6 +1058,17 @@ function runAllocatorOverflowRuntimeProbe(string $dir): void
     $data = new DataSection();
     $data->add(str_repeat("\0", 8), '__aot_class_table');
     $data->add(str_repeat("\0", 8), '__aot_class_props');
+        foreach (['__aot_class_table', '__aot_class_props', '__aot_class_ctor_meta', '__aot_ctor_slot'] as $tbl) {
+            if (!$data->has($tbl)) $data->add(str_repeat("\0", 8), $tbl);
+        }
+        $asm->label('__aot_class_id_by_name');
+        $asm->movImm(X64::RAX, 10); // Value::FALSE_
+        $asm->ret();
+        $asm->label('__aot_apply_prop_defaults');
+        $asm->ret();
+        $asm->label('__aot_call_static_by_name');
+        $asm->movImm(X64::RAX, 10); // Value::NULL_
+        $asm->ret();
     Runtime::emit($asm, $data, 'pe');
 
     $asm->label('_start');
@@ -1203,6 +1225,17 @@ function runContainerSizeOverflowRuntimeProbe(string $dir): void
         $data = new DataSection();
         $data->add(str_repeat("\0", 8), '__aot_class_table');
         $data->add(str_repeat("\0", 8), '__aot_class_props');
+            foreach (['__aot_class_table', '__aot_class_props', '__aot_class_ctor_meta', '__aot_ctor_slot'] as $tbl) {
+                if (!$data->has($tbl)) $data->add(str_repeat("\0", 8), $tbl);
+            }
+            $asm->label('__aot_class_id_by_name');
+            $asm->movImm(X64::RAX, 10); // Value::FALSE_
+            $asm->ret();
+            $asm->label('__aot_apply_prop_defaults');
+            $asm->ret();
+            $asm->label('__aot_call_static_by_name');
+            $asm->movImm(X64::RAX, 10); // Value::NULL_
+            $asm->ret();
         Runtime::emit($asm, $data, 'pe');
 
         $asm->label('_start');
@@ -1247,6 +1280,17 @@ function runArrayCapacityOverflowRuntimeProbe(string $dir): void
         $data = new DataSection();
         $data->add(str_repeat("\\0", 8), '__aot_class_table');
         $data->add(str_repeat("\\0", 8), '__aot_class_props');
+            foreach (['__aot_class_table', '__aot_class_props', '__aot_class_ctor_meta', '__aot_ctor_slot'] as $tbl) {
+                if (!$data->has($tbl)) $data->add(str_repeat("\0", 8), $tbl);
+            }
+            $asm->label('__aot_class_id_by_name');
+            $asm->movImm(X64::RAX, 10); // Value::FALSE_
+            $asm->ret();
+            $asm->label('__aot_apply_prop_defaults');
+            $asm->ret();
+            $asm->label('__aot_call_static_by_name');
+            $asm->movImm(X64::RAX, 10); // Value::NULL_
+            $asm->ret();
         Runtime::emit($asm, $data, 'pe');
 
         $asm->label('_start');
@@ -1314,6 +1358,17 @@ function runOomRuntimeProbe(string $dir): void
     $data->add(str_repeat("\0", 8), '__aot_class_table');
     $data->add(str_repeat("\0", 8), '__aot_class_props');
     $data->add(str_repeat("\0", 4097 * 8), '__probe_chunk_ptrs');
+        foreach (['__aot_class_table', '__aot_class_props', '__aot_class_ctor_meta', '__aot_ctor_slot'] as $tbl) {
+            if (!$data->has($tbl)) $data->add(str_repeat("\0", 8), $tbl);
+        }
+        $asm->label('__aot_class_id_by_name');
+        $asm->movImm(X64::RAX, 10); // Value::FALSE_
+        $asm->ret();
+        $asm->label('__aot_apply_prop_defaults');
+        $asm->ret();
+        $asm->label('__aot_call_static_by_name');
+        $asm->movImm(X64::RAX, 10); // Value::NULL_
+        $asm->ret();
     Runtime::emit($asm, $data, 'pe');
 
     $asm->label('_start');
@@ -1354,6 +1409,17 @@ function runElfOsReallocRuntimeProbe(string $dir): void
     $data->add(str_repeat("\0", 8), '__aot_class_table');
     $data->add(str_repeat("\0", 8), '__aot_class_props');
     $data->add(str_repeat("\0", 256), '__probe_elf_ptrs');
+        foreach (['__aot_class_table', '__aot_class_props', '__aot_class_ctor_meta', '__aot_ctor_slot'] as $tbl) {
+            if (!$data->has($tbl)) $data->add(str_repeat("\0", 8), $tbl);
+        }
+        $asm->label('__aot_class_id_by_name');
+        $asm->movImm(X64::RAX, 10); // Value::FALSE_
+        $asm->ret();
+        $asm->label('__aot_apply_prop_defaults');
+        $asm->ret();
+        $asm->label('__aot_call_static_by_name');
+        $asm->movImm(X64::RAX, 10); // Value::NULL_
+        $asm->ret();
     Runtime::emit($asm, $data, 'elf');
 
     $asm->label('_start');
@@ -5022,24 +5088,12 @@ $value .= str_repeat('b', 1048576);
 echo strlen($value), '|', $value[0], '|', $value[1048574], '|', $value[1048575], '|', $value[2097150];
 SRC
 , '2097151|a|a|b|b', 0],
-    'string_search_empty_needle_throws_value_error' => [<<<'SRC'
+    'string_search_empty_needle' => [<<<'SRC'
 <?php
-$checks = [
-    fn() => strpos('abc', ''),
-    fn() => stripos('abc', ''),
-    fn() => strrpos('abc', ''),
-    fn() => strripos('abc', ''),
-];
-foreach ($checks as $check) {
-    try {
-        $check();
-        echo 'missed|';
-    } catch (ValueError $exception) {
-        echo 'blocked|';
-    }
-}
+echo strpos('abc', ''), '|', strpos('abc', '', 2), '|',
+    stripos('ABC', ''), '|', strrpos('abc', ''), '|', strripos('ABC', ''), '|';
 SRC
-, 'blocked|blocked|blocked|blocked|', 0],
+, '0|2|0|3|3|', 0],
 
     'str_contains_empty_needle_matches' => [<<<'SRC'
 <?php
@@ -15044,9 +15098,53 @@ $redis->set('pipeline', 'ready');
 $redis->get('pipeline');
 $pipeline = $redis->exec();
 echo 'pipeline=' . $pipeline[0] . ':' . $pipeline[1];
+$redis->multi();
+$redis->queueCommand(['SET', 'qc', 'queued']);
+$qc = $redis->exec();
+echo '|qc=' . (is_array($qc) ? $qc[0] : 'F') . ':' . $redis->get('qc');
+$redis->setOption(Redis::OPT_PREFIX, 'p:');
+$redis->setPrefix('q:');
+echo '|prefix=' . $redis->getOption(Redis::OPT_PREFIX);
 $redis->close();
 SRC
-, 'connect=T|ping=T|incr=2|get=2|del=1|missing=NULL|multi=OK:committed|pipeline=OK:ready', 0],
+, 'connect=T|ping=T|incr=2|get=2|del=1|missing=NULL|multi=OK:committed|pipeline=OK:ready|qc=OK:queued|prefix=q:', 0],
+
+'redis_serializer_decoding' => [<<<'SRC'
+<?php
+$args = argv();
+$r = new Redis();
+if (!$r->connect('127.0.0.1', intval($args[1]), 2)) { echo 'connect=F'; return; }
+$r->setOption(Redis::OPT_PREFIX, 'p:');
+$r->setOption(Redis::OPT_SERIALIZER, Redis::SERIALIZER_PHP);
+$r->set('rand', 'rnd');
+$r->sAdd('set', ['alpha', 'beta']);
+$r->sAdd('other', ['alpha']);
+$r->zAdd('z', ['one' => 1.5, 'two' => 2.5]);
+echo 'rk=' . $r->randomKey() . '|';
+echo 'spop=' . $r->sPop('set') . '|';
+echo 'srand=' . json_encode($r->sRandMember('set', 2)) . '|';
+echo 'sinter=' . json_encode($r->sInter('set', 'other')) . '|';
+echo 'zrange=' . json_encode($r->zRange('z', 0, -1, ['withscores' => true])) . '|';
+$r->multi(Redis::PIPELINE);
+echo 'pipe=' . ($r->sPop('set') === $r ? 'T' : 'F');
+$r->close();
+SRC
+, 'rk=rand|spop=alpha|srand=["beta"]|sinter=[]|zrange=["one",1.5,"two",2.5]|pipe=T', 0],
+
+'redis_cluster_redirect' => [<<<'SRC'
+<?php
+$args = argv();
+$c = new RedisCluster('test', ['127.0.0.1:' . intval($args[1])]);
+echo 'get=' . $c->get('k1') . '|';
+$m = $c->getMasterAddrByKey('k1');
+echo 'master=' . $m[0] . ':' . $m[1] . '|';
+$k = $c->getKeysBySlot(12182);
+echo 'keys=' . $k[0] . ',' . $k[1] . '|';
+$c->setPrefix('pfx:');
+echo 'prefix=' . $c->getPrefix();
+$c->close();
+SRC
+, 'get=from-p2|master=127.0.0.1:__PORT1__|keys=k1,k2|prefix=pfx:', 0],
 
 'redis_cluster_array_sentinel' => [<<<'SRC'
 <?php
@@ -15105,6 +15203,519 @@ $row = $db->query('SELECT id, label FROM demo WHERE id = 7')->fetch(PDO::FETCH_A
 echo $row['id'], ':', $row['label'];
 SRC
 , '7:seven', 0],
+
+'pdo_mysql_binary_float_param' => [<<<'SRC'
+<?php
+$db = new PDO('sqlite::memory:');
+$stmt = new PDOStatement($db, 'SELECT 1');
+$stmt->mysqlPrepared = true;
+$stmt->mysqlStatementId = 1;
+$stmt->mysqlParamCount = 2;
+$stmt->mysqlParamNames = ['s', 'i'];
+$p = $db->mysqlExecutePayload($stmt, ['s' => 1.5, 'i' => 7]);
+echo bin2hex($p);
+SRC
+, '17010000000001000000000108000800000000000000f83f0700000000000000', 0],
+
+'dynamic_new_class' => [<<<'SRC'
+<?php
+class DynBox {
+    public $prefix = 'p:';
+    public $v = '';
+    function __construct($x = 'none') { $this->v = $x; }
+}
+class DynEmpty {}
+$cls = strtolower('DYNBOX');
+$o = new $cls('hello');
+echo 'o=' . get_class($o) . ':' . $o->v . ':' . $o->prefix . '|';
+$cls2 = 'dynempty';
+$e = new $cls2();
+echo 'e=' . get_class($e) . '|';
+$cls3 = 'NoSuchDynClass';
+$m = new $cls3();
+echo 'm=' . ($m === null ? 'N' : 'Y');
+SRC
+, 'o=DynBox:hello:p:|e=DynEmpty|m=N', 0],
+
+'pdo_fetch_class_into' => [<<<'SRC'
+<?php
+class FetchRow {
+    public $id = 0;
+    public $label = '';
+    public $tag = 'init';
+    function __construct($tag = 'ctor') { $this->tag = $tag; }
+}
+$db = new PDO('sqlite::memory:');
+$db->exec('CREATE TABLE t (id INTEGER, label TEXT)');
+$db->exec("INSERT INTO t VALUES (1, 'a'), (2, 'b')");
+$stmt = $db->query('SELECT id, label FROM t ORDER BY id');
+$stmt->setFetchMode(PDO::FETCH_CLASS, 'FetchRow', ['from-ctor']);
+$rows = $stmt->fetchAll();
+echo 'c0=' . get_class($rows[0]) . ':' . $rows[0]->id . ':' . $rows[0]->label . ':' . $rows[0]->tag . '|';
+$stmt2 = $db->query('SELECT id, label FROM t ORDER BY id');
+$r2 = $stmt2->fetchAll(PDO::FETCH_CLASS, 'FetchRow', ['late']);
+echo 'a0=' . $r2[0]->tag . '|';
+$target = new FetchRow('target');
+$stmt3 = $db->query('SELECT id, label FROM t ORDER BY id');
+$into = $stmt3->fetchAll(PDO::FETCH_INTO, $target);
+echo 'into=' . (is_object($into[0]) ? 'T' : 'F') . ':' . $into[0]->id . ':' . $into[0]->label . ':' . $into[0]->tag;
+SRC
+, 'c0=FetchRow:1:a:from-ctor|a0=late|into=T:2:b:target', 0],
+
+'lang_control_incdec_regressions' => [<<<'SRC'
+<?php
+function show($label, $v) { echo $label . '=' . json_encode($v) . '|'; }
+show('break', (function(){ $o=[]; for ($i=0;$i<3;$i++) { for ($j=0;$j<3;$j++) { if ($j===1) break 2; $o[]=$i.':'.$j; } } return $o; })());
+show('continue', (function(){ $o=[]; for ($i=0;$i<3;$i++) { for ($j=0;$j<3;$j++) { if ($j===1) continue 2; $o[]=$i.':'.$j; } } return $o; })());
+show('switch', (function(){ $o=[]; foreach ([1,'1',2,'2',9] as $v) { switch ($v) { default: $o[]='d'; break; case 1: $o[]='one'; case '2': $o[]='two'; break; } } return $o; })());
+show('strinc', (function(){ $o=[]; foreach (['a','z','a9','zz','9','1a','','a_'] as $s) { $x=$s; $old=$x++; $o[]=$x . '/' . $old; } return $o; })());
+show('strdec', (function(){ $o=[]; foreach (['a','9',''] as $s) { $x=$s; $x--; $o[]=$x; } return $o; })());
+$a = 4611686018427387903; // 2^62 - 1, max tagged int
+show('ovf', $a * 2);
+echo 'done';
+SRC
+, 'break=["0:0"]|continue=["0:0","1:0","2:0"]|switch=["one","two","one","two","two","two","d"]|strinc=["b\/a","aa\/z","b0\/a9","aaa\/zz","10\/9","1b\/1a","1\/","a_\/a_"]|strdec=["a",8,-1]|ovf=9.2233720368548e+18|done', 0],
+
+'cast_bitwise_diff_regressions' => [<<<'SRC'
+<?php
+function show($k, $v) { echo $k . '=' . json_encode($v) . '|'; }
+show('int', [(int)'1e2', (int)'1e2abc', (int)'1.5abc', (int)'  -12.9', (int)'1.9e1xyz', (int)'1e', (int)'0x10']);
+show('float', [(float)[1], (float)[], (float)'1.5abc', (float)'1e2']);
+show('bit', [6 & 3, 6 | 3, 6 ^ 3, ~6, 'a' & 'b', 'a' | 'b', 'ab' & 'b', 1 << 10, -8 >> 2, 16 >> 2, 1 << 64, 16 >> 64]);
+echo 'END';
+SRC
+, 'int=[100,100,1,-12,19,1,0]|float=[1,0,1.5,100]|bit=[2,7,5,-7,"`","c","`",1024,-2,4,0,0]|END', 0],
+
+'array_literal_key_normalization' => [<<<'SRC'
+<?php
+echo 'k1=' . json_encode(['1' => 'a', 1 => 'b', 1.5 => 'c', true => 'd', null => 'e', '' => 'f']) . '|';
+echo 'k2=' . json_encode([1.9 => 'x', 2.1 => 'y']) . '|';
+echo 'k3=' . json_encode(['01' => 'a', '+1' => 'b', '-0' => 'c', '1e2' => 'd', ' 1' => 'e', '1 ' => 'f']) . '|';
+echo 'k4=' . json_encode(['-3' => 'm', '0' => 'z', '18' => 'eighteen']);
+SRC
+, 'k1={"1":"d","":"f"}|k2={"1":"x","2":"y"}|k3={"01":"a","+1":"b","-0":"c","1e2":"d"," 1":"e","1 ":"f"}|k4={"-3":"m","0":"z","18":"eighteen"}', 0],
+
+'array_dynamic_key_normalization' => [<<<'SRC'
+<?php
+function ks($a) { $o = []; foreach ($a as $k => $v) { $o[] = gettype($k) . ':' . $k; } return implode(',', $o); }
+$keys = ['1', '0', '-1', '-0', '+1', '01', '1 ', '1e2', '18', '1000000000000000000', '4611686018427387904'];
+$a = [];
+foreach ($keys as $k) $a[$k] = $k;
+echo 'str=' . ks($a) . '|';
+$f = [];
+foreach ([1.9, -1.9, 2.0] as $k) $f[$k] = 'v';
+echo 'flt=' . ks($f) . '|';
+$g = [];
+$g[true] = 'T'; $g[false] = 'F'; $g[null] = 'N';
+echo 'bn=' . ks($g) . '|';
+$h = [1 => 'one', 0 => 'zero', '' => 'empty'];
+$flags = '';
+foreach (['1', '0', true, false, null, 1.7] as $k) {
+    $v = $h[$k] ?? 'M';
+    $ch = $v === 'one' ? 'O' : ($v === 'zero' ? 'Z' : ($v === 'empty' ? 'E' : 'M'));
+    $flags .= (isset($h[$k]) ? '1' : '0') . (array_key_exists($k, $h) ? '1' : '0') . $ch . ',';
+}
+echo 'look=' . $flags . '|';
+unset($h['1'], $h[false]);
+echo 'unset=' . ks($h) . '|';
+unset($h[null]);
+echo 'unset2=' . ks($h) . '|';
+$n = [];
+$n['5'] = 'a'; $n[] = 'b'; $n['05'] = 'c'; $n[] = 'd'; $n[2.9] = 'e'; $n[] = 'f';
+echo 'next=' . ks($n) . '|';
+$m = [];
+$k = '7';
+$m[$k]['x']['8'] = 'deep';
+echo 'nested=' . $m[7]['x'][8] . '|';
+$fc = array_fill_keys(['1', '01', true, null, 1.5, '2'], 'v');
+echo 'fk=' . ks($fc) . '|';
+$lit = ['1000000000000000000' => 'p', '4611686018427387904' => 's'];
+echo 'lit=' . ks($lit) . '|';
+$c1 = ['1' => 'old']; $c2 = $c1; $kk = '1'; $c1[$kk] = 'new';
+echo 'cow=' . $c2[1] . ':' . $c1['1'] . '|';
+$p = ['1' => 'x'];
+echo 'issets=' . (isset($p['1']) ? 'T' : 'F') . (isset($p['01']) ? 'T' : 'F')
+    . (isset($p[true]) ? 'T' : 'F') . ((($p[1.2] ?? 'N') === 'x') ? 'T' : 'F');
+SRC
+, 'str=integer:1,integer:0,integer:-1,string:-0,string:+1,string:01,string:1 ,string:1e2,integer:18,integer:1000000000000000000,string:4611686018427387904|flt=integer:1,integer:-1,integer:2|bn=integer:1,integer:0,string:|look=11O,11Z,11O,11Z,11E,11O,|unset=string:|unset2=|next=integer:5,integer:6,string:05,integer:7,integer:2,integer:8|nested=deep|fk=integer:1,string:01,string:,string:1.5,integer:2|lit=integer:1000000000000000000,string:4611686018427387904|cow=old:new|issets=TFTT', 0],
+
+'lsb_static_property' => [<<<'SRC'
+<?php
+trait LsbStaticTrait {
+    function traitS() { return static::$s; }
+    static function traitSS() { return static::$s; }
+}
+class A {
+    use LsbStaticTrait;
+    public static $s = 'A';
+    public static $n = 1;
+    public static $arr = ['a' => 1];
+    static function getS() { return static::$s; }
+    static function chain() { return self::getS(); }
+    static function setS($v) { static::$s = $v; return static::$s; }
+    static function appendS($v) { static::$s .= $v; return static::$s; }
+    static function bump() { static::$n++; return static::$n; }
+    static function addN($d) { static::$n += $d; return static::$n; }
+    static function pushArr($v) { static::$arr[] = $v; static::$arr['k'] = $v; return count(static::$arr); }
+    static function nullCoalesce($v) { static::$s ??= $v; return static::$s; }
+    function instS() { return static::$s; }
+    function instWrite($v) { static::$s = $v; return static::$s; }
+    function closure() { $f = function () { return static::$s; }; return $f(); }
+    function refUse() { $r = &static::$n; $r = $r + 5; return static::$n; }
+}
+class B extends A { public static $s = 'B'; }
+class C extends B { public static $s = 'C'; public static $n = 100; }
+class D extends A { }
+class E extends D { public static $arr = ['e' => 9]; }
+class F extends C { }
+echo 'get=' . A::getS() . ':' . B::getS() . ':' . C::getS() . ':' . D::getS() . ':' . F::getS() . '|';
+echo 'chain=' . A::chain() . ':' . B::chain() . ':' . C::chain() . ':' . F::chain() . '|';
+echo 'trait=' . (new C())->traitS() . ':' . (new D())->traitS() . ':' . C::traitSS() . ':' . A::traitSS() . '|';
+echo 'set=' . A::setS('a1') . ':' . B::setS('b1') . ':' . C::setS('c1') . ':' . D::setS('d1') . ':' . F::setS('f1') . '|';
+echo 'vals=' . A::$s . ':' . B::$s . ':' . C::$s . ':' . D::$s . ':' . F::$s . '|';
+echo 'app=' . C::appendS('!') . ':' . F::appendS('?') . ':' . D::appendS('#') . '|';
+echo 'bump=' . A::bump() . ':' . C::bump() . ':' . F::bump() . ':' . D::bump() . '|';
+echo 'nums=' . A::$n . ':' . C::$n . ':' . F::$n . ':' . D::$n . '|';
+echo 'add=' . C::addN(7) . ':' . F::addN(1) . ':' . C::$n . ':' . F::$n . '|';
+echo 'arr=' . C::pushArr('c1') . ':' . E::pushArr('e1') . ':' . F::pushArr('f1') . ':' . json_encode(A::$arr) . ':' . json_encode(C::$arr) . ':' . json_encode(E::$arr) . ':' . json_encode(F::$arr) . '|';
+$b = new B(); $c = new C(); $d = new D(); $f = new F();
+echo 'inst=' . $b->instS() . ':' . $c->instS() . ':' . $d->instS() . ':' . $f->instS() . '|';
+echo 'iw=' . $c->instWrite('cw') . ':' . C::$s . ':' . F::$s . ':' . B::$s . '|';
+echo 'clo=' . $c->closure() . ':' . $b->closure() . ':' . $f->closure() . '|';
+echo 'ref=' . $c->refUse() . ':' . C::$n . ':' . F::$n . ':' . $b->refUse() . ':' . B::$n . '|';
+echo 'nc=' . F::nullCoalesce('nope') . ':' . B::nullCoalesce('bnew') . ':' . B::$s . '|';
+try { unset(C::$s); echo 'no'; } catch (Throwable $e) { echo 'unset=' . $e->getMessage() . '|'; }
+echo 'end';
+SRC
+, 'get=A:B:C:A:C|chain=A:B:C:C|trait=C:A:C:A|set=a1:b1:c1:d1:f1|vals=d1:b1:f1:d1:f1|app=f1!:f1!?:d1#|bump=2:101:102:3|nums=3:102:102:3|add=109:110:110:110|arr=3:3:4:{"a":1,"0":"c1","k":"f1","1":"f1"}:{"a":1,"0":"c1","k":"f1","1":"f1"}:{"e":9,"0":"e1","k":"e1"}:{"a":1,"0":"c1","k":"f1","1":"f1"}|inst=b1:f1!?:d1#:f1!?|iw=cw:cw:cw:b1|clo=cw:b1:cw|ref=115:115:115:8:8|nc=cw:b1:b1|unset=Attempt to unset static property C::$s|end', 0],
+
+'stdlib_diff_round2' => [<<<'SRC'
+<?php
+echo 'empty=' . json_encode([strpos('abc',''), strpos('abc','',2), strrpos('abc',''), strrpos('abc','',-1), stripos('ABC',''), strripos('ABC','')]) . '|';
+$c = 0; $r = str_replace('a', 'X', 'abba', $c);
+echo 'cnt1=' . $c . ':' . $r . '|';
+$c = 0; $r = str_replace(['a','b'], ['X','Y'], 'abba', $c);
+echo 'cnt2=' . $c . ':' . $r . '|';
+$c = 0; $r = str_replace('a', 'X', ['aab', 'ba'], $c);
+echo 'cnt3=' . $c . ':' . json_encode($r) . '|';
+echo 'akey=' . json_encode([array_key_exists('1', [1=>'x']), array_key_exists(1, ['1'=>'x']), array_key_exists('01', [1=>'x']), array_key_exists('-0', [0=>'x'])]);
+SRC
+, 'empty=[0,2,3,2,0,3]|cnt1=2:XbbX|cnt2=4:XYYX|cnt3=3:["XXb","bX"]|akey=[true,true,false,false]', 0],
+
+'stdlib_diff_round3' => [<<<'SRC'
+<?php
+$r1 = str_ireplace('hello', 'X', ['a' => 'Hello World', 'b' => 'hello hello', 'c' => 'WORLD'], $c1);
+$r2 = str_ireplace(['hello', 'world'], ['1', '2'], 'Hello World hello', $c2);
+$r3 = str_ireplace(['a', 'b'], 'z', ['cat', 'bob', 'aaa'], $c3);
+echo 'irep=' . json_encode([$r1, $c1, $r2, $c2, $r3, $c3]) . '|';
+echo 'sub=' . json_encode([
+    substr_replace(['abc', 'defg'], 'X', 1, 2),
+    substr_replace(['a' => 'abc', 'b' => 'defg'], ['X', 'Y'], 1, 2),
+    substr_replace(['a' => 'abc', 'b' => 'defg'], ['b' => 'Y', 'a' => 'X'], 1, 2),
+    substr_replace(['a' => 'abc', 'b' => 'defg'], ['a' => 'X'], 1, 1),
+    substr_replace(['a' => 'abc', 'b' => 'defg'], 'X', ['b' => 2, 'a' => 1], ['b' => 1, 'a' => 2]),
+    substr_replace(['a' => 'abc'], ['z' => 'X'], 1, 1),
+    substr_replace(['a' => 'abc'], [], 1, 1),
+    substr_replace('abcdef', ['X', 'Y'], 1, 2),
+]) . '|';
+$pairs = [['a01', 'a1'], ['a1', 'a01'], ['a10', 'a010'], ['a1.5', 'a1.10'], ['  a2', 'a 2'], ['x2a', 'x2']];
+$o = [];
+foreach ($pairs as $p) { $o[] = strnatcmp($p[0], $p[1]); $o[] = strnatcasecmp($p[0], $p[1]); }
+echo 'nat=' . json_encode($o) . '|';
+$a = ['img12', 'IMG2', 'img01', 'img1', 'img010'];
+natcasesort($a);
+echo 'ns=' . json_encode($a);
+SRC
+, 'irep=[{"a":"X World","b":"X X","c":"WORLD"},3,"1 2 1",3,["czt","zoz","zzz"],6]|sub=[["aX","dXg"],{"a":"aX","b":"dYg"},{"a":"aY","b":"dXg"},{"a":"aXc","b":"dfg"},{"a":"abX","b":"dXg"},{"a":"aXc"},{"a":"ac"},"aXdef"]|nat=[-1,-1,1,1,1,1,-1,-1,0,0,1,1]|ns={"2":"img01","4":"img010","3":"img1","1":"IMG2","0":"img12"}', 0],
+
+'stdlib_diff_round4' => [<<<'SRC'
+<?php
+echo 'ctype=' . json_encode([
+    ctype_digit('123'), ctype_digit('12a'), ctype_digit(''),
+    ctype_alpha('abcXYZ'), ctype_alnum('a1Z'), ctype_space(" \t\n\r\v\f"), ctype_space(' a'),
+    ctype_upper('ABC'), ctype_lower('abc'), ctype_punct('!@#'), ctype_xdigit('1aF'), ctype_xdigit('1g'),
+    ctype_graph("a!\t"), ctype_print("a! "), ctype_cntrl("\t\n")
+]) . '|';
+echo 'slash=' . json_encode([bin2hex(addslashes("a\0b'c")), bin2hex(stripslashes("a\\'b\\\"c\\\\d"))]) . '|';
+echo 'ser=' . json_encode([unserialize('x'), unserialize(''), unserialize('a:1:{i:0;x;}'), unserialize('i:1;garbage'), unserialize('b:0;'), unserialize('N;'), unserialize('a:1:{s:1:"a";i:2;}')]) . '|';
+echo 'tz=' . json_encode([
+    strtotime('2000-01-01 00:00:00 UTC'), strtotime('2000-01-01 00:00:00 GMT'),
+    strtotime('2000-01-01T00:00:00+02:00'), strtotime('2000-01-01 00:00:00 -0500'),
+    strtotime('2000-01-01 UTC'), strtotime('2000-01-01T12:30:15Z')
+]) . '|';
+echo 'json=' . json_encode([
+    json_encode(['a' => 1, 'b' => 'x/y', 'c' => "é", 'd' => [1, 2]]),
+    json_encode(['a' => 1, 'b' => 'x/y', 'c' => "é"], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+    json_decode('{"a":1,"b":[2,3],"c":{"d":true,"e":null},"f":1.5}', true),
+    json_decode('[1,2,"3"]')
+]) . '|';
+echo 'ini=' . json_encode(parse_ini_string("a=1\nb=hello world\nc[]=x\nc[]=y\n[s]\nd=yes\ne=\"q v\"\nf=1.5\ng=on", true, INI_SCANNER_TYPED)) . '|';
+echo 'bin=' . json_encode([
+    unpack('n', "\x01\x02"), unpack('N', "\x01\x02\x03\x04"), unpack('J', "\x01\x02\x03\x04\x05\x06\x07\x08"),
+    bin2hex(pack('n*', 1, 2)), bin2hex(pack('J', 1))
+]) . '|';
+echo 're=' . json_encode([
+    preg_match('/a(b+)c/', 'xxabbbcyy', $m), $m,
+    preg_replace('/\d+/', 'N', 'a12b345c'),
+    preg_split('/[,;]/', 'a,b;c', 2),
+    preg_replace_callback('/\d+/', function($m) { return '[' . $m[0] . ']'; }, 'a12b3')
+]) . '|';
+echo 'arr=' . json_encode([
+    array_replace(['a' => 1, 'b' => 2], ['b' => 3, 'c' => 4]),
+    array_replace_recursive(['a' => ['x' => 1, 'y' => 2]], ['a' => ['y' => 3, 'z' => 4]]),
+    array_diff_assoc(['a' => 1, 'b' => '2'], ['a' => '1', 'b' => 2]),
+    array_column([['id' => 1, 'name' => 'a'], ['id' => 2, 'name' => 'b']], 'name', 'id'),
+    array_chunk(['a' => 1, 'b' => 2, 'c' => 3], 2, true),
+    array_combine(['a', 'b'], [1, 2]),
+    array_flip([1, '1', 'a'])
+]) . '|';
+SRC
+, <<<'OUT'
+ctype=[true,false,false,true,true,true,false,true,true,true,true,false,false,true,true]|slash=["615c30625c2763","61276222635c64"]|ser=[false,false,false,1,false,null,{"a":2}]|tz=[946684800,946684800,946677600,946702800,946684800,946729815]|json=["{\"a\":1,\"b\":\"x\\\/y\",\"c\":\"\\u00e9\",\"d\":[1,2]}","{\"a\":1,\"b\":\"x\/y\",\"c\":\"\u00e9\"}",{"a":1,"b":[2,3],"c":{"d":true,"e":null},"f":1.5},[1,2,"3"]]|ini={"a":1,"b":"hello world","c":["x","y"],"s":{"d":true,"e":"q v","f":1.5,"g":true}}|bin=[{"1":258},{"1":16909060},{"1":72623859790382856},"00010002","0000000000000001"]|re=[1,["abbbc","bbb"],"aNbNc",["a","b;c"],"a[12]b[3]"]|arr=[{"a":1,"b":3,"c":4},{"a":{"x":1,"y":3,"z":4}},[],{"1":"a","2":"b"},[{"a":1,"b":2},{"c":3}],{"a":1,"b":2},{"1":1,"a":2}]|
+OUT
+, 0],
+
+'object_unserialize_wakeup_and_method_exists' => [<<<'SRC'
+<?php
+class WakePt { public $x = 1; public $y = 'a'; function __construct() { $this->x = 99; } function __wakeup() { $this->y = $this->y . '!'; } }
+$p = new WakePt(); $p->x = 5;
+$s = serialize($p);
+echo $s, '|';
+$u = unserialize($s);
+echo get_class($u), ':', $u->x, ':', $u->y, '|';
+$arr = unserialize('a:2:{i:0;O:6:"WakePt":2:{s:1:"x";i:7;s:1:"y";s:1:"b";}s:1:"k";O:6:"WakePt":1:{s:1:"x";i:8;}}');
+echo get_class($arr[0]), ':', $arr[0]->x, ':', $arr[0]->y, '|', get_class($arr['k']), ':', $arr['k']->x, ':', $arr['k']->y, '|';
+class MeBase { function base() {} private function hidden() {} static function stat() {} }
+class MeChild extends MeBase { function child() {} function __call($n, $a) {} }
+class MeCall { function __call($n, $a) {} }
+function mePick($v) { return $v; }
+$a = mePick(new MeChild()); $b = mePick(new MeCall());
+echo (method_exists($a, 'base') ? 'Y' : 'N'), (method_exists($a, 'child') ? 'Y' : 'N'), (method_exists($a, 'hidden') ? 'Y' : 'N'), (method_exists($a, 'stat') ? 'Y' : 'N'), (method_exists($a, 'nope') ? 'Y' : 'N'), (method_exists($a, 'BASE') ? 'Y' : 'N'), '|';
+echo (method_exists($b, 'child') ? 'Y' : 'N'), (method_exists($b, '__call') ? 'Y' : 'N');
+SRC
+, 'O:6:"WakePt":2:{s:1:"x";i:5;s:1:"y";s:1:"a";}|WakePt:5:a!|WakePt:7:b!|WakePt:8:a!|YYYYNY|NY', 0],
+
+'stdlib_diff_round5' => [<<<'SRC'
+<?php
+error_reporting(0); ini_set('display_errors', '0');
+echo 'math=' . json_encode([
+    round(sin(0), 12), round(cos(0), 12), round(tan(0.5), 12), round(atan(1), 12),
+    round(atan2(1, 2), 12), round(asin(0.5), 12), round(acos(0.5), 12),
+    round(sinh(1), 12), round(cosh(1), 12), round(tanh(1), 12), round(hypot(3, 4), 12),
+    round(exp(1), 12), round(log(10), 12), round(log10(1000), 12),
+    round(log1p(0.001), 12), round(sqrt(2), 12), round(deg2rad(180), 12),
+    round(rad2deg(pi()), 12), round(fdiv(1, 3), 12), round(fmod(5.5, 2), 12),
+    round(pow(2, 10), 6), round(pow(2, -2), 12), round(pow(2, 0.5), 12), round(pi(), 12)
+]) . '|';
+echo 'date2=' . json_encode([getdate(0), localtime(0, true), localtime(0, false), strftime('%Y-%m-%d %H:%M:%S', 0), gmstrftime('%A %B %d %Y %H:%M:%S', 0)]) . '|';
+echo 'datefmt=' . json_encode([
+    gmdate('c', 1704067200), gmdate('r', 1704067200), gmdate('Y-m-d\TH:i:sP', 1704067200),
+    gmdate('D M j G i s', 1704067200), gmdate('L t W o z', 1704067200), gmdate('U', 0),
+    gmdate('N w S', 1704067200), gmdate('I O Z T e', 1704067200), date('T e', 0)
+]) . '|';
+echo 'filter=' . json_encode([
+    filter_var('test@example.com', FILTER_VALIDATE_EMAIL),
+    filter_var('not-an-email', FILTER_VALIDATE_EMAIL),
+    filter_var('42', FILTER_VALIDATE_INT),
+    filter_var('42.0', FILTER_VALIDATE_INT),
+    filter_var('192.168.1.1', FILTER_VALIDATE_IP),
+    filter_var('999.1.1.1', FILTER_VALIDATE_IP),
+    filter_var('http://example.com/x', FILTER_VALIDATE_URL),
+    filter_var('  hello  ', FILTER_SANITIZE_STRING),
+    filter_var('a1b2c', FILTER_SANITIZE_NUMBER_INT),
+    filter_var('a1b2.5c', FILTER_SANITIZE_NUMBER_FLOAT, FILTER_FLAG_ALLOW_FRACTION),
+    filter_var('1', FILTER_VALIDATE_BOOLEAN),
+    filter_var('0', FILTER_VALIDATE_BOOLEAN),
+    filter_var('abc123def456ghi789', FILTER_SANITIZE_EMAIL),
+]) . '|';
+echo 'mb=' . json_encode([
+    mb_strlen('héllo'), mb_strlen('中文测试'),
+    mb_substr('中文测试', 1, 2), mb_substr('hello', -3, 2),
+    mb_strpos('中文测试', '测'), mb_strrpos('abcabc', 'b'),
+    mb_strtolower('HÉLLO'), mb_strtoupper('héllo'),
+    mb_convert_case('hello world', MB_CASE_TITLE),
+    mb_str_split('中文测'), mb_substr_count('abcabc', 'bc'),
+    mb_check_encoding('abc', 'UTF-8'), mb_check_encoding("\xff", 'UTF-8'),
+    mb_convert_encoding('中文', 'ISO-8859-1', 'UTF-8'),
+    bin2hex(mb_convert_encoding('中文', 'UTF-16BE', 'UTF-8')),
+    bin2hex(mb_convert_encoding("\x00\x41\x00\x42", 'UTF-8', 'UTF-16BE')),
+    bin2hex(mb_convert_encoding('Aé中😀', 'UTF-16LE', 'UTF-8')),
+    bin2hex(mb_convert_encoding("\xFE\xFF\x00A\x4E\x2D", 'UTF-8', 'UTF-16')),
+    bin2hex(mb_convert_encoding("A\xFFB", 'ISO-8859-1', 'UTF-8')),
+    bin2hex(mb_convert_encoding("\xD8\x3D\xDE\x00", 'UTF-8', 'UTF-16BE')),
+    bin2hex(mb_convert_encoding("\xD8\x3D\x00A", 'UTF-8', 'UTF-16BE')),
+]) . '|';
+echo 'html=' . json_encode([
+    html_entity_decode("&quot;&#039;&apos;&eacute;&lt;&nbsp;&euro;&alpha;&hellip;&unknown;&amp"),
+    html_entity_decode('&quot;&#039;&apos;', ENT_QUOTES),
+    html_entity_decode('&quot;&#039;&apos;', ENT_HTML5),
+    html_entity_decode('&quot;&#039;&apos;&eacute;', ENT_QUOTES | ENT_HTML5),
+    html_entity_decode('&quot;&#039;', ENT_NOQUOTES),
+    html_entity_decode('&quot;&#039;', ENT_COMPAT),
+    htmlentities('<a href="x">é &</a>'),
+    html_entity_decode('&eacute;&nbsp;&amp;'),
+]) . '|';
+echo 'misc=' . json_encode([
+    similar_text('World', 'Word'),
+    metaphone('Thompson'),
+    sscanf('12 apples 3.5', '%d %s %f'),
+    version_compare('1.0.1', '1.0.10'),
+    hash('sha512', ''),
+    hash('sha384', 'abc'),
+]) . '|';
+$vals = [0.0, -0.0, 1.5, -2.25, 0.1, 1e-40, 1e39, 1e-45, INF, NAN];
+$h = [];
+foreach ($vals as $v) {
+    $h[] = bin2hex(pack('g', $v)) . bin2hex(pack('G', $v)) . bin2hex(pack('e', $v)) . bin2hex(pack('E', $v)) . bin2hex(pack('d', $v));
+}
+echo 'pack=' . json_encode($h) . '|';
+echo 'unpack=' . json_encode([
+    unpack('d', pack('d', -2.25))[1],
+    unpack('e', pack('e', 1.5))[1],
+    unpack('E', pack('E', 1.5))[1],
+    unpack('g', pack('g', 1.5))[1],
+    unpack('G', pack('G', 1.5))[1],
+    round(unpack('f', pack('f', 0.1))[1], 7),
+    unpack('g', "\x00\x00\x80\x7f")[1] === INF,
+    unpack('g', "\x01\x00\x00\x00")[1] > 0,
+]) . '|';
+SRC
+, <<<'OUT'
+math=[0,1,0.546302489844,0.785398163397,0.463647609001,0.523598775598,1.047197551197,1.175201193644,1.543080634815,0.761594155956,5,2.718281828459,2.302585092994,3,0.000999500333,1.414213562373,3.14159265359,180,0.333333333333,1.5,1024,0.25,1.414213562373,3.14159265359]|date2=[{"seconds":0,"minutes":0,"hours":0,"mday":1,"wday":4,"mon":1,"year":1970,"yday":0,"weekday":"Thursday","month":"January","0":0},{"tm_sec":0,"tm_min":0,"tm_hour":0,"tm_mday":1,"tm_mon":0,"tm_year":70,"tm_wday":4,"tm_yday":0,"tm_isdst":0},[0,0,0,1,0,70,4,0,0],"1970-01-01 00:00:00","Thursday January 01 1970 00:00:00"]|datefmt=["2024-01-01T00:00:00+00:00","Mon, 01 Jan 2024 00:00:00 +0000","2024-01-01T00:00:00+00:00","Mon Jan 1 0 00 00","1 31 01 2024 0","0","1 1 st","0 +0000 0 GMT UTC","UTC UTC"]|filter=["test@example.com",false,42,false,"192.168.1.1",false,"http:\/\/example.com\/x","  hello  ","12","12.5",true,false,"abc123def456ghi789"]|mb=[5,4,"\u6587\u6d4b","ll",2,4,"h\u00e9llo","H\u00c9LLO","Hello World",["\u4e2d","\u6587","\u6d4b"],2,true,false,"??","4e2d6587","4142","4100e9002d4e3dd800de","41e4b8ad","413f42","f09f9880","3f41"]|html=["\"'&apos;\u00e9<\u00a0\u20ac\u03b1\u2026&unknown;&amp","\"'&apos;","&quot;&#039;&apos;","\"''\u00e9","&quot;&#039;","\"&#039;","&lt;a href=&quot;x&quot;&gt;&eacute; &amp;&lt;\/a&gt;","\u00e9\u00a0&"]|misc=[4,"0MPSN",[12,"apples",3.5],-1,"cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e","cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7"]|pack=["0000000000000000000000000000000000000000000000000000000000000000","0000008080000000000000000000008080000000000000000000000000000080","0000c03f3fc00000000000000000f83f3ff8000000000000000000000000f83f","000010c0c010000000000000000002c0c00200000000000000000000000002c0","cdcccc3d3dcccccd9a9999999999b93f3fb999999999999a9a9999999999b93f","c2160100000116c29c577727266ca13737a16c262777579c9c577727266ca137","0000807f7f8000001d4a9cf48782074848078287f49c4a1d1d4a9cf487820748","0100000000000001b96a37ad01d696363696d601ad376ab9b96a37ad01d69636","0000807f7f800000000000000000f07f7ff0000000000000000000000000f07f","0000c07f7fc00000000000000000f87f7ff8000000000000000000000000f87f"]|unpack=[-2.25,1.5,1.5,1.5,1.5,0.1,true,true]|
+OUT
+, 0],
+
+'lang_semantics_regressions' => [<<<'SRC'
+<?php
+function show($label, $v) { echo $label . '=' . json_encode($v) . '|'; }
+class LsbBase { const C = 'B'; public $x = 1; function who() { return static::C . ':' . $this->x; } }
+class LsbSub extends LsbBase { const C = 'S'; public $x = 2; }
+show('pow', [2 ** -2, 4 ** -2, 10 ** -2, 2 ** -3, 2 ** 10, (-2) ** 3]);
+show('switch', (function(){ $o = []; foreach ([1, '1', 2, '2', 3] as $v) { switch ($v) { case 1: $o[] = 'one'; break; case '2': $o[] = 'two'; break; default: $o[] = 'other'; } } return $o; })());
+show('lsb', (new LsbSub())->who());
+echo 'done';
+SRC
+, 'pow=[0.25,0.0625,0.01,0.125,1024,-8]|switch=["one","one","two","two","other"]|lsb="S:2"|done', 0],
+
+'stdlib_diff_regressions' => [<<<'SRC'
+<?php
+echo 'keys=' . json_encode([
+    array_keys(['a'=>1,'b'=>'1','c'=>1], 1),
+    array_keys(['a'=>1,'b'=>'1'], 1, true),
+    array_keys(['a'=>null,'b'=>1], null),
+]) . '|';
+echo 'range=' . json_encode([
+    range(1, 5), range('a', 'c', 2), range('c', 'a', 2),
+    range(5, 1, -2), range(1, 2, 0.5), range(1, 5, 1.0),
+]) . '|';
+echo 'date=' . gmdate('F l dS Y', 1704164645);
+SRC
+, 'keys=[["a","b","c"],["a"],["a"]]|range=[[1,2,3,4,5],["a","c"],["c","a"],[5,3,1],[1,1.5,2],[1,2,3,4,5]]|date=January Tuesday 02nd 2024', 0],
+
+'pdo_sqlite_numeric_and_tx' => [<<<'SRC'
+<?php
+$db = new PDO('sqlite::memory:');
+$db->exec('CREATE TABLE t (id INTEGER, label TEXT, score REAL)');
+$db->exec("INSERT INTO t VALUES (1, 'a', 1.5), (2, 'b', 10.5), (3, 'c', 2.5)");
+echo 'rows=' . json_encode($db->query('SELECT id, score FROM t ORDER BY id')->fetchAll(PDO::FETCH_ASSOC)) . '|';
+echo 'gt2=' . json_encode($db->query('SELECT id FROM t WHERE score > 2')->fetchAll(PDO::FETCH_COLUMN)) . '|';
+echo 'gt10=' . json_encode($db->query('SELECT id FROM t WHERE score > 10.0')->fetchAll(PDO::FETCH_COLUMN)) . '|';
+echo 'order=' . json_encode($db->query('SELECT id FROM t ORDER BY score DESC')->fetchAll(PDO::FETCH_COLUMN)) . '|';
+$db->exec('UPDATE t SET score = score * 2 + 1 WHERE id = 1');
+echo 'upd=' . json_encode($db->query('SELECT score FROM t WHERE id = 1')->fetchAll(PDO::FETCH_COLUMN)) . '|';
+$db->exec('BEGIN');
+echo 'tx=' . ($db->inTransaction() ? 'T' : 'F') . '|';
+$db->exec("INSERT INTO t VALUES (9, 'z', 9.5)");
+$db->exec('ROLLBACK');
+echo 'after=' . ($db->inTransaction() ? 'T' : 'F') . ':' . json_encode($db->query('SELECT id FROM t WHERE id = 9')->fetchAll(PDO::FETCH_COLUMN));
+SRC
+, 'rows=[{"id":1,"score":1.5},{"id":2,"score":10.5},{"id":3,"score":2.5}]|gt2=[2,3]|gt10=[2]|order=[2,3,1]|upd=[4]|tx=T|after=F:[]', 0],
+
+'dynamic_new_prop_defaults' => [<<<'SRC'
+<?php
+class DynConsts { const TAG = 'K'; const N = 7; }
+class DynFull {
+    public $s = 'hello';
+    public $n = 42;
+    public $nil = null;
+    public $arr = [1, 2, 'x' => 3];
+    public $expr = 2 + 3 * 4;
+    public $cc = DynConsts::TAG . ':' . DynConsts::N;
+    public $self = self::WHO;
+    const WHO = 'me';
+    public $extra = '';
+    function __construct($extra = 'x') { $this->extra = $extra; }
+}
+$c = strtolower('DYNFULL');
+$o = new $c('arg');
+echo $o->s . '|' . $o->n . '|' . ($o->nil === null ? 'N' : 'Y') . '|' .
+    $o->arr[0] . ',' . $o->arr['x'] . '|' . $o->expr . '|' . $o->cc . '|' . $o->self . '|' . $o->extra;
+SRC
+, 'hello|42|N|1,3|14|K:7|me|arg', 0],
+
+'pdo_fetch_func_classtype' => [<<<'SRC'
+<?php
+class FRow {
+    public $id = 0;
+    public $label = '';
+    public $tag = 'init';
+    function __construct($tag = 'ctor') { $this->tag = $tag; }
+}
+class FFactory {
+    static function build($id, $label) { return 'S:' . $id . ':' . $label; }
+    function make($id, $label) { return 'O:' . $id . ':' . $label; }
+}
+function fjoin($id, $label) { return 'F:' . $id . ':' . $label; }
+$db = new PDO('sqlite::memory:');
+$db->exec('CREATE TABLE t (id INTEGER, label TEXT, cls TEXT)');
+$db->exec("INSERT INTO t VALUES (1, 'a', 'frow'), (2, 'b', 'FRow')");
+$stmt = $db->query('SELECT id, label FROM t ORDER BY id');
+echo 'fn=' . json_encode($stmt->fetchAll(PDO::FETCH_FUNC, 'fjoin')) . '|';
+$clo = function($id, $label) { return 'C:' . $id . ':' . $label; };
+$stmt = $db->query('SELECT id, label FROM t ORDER BY id');
+echo 'clo=' . json_encode($stmt->fetchAll(PDO::FETCH_FUNC, $clo)) . '|';
+$f = new FFactory();
+$stmt = $db->query('SELECT id, label FROM t ORDER BY id');
+echo 'obj=' . json_encode($stmt->fetchAll(PDO::FETCH_FUNC, [$f, 'make'])) . '|';
+$stmt = $db->query('SELECT id, label FROM t ORDER BY id');
+echo 'static=' . json_encode($stmt->fetchAll(PDO::FETCH_FUNC, ['FFactory', 'build'])) . '|';
+$stmt = $db->query('SELECT cls, id, label FROM t ORDER BY id');
+$stmt->setFetchMode(PDO::FETCH_CLASS | PDO::FETCH_CLASSTYPE, '', ['ct-arg']);
+$rows = $stmt->fetchAll();
+echo 'ct=' . get_class($rows[0]) . ':' . $rows[0]->id . ':' . $rows[0]->label . ':' . $rows[0]->tag . '|';
+echo 'ct2=' . get_class($rows[1]) . ':' . $rows[1]->id . ':' . $rows[1]->label;
+SRC
+, 'fn=["F:1:a","F:2:b"]|clo=["C:1:a","C:2:b"]|obj=["O:1:a","O:2:b"]|static=["S:1:a","S:2:b"]|ct=FRow:1:a:ct-arg|ct2=FRow:2:b', 0],
+
+'pdo_mysql_multi_result' => [<<<'SRC'
+<?php
+$args = argv();
+$db = new PDO('mysql:host=127.0.0.1;port=' . intval($args[1]) . ';dbname=app', 'user', 'secret');
+$stmt = $db->query('SELECT 1; SELECT 2');
+echo 'r1=' . json_encode($stmt->fetchAll(PDO::FETCH_ASSOC)) . '|';
+echo 'next1=' . ($stmt->nextRowset() ? 'T' : 'F') . '|';
+echo 'r2=' . json_encode($stmt->fetchAll(PDO::FETCH_ASSOC)) . '|';
+echo 'next2=' . ($stmt->nextRowset() ? 'T' : 'F') . '|';
+$stmt2 = $db->query('SELECT 1; SELECT 2; SELECT 3');
+echo 'c1=' . json_encode($stmt2->fetchAll(PDO::FETCH_ASSOC)) . '|';
+echo 'close=' . ($stmt2->closeCursor() ? 'T' : 'F') . '|';
+echo 'after=' . json_encode($stmt2->fetchAll(PDO::FETCH_ASSOC));
+SRC
+, 'r1=[{"v":"one"}]|next1=T|r2=[{"v":"two"}]|next2=F|c1=[{"v":"one"}]|close=T|after=[]', 0],
+
+'pdo_mysql_ssl_capath_bundle' => [<<<'SRC'
+<?php
+$d = sys_get_temp_dir() . '/aot_mysql_capath_test_' . getmypid();
+mkdir($d);
+file_put_contents($d . '/a.pem', "-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----\n");
+file_put_contents($d . '/b.crt', "-----BEGIN CERTIFICATE-----\nBBB\n-----END CERTIFICATE-----\n");
+$db = new PDO('sqlite::memory:');
+$opts = $db->mysqlSslOptions([PDO::MYSQL_ATTR_SSL_CAPATH => $d]);
+$all = isset($opts['cafile']) && is_file($opts['cafile']) ? file_get_contents($opts['cafile']) : '';
+echo 'cafile=' . (isset($opts['cafile']) ? 'T' : 'F') . '|bundle=' .
+    (strpos($all, 'AAA') !== false && strpos($all, 'BBB') !== false ? 'T' : 'F');
+SRC
+, 'cafile=T|bundle=T', 0],
 
 'pdo_mysql_caching_sha2_full_auth' => [<<<'SRC'
 <?php
@@ -15349,7 +15960,7 @@ echo bin2hex($client['message']), '|',
     ($retry === false ? 'retry-rejected' : 'retry-accepted'), '|',
     ($invalidName === false ? 'name-rejected' : 'name-accepted');
 SRC
-, "010000800303000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000213010100005500000010000e00000b6578616d706c652e636f6d000a00040002001d000d000400020804002b0003020304003300260024001d00208520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a|5252525252525252525252525252525252525252525252525252525252525252:de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f|3b2457f5e0992f77b86ba3c23c18ad4d572ab14ca15e162f4f736d29c025367c:e4e520f8ca639e6562121a8d006bbce3e012f049744806f283e99c54cab713f3:5a872f8c634d73dd85e0f6d33b53d771c5f08f250655f3e67e31eab94fad7a76:ac85c9432fce7574204dbf70635e81470a1d9fa09b70e60ced3efc5d2874c59a:65c6da8989e3d9930e1087ace3d0ee82:a71755c1d60286aa0f3c51a6:ec52c696e6ff14b54ec4316ec0bfc8e2:3059ae7ddcd3eac23d1a10d5|dfc9ec50ca49a25ccd9b16691f08fad3bdebb2a389e3dd4db30b9ff0f1e31273:finished-valid:tamper-rejected|34f6eb660fafe5471a480c287f29ec6f688153423a8c35ad4c15e072c576875a:6ff9fd6ce6bb1440c1342df174ce16dec645d1170a113fd33542a60eb0628407:6d8ff71ea6a0a5846d7a5e78155673551cfb2eb47587d3a112ae74cc53569b20:979b752c88f0ec32196b4c5ed1f62510:58bf45b957b85635f12a08e3:57e906b0b8e97030a93073b2824c53ad:af798bf90d8613c23cf58f3f|session-rejected|duplicate-rejected|unknown-rejected|zero-share-rejected|retry-rejected|name-rejected", 0],
+, "010000840303000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000213010100005900000010000e00000b6578616d706c652e636f6d000a00040002001d000d00080006080404030503002b0003020304003300260024001d00208520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a|5252525252525252525252525252525252525252525252525252525252525252:de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f|8260c1290d4f234d0285e37f0a94eb830170f9241f17742849ca4688ebc2e8d1:e4e520f8ca639e6562121a8d006bbce3e012f049744806f283e99c54cab713f3:13ee74034d5d0abd69c5802394b1dd1df97c425c06539a8ea587253b9478804c:d81e723016e39417855e85de7f1d24e33690a9983cfaa682f1b60480260892f7:e11c6c99150e7a1ae4d556a8e37a3e9d:5f06d98f3ce71b417497a9b9:571305c2d4e54d3e49c54584f0c78cca:b2e4d4514444aa7e6eb8747d|69015405ea66936906920082cd82cf0926474712e33a16deb785166d3226401a:finished-valid:tamper-rejected|34f6eb660fafe5471a480c287f29ec6f688153423a8c35ad4c15e072c576875a:6ff9fd6ce6bb1440c1342df174ce16dec645d1170a113fd33542a60eb0628407:6d8ff71ea6a0a5846d7a5e78155673551cfb2eb47587d3a112ae74cc53569b20:979b752c88f0ec32196b4c5ed1f62510:58bf45b957b85635f12a08e3:57e906b0b8e97030a93073b2824c53ad:af798bf90d8613c23cf58f3f|session-rejected|duplicate-rejected|unknown-rejected|zero-share-rejected|retry-rejected|name-rejected", 0],
 
 'tls13_sha384_sha512_vectors' => [<<<'SRC'
 <?php
@@ -16081,6 +16692,11 @@ SRC
 
 ];
 
+// TLS/X.509 feature regressions (ECDSA, TLS 1.2, directoryName NC, OCSP/CRL).
+$tests = array_merge($tests, include __DIR__ . '/fixtures/tls_feature_cases.php');
+$tests = array_merge($tests, include __DIR__ . '/fixtures/h2_cases.php');
+if ($selftestTarget !== 'pe') unset($tests['win_root_store']);
+
 // Optional sharding lets CI run independent fixture groups concurrently.
 // Test names are distributed deterministically; each fixture has a unique name,
 // so parallel workers do not share generated executables or output files.
@@ -16171,7 +16787,9 @@ foreach ($tests as $name => $testCase) {
         continue;
     }
     $src = $testCase[0];
-    $expectOut = $testCase[1];
+    // Native fixtures write stdout binary-safe (LF); expected outputs were
+    // captured with a text-mode host CLI on Windows, so normalize both sides.
+    $expectOut = str_replace("\r\n", "\n", $testCase[1]);
     $expectCode = $testCase[2];
     $testArgs = isset($testCase[3]) && is_array($testCase[3]) ? $testCase[3] : [];
     $mockServer = null;
@@ -16196,10 +16814,16 @@ foreach ($tests as $name => $testCase) {
         if (file_put_contents($exe, $binary) !== strlen($binary)) {
             throw new \RuntimeException("could not write executable {$exe}");
         }
-        $mockServerFixture = in_array($name, ['redis_wire_protocol', 'redis_cluster_array_sentinel'], true)
+        $mockServerFixture = $name === 'redis_cluster_redirect'
+            ? __DIR__ . '/fixtures/redis_cluster_mock.php'
+            : ($name === 'pdo_mysql_multi_result'
+            ? __DIR__ . '/fixtures/mysql_multi_mock.php'
+            : ($name === 'redis_serializer_decoding'
+            ? __DIR__ . '/fixtures/redis_serializer_mock.php'
+            : (in_array($name, ['redis_wire_protocol', 'redis_cluster_array_sentinel'], true)
             ? __DIR__ . '/fixtures/redis_mock_server.php'
             : (in_array($name, ['pdo_mysql_wire_protocol', 'pdo_mysql_binary_prepared', 'pdo_mysql_unix_socket', 'pdo_mysql_caching_sha2_full_auth'], true)
-                ? __DIR__ . '/fixtures/mysql_mock_server.php' : null);
+                ? __DIR__ . '/fixtures/mysql_mock_server.php' : null))));
         if ($mockServerFixture !== null) {
             $serverOut = $dir . '/mock_' . $name . '.out';
             $serverErr = $dir . '/mock_' . $name . '.err';
@@ -16226,12 +16850,25 @@ foreach ($tests as $name => $testCase) {
             if (!is_resource($mockServer)) throw new \RuntimeException('could not start protocol test server');
             fclose($serverPipes[0]);
             $waitUntil = microtime(true) + 5.0;
-            while (!is_file($mockPortFile) && microtime(true) < $waitUntil) {
+            $needSecondPort = $name === 'redis_cluster_redirect';
+            $portText = '';
+            $secondPortText = '';
+            while (microtime(true) < $waitUntil) {
+                if (is_file($mockPortFile)) {
+                    $portText = trim((string) @file_get_contents($mockPortFile));
+                    if ($portText !== '') {
+                        if (!$needSecondPort) break;
+                        if (is_file($mockPortFile . '.2')) {
+                            $secondPortText = trim((string) @file_get_contents($mockPortFile . '.2'));
+                            if ($secondPortText !== '') break;
+                        }
+                    }
+                }
                 $serverStatus = proc_get_status($mockServer);
                 if (!$serverStatus['running']) break;
                 usleep(10000);
             }
-            if (!is_file($mockPortFile)) {
+            if ($portText === '' || ($needSecondPort && $secondPortText === '')) {
                 $serverFailure = $serverErr !== null && is_file($serverErr)
                     ? trim((string) file_get_contents($serverErr)) : '';
                 $serverOutput = $serverOut !== null && is_file($serverOut)
@@ -16242,7 +16879,10 @@ foreach ($tests as $name => $testCase) {
                     ($details !== '' ? ': ' . $details : '')
                 );
             }
-            $testArgs[] = $unixMockServer ? $mockSocketFile : trim(file_get_contents($mockPortFile));
+            $testArgs[] = $unixMockServer ? $mockSocketFile : $portText;
+            if ($needSecondPort) {
+                $testArgs[] = $secondPortText;
+            }
         }
         $r = runExe($exe, $selftestTarget, $testArgs);
         if (is_resource($mockServer)) {
@@ -16255,6 +16895,9 @@ foreach ($tests as $name => $testCase) {
         }
         if ($name === 'redis_cluster_array_sentinel' && is_file($mockPortFile)) {
             $expectOut = str_replace('__PORT__', trim(file_get_contents($mockPortFile)), $expectOut);
+        }
+        if ($name === 'redis_cluster_redirect' && is_file($mockPortFile)) {
+            $expectOut = str_replace('__PORT1__', trim(file_get_contents($mockPortFile)), $expectOut);
         }
         if ($r['out'] === $expectOut && $r['code'] === $expectCode) {
             echo "PASS  {$name}\n";
@@ -16277,6 +16920,7 @@ foreach ($tests as $name => $testCase) {
     @unlink($php);
     @unlink($exe);
     @unlink($mockPortFile);
+    @unlink($mockPortFile . '.2');
     if ($mockSocketFile !== null) @unlink($mockSocketFile);
     if ($serverOut !== null) @unlink($serverOut);
     if ($serverErr !== null) @unlink($serverErr);
@@ -16463,6 +17107,70 @@ if ($selftestShard === 0) {
     }
     if (isset($srvExe)) @unlink($srvExe);
     if (isset($cliExe)) @unlink($cliExe);
+}
+
+// End-to-end HTTP/2 server push + CONNECT tunnel suite (self-contained h2c).
+if ($selftestShard === 0) {
+    $srvExe = null;
+    $cliExe = null;
+    try {
+        $srvSrc = file_get_contents(__DIR__ . '/fixtures/http2_server.php');
+        $cliSrc = file_get_contents(__DIR__ . '/fixtures/http2_multi.php');
+        $ext = $selftestTarget === 'elf' ? '' : '.exe';
+        $srvExe = $dir . '/st_h2srv' . $ext;
+        $cliExe = $dir . '/st_h2cli' . $ext;
+        @unlink($srvExe);
+        @unlink($cliExe);
+        file_put_contents($srvExe, compileSource($srvSrc, $dir, $selftestTarget));
+        @chmod($srvExe, 0755);
+        file_put_contents($cliExe, compileSource($cliSrc, $dir, $selftestTarget));
+        @chmod($cliExe, 0755);
+        $probe = stream_socket_server('tcp://127.0.0.1:0', $pe, $ps);
+        if ($probe === false) throw new RuntimeException('could not allocate loopback port');
+        $name = stream_socket_get_name($probe, false);
+        $h2Port = (string) (int) substr($name, strrpos($name, ':') + 1);
+        fclose($probe);
+        $readyFile = $dir . '/st_h2srv.ready';
+        @unlink($readyFile);
+        $desc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+        $srvProc = proc_open([$srvExe, $h2Port, $readyFile, '2'], $desc, $srvPipes);
+        if (!is_resource($srvProc)) throw new RuntimeException('could not start h2 push server');
+        fclose($srvPipes[0]);
+        $readyOk = false;
+        for ($i = 0; $i < 100; $i++) {
+            if (is_file($readyFile)) { $readyOk = true; break; }
+            usleep(50000);
+        }
+        if (!$readyOk) throw new RuntimeException('h2 push server did not become ready');
+        $cliProc = proc_open([$cliExe, 'push_connect', 'http://127.0.0.1:' . $h2Port], $desc, $cliPipes);
+        if (!is_resource($cliProc)) throw new RuntimeException('could not start h2 push client');
+        fclose($cliPipes[0]);
+        [$cliOut, $cliErr, $cliTimedOut] = collectProcOutputWithTimeout($cliPipes, $cliProc, 30.0);
+        $cliCode = proc_close($cliProc);
+        [$srvOut, $srvErr, $srvTimedOut] = collectProcOutputWithTimeout($srvPipes, $srvProc, 15.0);
+        $srvCode = proc_close($srvProc);
+        $expectedPush = 'push=200:main-body:2:/pushed.js=200:console.log(1)|/pushed.txt=200:pushed-text:-'
+            . "\n" . 'connect=200:aot:-'
+            . "\n" . 'tunnel=tun:ping:open'
+            . "\n" . 'tunnel2=tun:quit';
+        if ($cliTimedOut) {
+            throw new RuntimeException('h2 push client timed out; out=' . trim($cliOut) . ' err=' . trim($cliErr));
+        }
+        if ($cliCode !== 0 || trim($cliOut) !== $expectedPush) {
+            throw new RuntimeException('exit=' . $cliCode . ' out=' . trim($cliOut) . ' err=' . trim($cliErr));
+        }
+        if ($srvTimedOut || $srvCode !== 0 || strpos($srvOut, 'H2_SRV_DONE=2') === false) {
+            throw new RuntimeException('h2 server exit=' . $srvCode . ' out=' . trim($srvOut) . ' err=' . trim($srvErr));
+        }
+        echo "PASS  h2_push_connect\n";
+        $pass++;
+    } catch (\Throwable $e) {
+        echo "FAIL  h2_push_connect: " . $e->getMessage() . "\n";
+        $fail++;
+    }
+    if ($srvExe !== null) @unlink($srvExe);
+    if ($cliExe !== null) @unlink($cliExe);
+    if (isset($readyFile)) @unlink($readyFile);
 }
 
 echo "\n{$pass} passed, {$skip} skipped, {$fail} failed\n";

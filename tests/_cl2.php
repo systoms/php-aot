@@ -1,0 +1,1 @@
+<?php echo json_encode(strlen(__aot_cmdline()));

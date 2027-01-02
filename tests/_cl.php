@@ -1,0 +1,1 @@
+<?php echo __aot_cmdline();

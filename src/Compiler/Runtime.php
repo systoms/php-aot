@@ -88,6 +88,8 @@ final class Runtime
             'SetFilePointer' => 'kernel32.dll',
             'GetTempFileNameA' => 'kernel32.dll',
             'SetHandleInformation' => 'kernel32.dll',
+            'LoadLibraryA' => 'kernel32.dll',
+            'GetProcAddress' => 'kernel32.dll',
         ], SocketRuntime::imports($target));
     }
 
@@ -132,6 +134,19 @@ final class Runtime
         // rt_str_slice): makes `$s[$i]` / 1-byte substr allocation-free,
         // which matters for byte-wise scanners such as the tokenizer.
         $data->add(str_repeat("\0", 2048), '__aot_char_table');
+        // Static immutable empty string object used when a dynamic array key
+        // is null (PHP normalizes null keys to ""). 16-byte aligned so the
+        // tagged pointer keeps its low 4 bits clear, with a saturated refcount
+        // right after the NUL terminator (offset 17, length 0).
+        if (!$data->has('__aot_empty_str_obj')) {
+            $pad = (16 - ($data->size() & 15)) & 15;
+            if ($pad !== 0) $data->add(str_repeat("\0", $pad));
+            $data->add(
+                pack('P', Value::TYPE_STRING) . pack('P', 0) . "\0"
+                    . pack('P', 0x20000000) . str_repeat("\0", 7),
+                '__aot_empty_str_obj'
+            );
+        }
         // Debug: cumulative bytes requested through rt_alloc (read via __aot_mem).
         $data->add(str_repeat("\0", 8), '__aot_mem_total');
         $data->add(str_repeat("\0", 8), '__aot_cow_bytes');
@@ -193,6 +208,7 @@ final class Runtime
         self::emitBumpTrim($asm);
         self::emitLinuxTrim($asm);
         self::emitOsHelpers($asm);
+        self::emitWinRootCerts($asm, $data);
         self::emitSleep1ms($asm);
         self::emitMonotonicMs($asm);
         self::emitTimeHelpers($asm, $data);
@@ -216,6 +232,7 @@ final class Runtime
         self::emitArrayNew($asm);
         self::emitArrayCursor($asm);
         self::emitKeyEq($asm);
+        self::emitKeyNormalize($asm);
         self::emitArrayFindKey($asm);
         self::emitArrayGet($asm);
         self::emitArraySet($asm);
@@ -265,6 +282,7 @@ final class Runtime
         self::emitArrayPopFix($asm);
         self::emitArrayUnset($asm);
         self::emitObjectNew($asm);
+        self::emitDynamicNew($asm);
         self::emitCloneObject($asm);
         self::emitClosureNew($asm);
         self::emitBoxArg($asm);
@@ -1238,6 +1256,115 @@ final class Runtime
         $asm->ret();
     }
 
+    /**
+     * Dynamic instantiation by runtime class name (used for `new $class(...)`
+     * and PDO FETCH_CLASS). Args are supplied as a tagged array.
+     *
+     *   __aot_new_object_by_name(RCX=tagged name, RDX=tagged args array,
+     *                           R8=tagged deferCtor flag) -> object|NULL_
+     *   __aot_invoke_ctor(RCX=tagged object, RDX=tagged args array) -> void
+     */
+    private static function emitDynamicNew(X64 $asm): void
+    {
+        // __aot_invoke_ctor: run __construct via vtable using rt_apply_meth.
+        $asm->label('__aot_invoke_ctor');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 64);
+        $asm->movToBp(-8, X64::RCX);            // obj
+        $asm->movToBp(-16, X64::RDX);           // args array
+        $asm->movRFromMem32(X64::R11, X64::RCX, Value::OBJECT_CLASS_ID_OFFSET);
+        $asm->movToBp(-24, X64::R11);           // tagged class id
+        $asm->leaRip(X64::R10, '__aot_ctor_slot');
+        $asm->movRFromMem0(X64::R10, X64::R10); // R10 = __construct slot index
+        $asm->movRR(X64::RAX, X64::R11);        // RAX = tagged class id
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_dispatch');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-32, X64::RAX);           // target code addr
+        $asm->movRFromBp(X64::R11, -24);
+        $asm->sarImm(X64::R11, 1);              // raw class id
+        $asm->leaRip(X64::R10, '__aot_class_ctor_meta');
+        $asm->movRScaled0(X64::R8, X64::R10, X64::R11, 8);
+        $asm->movRFromBp(X64::RCX, -32);
+        $asm->movRFromBp(X64::RDX, -16);
+        $asm->movRFromBp(X64::R9, -8);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_apply_meth');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+
+        // __aot_new_object_by_name
+        $asm->label('__aot_new_object_by_name');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 64);
+        $asm->movToBp(-8, X64::RCX);            // tagged name
+        $asm->movToBp(-16, X64::RDX);           // tagged args
+        $asm->movToBp(-40, X64::R8);            // deferCtor flag
+        $asm->movRR(X64::RCX, X64::RCX);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('__aot_class_id_by_name');
+        $asm->addImm(X64::RSP, 32);
+        $asm->cmpImm(X64::RAX, Value::FALSE_);
+        $asm->je('__aot_dynnew_fail');
+        $asm->movToBp(-24, X64::RAX);           // tagged class id
+
+        // propCount = __aot_class_props[rawId]
+        $asm->movRR(X64::R11, X64::RAX);
+        $asm->sarImm(X64::R11, 1);
+        $asm->leaRip(X64::R10, '__aot_class_props');
+        $asm->movRScaled0(X64::RCX, X64::R10, X64::R11, 8);
+        $asm->shlImm(X64::RCX, 1);
+        $asm->orImm(X64::RCX, 1);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_object_new');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-32, X64::RAX);           // obj
+        $asm->movRFromBp(X64::R10, -32);
+        $asm->movRFromBp(X64::R11, -24);
+        $asm->movMem32FromR(X64::R10, Value::OBJECT_CLASS_ID_OFFSET, X64::R11);
+
+        // Apply scalar property defaults / readonly sentinels.
+        $asm->movRFromBp(X64::RCX, -32);
+        $asm->movRFromBp(X64::RDX, -24);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('__aot_apply_prop_defaults');
+        $asm->addImm(X64::RSP, 32);
+
+        // Only invoke __construct when the class has one (ctor meta != 0).
+        $asm->movRFromBp(X64::R10, -24);
+        $asm->sarImm(X64::R10, 1);
+        $asm->leaRip(X64::R11, '__aot_class_ctor_meta');
+        $asm->movRScaled0(X64::R8, X64::R11, X64::R10, 8);
+        $asm->movRFromBp(X64::R8, -40);
+        // deferCtor is a PHP tagged int: encodeInt(0) means call now.
+        $asm->cmpImm(X64::R8, Value::encodeInt(0));
+        $asm->je('__aot_dynnew_call_ctor');
+        $asm->jmp('__aot_dynnew_done');
+        $asm->label('__aot_dynnew_call_ctor');
+        // Call the shared ctor invoker.
+        $asm->movRFromBp(X64::RCX, -32);
+        $asm->movRFromBp(X64::RDX, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('__aot_invoke_ctor');
+        $asm->addImm(X64::RSP, 32);
+
+        $asm->label('__aot_dynnew_done');
+        $asm->movRFromBp(X64::RAX, -32);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+
+        $asm->label('__aot_dynnew_fail');
+        $asm->movImm(X64::RAX, Value::NULL_);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+    }
+
     // ---------------------------------------------------------------------
     // rt_clone_object(object in RCX) -> shallow copy in RAX
     // Copies the classId and all property slots. The property count comes
@@ -1544,7 +1671,6 @@ final class Runtime
         // value instead of leaking its box into a plain parameter slot.
         // rt_prop_read is the property-specific alias of the same helper.
         $asm->label('rt_ref_read');
-        $asm->label('rt_prop_read');
         $asm->movRR(X64::RAX, X64::RCX);
         $asm->testRR(X64::RCX, X64::RCX);
         $asm->je('rt_pr_done');
@@ -1556,6 +1682,17 @@ final class Runtime
         $asm->jne('rt_pr_done');
         $asm->movRFromMem32(X64::RAX, X64::RCX, Value::REF_VALUE_OFFSET);
         $asm->label('rt_pr_done');
+        $asm->ret();
+
+        // Property-specific read: unset static property slots hold UNDEF_,
+        // which must surface as null. Keep rt_ref_read untouched so omitted
+        // argument sentinels survive by-value parameter binding for defaults.
+        $asm->label('rt_prop_read');
+        $asm->cmpImm(X64::RCX, Value::UNDEF_);
+        $asm->je('rt_pr_undef');
+        $asm->jmp('rt_ref_read');
+        $asm->label('rt_pr_undef');
+        $asm->movImm(X64::RAX, Value::NULL_);
         $asm->ret();
 
         // rt_prop_store(RCX=slot address, RDX=owned value, R8=releaseOld)
@@ -4480,6 +4617,13 @@ final class Runtime
         $asm->movRFromMem0(X64::R10, X64::RCX);
         $asm->cmpImm(X64::R10, Value::TYPE_ARRAY);
         $asm->jne('rt_array_set_raw_done');
+
+        $asm->movRFromBp(X64::RCX, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_key_normalize');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-16, X64::RAX);
+        $asm->movRFromBp(X64::RCX, -8);
 
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_array_cow');
@@ -8716,6 +8860,182 @@ final class Runtime
         $asm->ret();
     }
 
+    /**
+     * rt_key_normalize(RCX = key) -> RAX = normalized array key.
+     *
+     * PHP casts dynamic array keys before lookup/storage: canonical decimal
+     * integer strings within the tagged-int range become int, bool becomes
+     * 0/1, null becomes "", and finite floats within range truncate to int.
+     * Non-finite floats become int 0 (matching the existing int cast);
+     * out-of-range floats/strings stay unchanged because tagged ints only
+     * cover [-2^62, 2^62-1]. Leaf helper; clobbers RAX, RCX, RDX, R8-R11,
+     * XMM0. Modeled on the compile-time literal normalization in Compiler.
+     */
+    private static function emitKeyNormalize(X64 $asm): void
+    {
+        $asm->label('rt_key_normalize');
+        // Tagged integers are already canonical.
+        $asm->movRR(X64::RAX, X64::RCX);
+        $asm->andImm(X64::RAX, 1);
+        $asm->jne('rt_kn_ret_input');
+        // Heap pointers are >= 16 and 16-byte aligned; smaller values are
+        // immediates (null/true/false/undef).
+        $asm->movImm(X64::RAX, 16);
+        $asm->cmpRR(X64::RCX, X64::RAX);
+        $asm->jb('rt_kn_imm');
+        $asm->movRR(X64::RAX, X64::RCX);
+        $asm->andImm(X64::RAX, 0xF);
+        $asm->jne('rt_kn_ret_input');
+        $asm->movRFromMem0(X64::RAX, X64::RCX);
+        $asm->cmpImm(X64::RAX, Value::TYPE_STRING);
+        $asm->je('rt_kn_string');
+        $asm->cmpImm(X64::RAX, Value::TYPE_FLOAT);
+        $asm->je('rt_kn_float');
+        $asm->jmp('rt_kn_ret_input');
+
+        $asm->label('rt_kn_imm');
+        $asm->cmpImm(X64::RCX, Value::TRUE_);
+        $asm->je('rt_kn_true');
+        $asm->cmpImm(X64::RCX, Value::FALSE_);
+        $asm->je('rt_kn_false');
+        $asm->cmpImm(X64::RCX, Value::NULL_);
+        $asm->je('rt_kn_null');
+        $asm->jmp('rt_kn_ret_input');
+        $asm->label('rt_kn_true');
+        $asm->movImm(X64::RAX, Value::encodeInt(1));
+        $asm->ret();
+        $asm->label('rt_kn_false');
+        $asm->movImm(X64::RAX, Value::encodeInt(0));
+        $asm->ret();
+        $asm->label('rt_kn_null');
+        $asm->leaRip(X64::RAX, '__aot_empty_str_obj');
+        $asm->ret();
+
+        // Canonical decimal integer strings: optional '-', then either a
+        // single '0' or [1-9][0-9]*. No '+', whitespace, leading zeros, "-0"
+        // or leading zero after '-'. Values beyond 19 digits cannot fit.
+        $asm->label('rt_kn_string');
+        $asm->movRFromMem32(X64::R9, X64::RCX, 8);       // length
+        $asm->testRR(X64::R9, X64::R9);
+        $asm->je('rt_kn_ret_input');
+        $asm->cmpImm(X64::R9, 20);                       // '-' + 19 digits max
+        $asm->jg('rt_kn_ret_input');
+        $asm->lea(X64::R8, X64::RCX, 16);                // current byte ptr
+        $asm->movRR(X64::R10, X64::R8);
+        $asm->addRR(X64::R10, X64::R9);                  // end ptr
+        $asm->movImm(X64::RDX, 0);                       // bit0 = negative
+        $asm->movzxByteFromMem(X64::R11, X64::R8, 0);
+        $asm->cmpImm(X64::R11, 45);                      // '-'
+        $asm->je('rt_kn_neg_start');
+        $asm->cmpImm(X64::R11, 48);                      // '0'
+        $asm->jne('rt_kn_pos_nonzero');
+        // A leading '0' is only canonical as the entire one-byte key.
+        $asm->movRR(X64::RAX, X64::R8);
+        $asm->addImm(X64::RAX, 1);
+        $asm->cmpRR(X64::RAX, X64::R10);
+        $asm->jne('rt_kn_ret_input');
+        $asm->movImm(X64::RAX, Value::encodeInt(0));
+        $asm->ret();
+        $asm->label('rt_kn_pos_nonzero');
+        $asm->cmpImm(X64::R11, 49);                      // '1'
+        $asm->jl('rt_kn_ret_input');
+        $asm->cmpImm(X64::R11, 57);                      // '9'
+        $asm->jg('rt_kn_ret_input');
+        $asm->jmp('rt_kn_digits');
+
+        $asm->label('rt_kn_neg_start');
+        $asm->movRR(X64::RAX, X64::R8);
+        $asm->addImm(X64::RAX, 1);
+        $asm->cmpRR(X64::RAX, X64::R10);
+        $asm->jae('rt_kn_ret_input');                    // '-' alone
+        $asm->movzxByteFromMem(X64::R11, X64::R8, 1);
+        $asm->cmpImm(X64::R11, 49);                      // no "-0"/"-01"
+        $asm->jl('rt_kn_ret_input');
+        $asm->cmpImm(X64::R11, 57);
+        $asm->jg('rt_kn_ret_input');
+        $asm->movImm(X64::RDX, 1);
+        $asm->addImm(X64::R8, 1);                        // point at first digit
+
+        $asm->label('rt_kn_digits');
+        $asm->movImm(X64::RAX, 0);
+        $asm->label('rt_kn_dloop');
+        $asm->cmpRR(X64::R8, X64::R10);
+        $asm->jge('rt_kn_done');
+        $asm->movzxByteFromMem(X64::R11, X64::R8, 0);
+        $asm->cmpImm(X64::R11, 48);
+        $asm->jl('rt_kn_ret_input');
+        $asm->cmpImm(X64::R11, 57);
+        $asm->jg('rt_kn_ret_input');
+        $asm->subImm(X64::R11, 48);
+        // Reject magnitudes beyond the tagged-int range before multiply/add.
+        // limit = floor(2^62 / 10); when equal, digit <= 3 positive / 4 neg.
+        $asm->movImm(X64::R9, 0x0666666666666666);
+        $asm->cmpRR(X64::RAX, X64::R9);
+        $asm->ja('rt_kn_ret_input');
+        $asm->jne('rt_kn_acc');
+        $asm->movRR(X64::R9, X64::RDX);
+        $asm->andImm(X64::R9, 1);
+        $asm->jne('rt_kn_neg_lim');
+        $asm->cmpImm(X64::R11, 3);
+        $asm->ja('rt_kn_ret_input');
+        $asm->jmp('rt_kn_acc');
+        $asm->label('rt_kn_neg_lim');
+        $asm->cmpImm(X64::R11, 4);
+        $asm->ja('rt_kn_ret_input');
+        $asm->label('rt_kn_acc');
+        // acc = acc * 10 + digit (uses R9 as temp, RDX keeps sign flag)
+        $asm->movRR(X64::R9, X64::RAX);
+        $asm->shlImm(X64::R9, 3);
+        $asm->addRR(X64::R9, X64::RAX);
+        $asm->addRR(X64::R9, X64::RAX);
+        $asm->addRR(X64::R9, X64::R11);
+        $asm->movRR(X64::RAX, X64::R9);
+        $asm->addImm(X64::R8, 1);
+        $asm->jmp('rt_kn_dloop');
+        $asm->label('rt_kn_done');
+        $asm->testRR(X64::RDX, X64::RDX);
+        $asm->je('rt_kn_tag');
+        $asm->neg(X64::RAX);
+        $asm->label('rt_kn_tag');
+        $asm->shlImm(X64::RAX, 1);
+        $asm->orImm(X64::RAX, 1);
+        $asm->ret();
+
+        // Float keys truncate toward zero like PHP's array-key cast. NaN/Inf
+        // become 0 (matching rt_float_to_int); out-of-tagged-range finite
+        // values are left unchanged rather than wrapping.
+        $asm->label('rt_kn_float');
+        $asm->movRFromMem32(X64::R10, X64::RCX, Value::FLOAT_BITS_OFFSET);
+        $asm->movqXmmFromR(X64::XMM0, X64::R10);
+        $asm->movRR(X64::RAX, X64::R10);
+        $asm->shrImm(X64::RAX, 52);
+        $asm->andImm(X64::RAX, 0x7FF);
+        $asm->cmpImm(X64::RAX, 0x7FF);
+        $asm->je('rt_kn_flt_zero');
+        $asm->cvttsd2si(X64::RAX, X64::XMM0);
+        // 2^62 and -2^62 are not representable as tagged int literals in
+        // self-hosted builds; construct them with runtime shifts of 2^60.
+        $asm->movImm(X64::R11, 0x1000000000000000);
+        $asm->shlImm(X64::R11, 2);
+        $asm->cmpRR(X64::RAX, X64::R11);
+        $asm->jge('rt_kn_ret_input');
+        $asm->movImm(X64::R11, 0x1000000000000000);
+        $asm->shlImm(X64::R11, 2);
+        $asm->neg(X64::R11);
+        $asm->cmpRR(X64::RAX, X64::R11);
+        $asm->jl('rt_kn_ret_input');
+        $asm->shlImm(X64::RAX, 1);
+        $asm->orImm(X64::RAX, 1);
+        $asm->ret();
+        $asm->label('rt_kn_flt_zero');
+        $asm->movImm(X64::RAX, Value::encodeInt(0));
+        $asm->ret();
+
+        $asm->label('rt_kn_ret_input');
+        $asm->movRR(X64::RAX, X64::RCX);
+        $asm->ret();
+    }
+
     /** rt_array_find_key(array in RCX, key in RDX) -> tagged position, or 0 when absent. */
     private static function emitArrayFindKey(X64 $asm): void
     {
@@ -8725,6 +9045,12 @@ final class Runtime
         $asm->subImm(X64::RSP, 64);
         $asm->movToBp(-8, X64::RCX);
         $asm->movToBp(-16, X64::RDX);
+        $asm->movRFromBp(X64::RCX, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_key_normalize');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-16, X64::RAX);
+        $asm->movRFromBp(X64::RCX, -8);
         $asm->movRFromMem32(X64::RAX, X64::RCX, 8);
         $asm->movToBp(-24, X64::RAX);
         $asm->movImm(X64::RAX, 0);
@@ -8784,6 +9110,12 @@ final class Runtime
         $asm->movToBp(-16, X64::RDX);            // key
         $asm->movRFromMem32(X64::RAX, X64::RCX, 8);
         $asm->movToBp(-24, X64::RAX);            // count
+        $asm->movRFromBp(X64::RCX, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_key_normalize');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-16, X64::RAX);
+        $asm->movRFromBp(X64::RDX, -16);
         // Fast path: integer key k stored at slot k (the common list layout:
         // token arrays, parser stacks, fixup lists) is O(1) instead of a
         // linear scan. Non-matching keys fall through to the full scan.
@@ -8903,6 +9235,12 @@ final class Runtime
         $asm->movToBp(-16, X64::RDX);            // key
         $asm->movToBp(-24, X64::R8);             // value
         $asm->movToBp(-80, X64::R9);             // bind-ref mode
+        $asm->movRFromBp(X64::RCX, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_key_normalize');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-16, X64::RAX);
+        $asm->movRFromBp(X64::RCX, -8);
         // Copy-on-write: detach a shared receiver, and register the stored
         // value as an owner of its (possibly array) payload.
         $asm->subImm(X64::RSP, 32);
@@ -13298,6 +13636,12 @@ final class Runtime
         $asm->movToBp(-16, X64::RDX);
         $asm->movRFromMem32(X64::RAX, X64::RCX, 8);
         $asm->movToBp(-24, X64::RAX);
+        $asm->movRFromBp(X64::RCX, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_key_normalize');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-16, X64::RAX);
+        $asm->movRFromBp(X64::RDX, -16);
         // Fast path for integer keys stored at their own slot (lists).
         $asm->movRR(X64::RAX, X64::RDX);
         $asm->andImm(X64::RAX, 1);
@@ -13573,6 +13917,13 @@ final class Runtime
         $asm->cmpImm(X64::R10, Value::TYPE_ARRAY);
         $asm->jne('rt_array_unset_done');
 
+        $asm->movRFromBp(X64::RCX, -16);
+        $asm->subImm(X64::RSP, 32);
+        $asm->call('rt_key_normalize');
+        $asm->addImm(X64::RSP, 32);
+        $asm->movToBp(-16, X64::RAX);
+        $asm->movRFromBp(X64::RCX, -8);
+
         // Detach a shared receiver; return the (possibly copied) pointer.
         $asm->subImm(X64::RSP, 32);
         $asm->call('rt_array_cow');
@@ -13707,6 +14058,150 @@ final class Runtime
 
         $asm->label('rt_array_unset_done');
         $asm->movRFromBp(X64::RAX, -8);
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
+        $asm->ret();
+    }
+
+    /**
+     * Enumerate the Windows system ROOT certificate store into a single DER
+     * bundle string (concatenated DER certificates), or FALSE on failure.
+     * Uses CryptoAPI directly so no host OpenSSL or explicit cafile is needed.
+     */
+    private static function emitWinRootCerts(X64 $asm, DataSection $data): void
+    {
+        $asm->label('rt_win_root_certs');
+        if (self::$target !== 'pe') {
+            $asm->movImm(X64::RAX, Value::FALSE_);
+            $asm->ret();
+            return;
+        }
+        $data->add("R\0O\0O\0T\0\0\0", '__aot_win_root_store_name');
+        $data->addCString('crypt32.dll', '__aot_win_crypt32_dll');
+        $data->addCString('CertOpenSystemStoreW', '__aot_win_cert_open');
+        $data->addCString('CertEnumCertificatesInStore', '__aot_win_cert_enum');
+        $data->addCString('CertCloseStore', '__aot_win_cert_close');
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 160); // 16-aligned; [rsp..rsp+31] call shadow
+        // -8 hStore, -16 pPrevCert, -32 capacity, -40 length, -48 buffer,
+        // -56 scratch/hDll, -64 pOpen, -72 pEnum, -80 pClose, -88 new capacity
+        $asm->movImm(X64::RCX, 65536);
+        $asm->call('rt_alloc');
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_win_root_fail');
+        $asm->movMemFromR(X64::RBP, -48, X64::RAX);
+        $asm->zero(X64::R10);
+        $asm->movMemFromR(X64::RBP, -40, X64::R10);
+        $asm->movMemFromR(X64::RBP, -16, X64::R10);
+        $asm->movImm(X64::R10, 65536);
+        $asm->movMemFromR(X64::RBP, -32, X64::R10);
+        $asm->leaRip(X64::RCX, '__aot_win_crypt32_dll');
+        $asm->callIndirectRip('LoadLibraryA');
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_win_root_fail');
+        $asm->movToBp(-56, X64::RAX); // hDll
+        $asm->movRFromBp(X64::RCX, -56);
+        $asm->leaRip(X64::RDX, '__aot_win_cert_open');
+        $asm->callIndirectRip('GetProcAddress');
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_win_root_fail');
+        $asm->movMemFromR(X64::RBP, -64, X64::RAX);
+
+        $asm->movRFromBp(X64::RCX, -56);
+        $asm->leaRip(X64::RDX, '__aot_win_cert_enum');
+        $asm->callIndirectRip('GetProcAddress');
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_win_root_fail');
+        $asm->movMemFromR(X64::RBP, -72, X64::RAX);
+
+        $asm->movRFromBp(X64::RCX, -56);
+        $asm->leaRip(X64::RDX, '__aot_win_cert_close');
+        $asm->callIndirectRip('GetProcAddress');
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_win_root_fail');
+        $asm->movMemFromR(X64::RBP, -80, X64::RAX);
+
+        $asm->zero(X64::RCX);
+        $asm->leaRip(X64::RDX, '__aot_win_root_store_name');
+        $asm->movRFromBp(X64::R10, -64);
+        $asm->callReg(X64::R10);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_win_root_fail');
+        $asm->movMemFromR(X64::RBP, -8, X64::RAX);
+        $asm->label('rt_win_root_next');
+
+        $asm->movRFromBp(X64::RCX, -8);
+        $asm->movRFromBp(X64::RDX, -16);
+        $asm->movRFromBp(X64::R10, -72);
+        $asm->callReg(X64::R10);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_win_root_done');
+        $asm->movMemFromR(X64::RBP, -16, X64::RAX);
+
+        $asm->movR32FromMem32(X64::R8, X64::RAX, 16); // cbCertEncoded
+        $asm->movRFromMem(X64::R10, X64::RAX, 8);     // pbCertEncoded
+        $asm->movRFromBp(X64::R9, -40);
+        $asm->addRR(X64::R9, X64::R8);
+        $asm->addImm(X64::R9, 1);
+        $asm->movRFromBp(X64::R11, -32);
+        $asm->cmpRR(X64::R9, X64::R11);
+        $asm->jbe('rt_win_root_copy');
+        $asm->label('rt_win_root_grow');
+
+        $asm->shlImm(X64::R11, 1);
+        $asm->cmpRR(X64::R9, X64::R11);
+        $asm->ja('rt_win_root_grow');
+        $asm->movToBp(-88, X64::R11); // save new capacity across calls
+        $asm->movRR(X64::RCX, X64::R11);
+        $asm->call('rt_alloc');
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_win_root_close_fail');
+        $asm->movToBp(-56, X64::RAX);
+        $asm->movRR(X64::RCX, X64::RAX);
+        $asm->movRFromBp(X64::RDX, -48);
+        $asm->movRFromBp(X64::R8, -40);
+        $asm->testRR(X64::R8, X64::R8);
+        $asm->je('rt_win_root_grow_done');
+        $asm->callIndirectRip('memcpy');
+        $asm->label('rt_win_root_grow_done');
+        $asm->movRFromBp(X64::RAX, -56);
+        $asm->movMemFromR(X64::RBP, -48, X64::RAX);
+        $asm->movRFromBp(X64::R11, -88);
+        $asm->movMemFromR(X64::RBP, -32, X64::R11);
+        $asm->label('rt_win_root_copy');
+
+        $asm->movRFromBp(X64::RAX, -16);
+        $asm->movR32FromMem32(X64::R8, X64::RAX, 16);
+        $asm->movRFromMem(X64::RDX, X64::RAX, 8);
+        $asm->movRFromBp(X64::RCX, -48);
+        $asm->movRFromBp(X64::R11, -40);
+        $asm->addRR(X64::RCX, X64::R11);
+        $asm->callIndirectRip('memcpy');
+        $asm->movRFromBp(X64::R11, -40);
+        $asm->movRFromBp(X64::RAX, -16);
+        $asm->movR32FromMem32(X64::R8, X64::RAX, 16);
+        $asm->addRR(X64::R11, X64::R8);
+        $asm->movMemFromR(X64::RBP, -40, X64::R11);
+        $asm->jmp('rt_win_root_next');
+        $asm->label('rt_win_root_done');
+
+        $asm->movRFromBp(X64::RCX, -8);
+        $asm->zero(X64::RDX);
+        $asm->movRFromBp(X64::R10, -80);
+        $asm->callReg(X64::R10);
+        $asm->movRFromBp(X64::RCX, -48);
+        $asm->movRFromBp(X64::RDX, -40);
+        $asm->call('rt_new_string');
+        $asm->jmp('rt_win_root_ret');
+        $asm->label('rt_win_root_close_fail');
+        $asm->movRFromBp(X64::RCX, -8);
+        $asm->zero(X64::RDX);
+        $asm->movRFromBp(X64::R10, -80);
+        $asm->callReg(X64::R10);
+        $asm->label('rt_win_root_fail');
+        $asm->movImm(X64::RAX, Value::FALSE_);
+        $asm->label('rt_win_root_ret');
         $asm->movRR(X64::RSP, X64::RBP);
         $asm->pop(X64::RBP);
         $asm->ret();

@@ -1,0 +1,5 @@
+basicConstraints=critical,CA:TRUE,pathlen:0
+keyUsage=critical,keyCertSign,cRLSign
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid:always
+nameConstraints=critical,permitted;DNS:.example.test,permitted;IP:127.0.0.0/255.0.0.0,permitted;IP:192.0.2.0/255.255.255.0

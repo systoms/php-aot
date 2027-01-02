@@ -1,0 +1,2 @@
+V	280101201919Z		01	unknown	/CN=api.example.test
+R	280101201920Z	270101201920Z	02	unknown	/CN=api.example.test

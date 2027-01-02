@@ -425,7 +425,23 @@ final class FloatRuntime
         $asm->je('rt_td_float');
         $asm->cmpImm(X64::RAX, Value::TYPE_STRING);
         $asm->je('rt_td_string');
+        $asm->cmpImm(X64::RAX, Value::TYPE_ARRAY);
+        $asm->je('rt_td_array');
+        $asm->cmpImm(X64::RAX, Value::TYPE_OBJECT);
+        $asm->je('rt_td_one');
+        $asm->cmpImm(X64::RAX, Value::TYPE_CLOSURE);
+        $asm->je('rt_td_one');
         $asm->jmp('rt_td_zero');
+
+        $asm->label('rt_td_array');
+        $asm->movRFromMem32(X64::R10, X64::RCX, 8);   // array count
+        $asm->testRR(X64::R10, X64::R10);
+        $asm->je('rt_td_zero');
+        $asm->label('rt_td_one');
+        $asm->movImm(X64::RAX, 1);
+        $asm->cvtsi2sd(X64::XMM0, X64::RAX);
+        $asm->zero(X64::RAX);
+        $asm->jmp('rt_td_ret');
 
         $asm->label('rt_td_int');
         $asm->sarImm(X64::RCX, 1);
@@ -466,7 +482,6 @@ final class FloatRuntime
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
         $asm->subImm(X64::RSP, 128);
-
         if ($op !== 'div') {
             // Fast path: both tagged integers.
             $asm->movRR(X64::R10, X64::RCX);
@@ -475,17 +490,33 @@ final class FloatRuntime
             $asm->movRR(X64::R10, X64::RDX);
             $asm->andImm(X64::R10, 1);
             $asm->je($label . '_slow');
+            $asm->movToBp(-8, X64::RCX);        // preserve tagged operands
+            $asm->movToBp(-16, X64::RDX);
             $asm->sarImm(X64::RCX, 1);
             $asm->sarImm(X64::RDX, 1);
             $asm->movRR(X64::RAX, X64::RCX);
             if ($op === 'add') $asm->addRR(X64::RAX, X64::RDX);
             elseif ($op === 'sub') $asm->subRR(X64::RAX, X64::RDX);
             else $asm->imulRR(X64::RAX, X64::RDX);
+            // PHP promotes signed 64-bit overflow to float.
+            $asm->jo($label . '_overflow');
+            // Tagged ints use (n<<1)|1, so representable range is
+            // [-2^62, 2^62-1]; (raw + 2^62) unsigned < 2^63 checks both ends.
+            $asm->movRR(X64::R10, X64::RAX);
+            $asm->movImm(X64::R11, 0x1000000000000000); $asm->shlImm(X64::R11, 2); // 2^62
+            $asm->addRR(X64::R10, X64::R11);
+            $asm->movImm(X64::R11, 0x1000000000000000); $asm->shlImm(X64::R11, 3); // 2^63
+            $asm->cmpRR(X64::R10, X64::R11);
+            $asm->jae($label . '_overflow');
             $asm->shlImm(X64::RAX, 1);
             $asm->orImm(X64::RAX, 1);
             $asm->movRR(X64::RSP, X64::RBP);
             $asm->pop(X64::RBP);
             $asm->ret();
+            $asm->label($label . '_overflow');
+            $asm->movRFromBp(X64::RCX, -8);
+            $asm->movRFromBp(X64::RDX, -16);
+            $asm->jmp($label . '_slow');
         }
 
         $asm->label($label . '_slow');
@@ -522,6 +553,12 @@ final class FloatRuntime
             $asm->jne($label . '_float');
         }
         $asm->cvttsd2si(X64::RAX, X64::XMM1);
+        $asm->movRR(X64::R10, X64::RAX);
+        $asm->movImm(X64::R11, 0x1000000000000000); $asm->shlImm(X64::R11, 2); // 2^62
+        $asm->addRR(X64::R10, X64::R11);
+        $asm->movImm(X64::R11, 0x1000000000000000); $asm->shlImm(X64::R11, 3); // 2^63
+        $asm->cmpRR(X64::R10, X64::R11);
+        $asm->jae($label . '_float');
         $asm->shlImm(X64::RAX, 1);
         $asm->orImm(X64::RAX, 1);
         $asm->jmp($label . '_done');
@@ -731,11 +768,39 @@ final class FloatRuntime
         $asm->movRFromMem32(X64::RCX, X64::RCX, Value::REF_VALUE_OFFSET);
         $asm->jmp('rt_to_int_value');
         $asm->label('rt_tiv_string');
-        $asm->subImm(X64::RSP, 40);
+        // PHP's string-to-int cast accepts a leading numeric prefix including
+        // decimal fractions and exponents ("1e2" -> 100, "1.5abc" -> 1).
+        // rt_str_to_int handles plain decimal integer strings; anything else
+        // falls back to the leading-numeric double parser.
+        $asm->push(X64::RBP);
+        $asm->movRR(X64::RBP, X64::RSP);
+        $asm->subImm(X64::RSP, 48);
+        $asm->movToBp(-8, X64::RCX);
         $asm->call('rt_str_to_int');
-        $asm->addImm(X64::RSP, 40);
+        $asm->testRR(X64::RDX, X64::RDX);
+        $asm->jne('rt_tiv_str_exact');
+        $asm->movRFromBp(X64::RCX, -8);
+        $asm->call('rt_str_to_double');
+        $asm->movqRFromXmm(X64::R10, X64::XMM0);
+        $asm->movRR(X64::RAX, X64::R10);
+        $asm->shrImm(X64::RAX, 52);
+        $asm->andImm(X64::RAX, 0x7FF);
+        $asm->cmpImm(X64::RAX, 0x7FF);
+        $asm->je('rt_tiv_str_zero');
+        $asm->cvttsd2si(X64::RAX, X64::XMM0);
+        $asm->jmp('rt_tiv_str_tag');
+        $asm->label('rt_tiv_str_zero');
+        $asm->zero(X64::RAX);
+        $asm->label('rt_tiv_str_tag');
         $asm->shlImm(X64::RAX, 1);
         $asm->orImm(X64::RAX, 1);
+        $asm->jmp('rt_tiv_str_ret');
+        $asm->label('rt_tiv_str_exact');
+        $asm->shlImm(X64::RAX, 1);
+        $asm->orImm(X64::RAX, 1);
+        $asm->label('rt_tiv_str_ret');
+        $asm->movRR(X64::RSP, X64::RBP);
+        $asm->pop(X64::RBP);
         $asm->ret();
         $asm->label('rt_tiv_array');
         $asm->movRFromMem32(X64::RAX, X64::RCX, 8);
@@ -830,7 +895,11 @@ final class FloatRuntime
         $asm->movRFromBp(X64::R10, -48);
         $asm->testRR(X64::R10, X64::R10);
         $asm->je('rt_pow_loop_done');
-        $asm->testRR(X64::R10, 1);
+        // testRR's second arg is a register number (1 = RCX), not an
+        // immediate: compute (count & 1) explicitly before branching.
+        $asm->movRR(X64::R11, X64::R10);
+        $asm->andImm(X64::R11, 1);
+        $asm->testRR(X64::R11, X64::R11);
         $asm->je('rt_pow_skip_mul');
         $asm->mulsd(X64::XMM2, X64::XMM1);
         $asm->label('rt_pow_skip_mul');

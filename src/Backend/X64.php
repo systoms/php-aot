@@ -810,6 +810,7 @@ final class X64
         return $this;
     }
 
+    public function jo(string $l): self  { return $this->emitNearJcc(0x0, $l); }  // OF=1
     public function je(string $l): self  { return $this->emitNearJcc(0x4, $l); }  // ZF=1
     public function jne(string $l): self { return $this->emitNearJcc(0x5, $l); }  // ZF=0
     public function jl(string $l): self  { return $this->emitNearJcc(0xC, $l); }  // SF!=OF

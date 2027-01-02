@@ -65,6 +65,7 @@ class Redis {
     }
 
     function pconnect($host, $port = 6379, $timeout = 0.0, $persistentId = null, $retryInterval = 0, $readTimeout = 0.0, $context = null) {
+        if ($this->connected) $this->close();
         $this->persistent = true;
         $this->hostValue = '' . $host;
         $this->portValue = intval($port);
@@ -141,7 +142,11 @@ class Redis {
         return true;
     }
 
-    function setPrefix($prefix) { $this->prefix = '' . $prefix; return true; }
+    function setPrefix($prefix) {
+        $this->prefix = '' . $prefix;
+        $this->options[self::OPT_PREFIX] = $this->prefix;
+        return true;
+    }
 
     function auth($password) {
         $this->authValue = $password;
@@ -312,7 +317,15 @@ class Redis {
     function dbSize() { return $this->integerReply(['DBSIZE']); }
     function flushDB($async = false) { return $this->successReply($async ? ['FLUSHDB', 'ASYNC'] : ['FLUSHDB']); }
     function flushAll($async = false) { return $this->successReply($async ? ['FLUSHALL', 'ASYNC'] : ['FLUSHALL']); }
-    function randomKey() { return $this->commandArgs(['RANDOMKEY']); }
+    function randomKey() {
+        $v = $this->commandArgs(['RANDOMKEY']);
+        if ($this->pipelineMode !== 0) return $this;
+        if (is_string($v) && $this->prefix !== '' &&
+            strncmp($v, $this->prefix, strlen($this->prefix)) === 0) {
+            return substr($v, strlen($this->prefix));
+        }
+        return $v;
+    }
 
     function incr($key, $by = 1) { return $this->integerReply(['INCRBY', $this->key($key), intval($by)]); }
     function incrBy($key, $by) { return $this->incr($key, $by); }
@@ -360,12 +373,12 @@ class Redis {
     function sIsMember($key, $member) { return intval($this->commandArgs(['SISMEMBER', $this->key($key), $this->encodeValue($member)])) === 1; }
     function sCard($key) { return intval($this->commandArgs(['SCARD', $this->key($key)])); }
     function sMembers($key) { $v = $this->commandArgs(['SMEMBERS', $this->key($key)]); if (!is_array($v)) return false; foreach ($v as $i => $item) $v[$i] = $this->decodeValue($item); return $v; }
-    function sPop($key, $count = null) { $args = ['SPOP', $this->key($key)]; if ($count !== null) $args[] = intval($count); return $this->commandArgs($args); }
-    function sRandMember($key, $count = null) { $args = ['SRANDMEMBER', $this->key($key)]; if ($count !== null) $args[] = intval($count); return $this->commandArgs($args); }
+    function sPop($key, $count = null) { $args = ['SPOP', $this->key($key)]; if ($count !== null) $args[] = intval($count); return $this->decodeMaybe($this->commandArgs($args)); }
+    function sRandMember($key, $count = null) { $args = ['SRANDMEMBER', $this->key($key)]; if ($count !== null) $args[] = intval($count); return $this->decodeMaybe($this->commandArgs($args)); }
     function sInter(...$keys) { return $this->setKeyCommand('SINTER', $keys); }
     function sUnion(...$keys) { return $this->setKeyCommand('SUNION', $keys); }
     function sDiff(...$keys) { return $this->setKeyCommand('SDIFF', $keys); }
-    function setKeyCommand($cmd, $keys) { $args = [$cmd]; foreach ($keys as $key) { if (is_array($key)) foreach ($key as $v) $args[] = $this->key($v); else $args[] = $this->key($key); } return $this->commandArgs($args); }
+    function setKeyCommand($cmd, $keys) { $args = [$cmd]; foreach ($keys as $key) { if (is_array($key)) foreach ($key as $v) $args[] = $this->key($v); else $args[] = $this->key($key); } return $this->decodeList($this->commandArgs($args)); }
 
     function zAdd($key, ...$members) {
         $args = ['ZADD', $this->key($key)];
@@ -382,8 +395,8 @@ class Redis {
     function zRevRank($key, $member) { $v = $this->commandArgs(['ZREVRANK', $this->key($key), $this->encodeValue($member)]); return $v === null ? false : intval($v); }
     function zCard($key) { return intval($this->commandArgs(['ZCARD', $this->key($key)])); }
     function zCount($key, $min, $max) { return intval($this->commandArgs(['ZCOUNT', $this->key($key), $min, $max])); }
-    function zRange($key, $start, $end, $options = null) { $args = ['ZRANGE', $this->key($key), intval($start), intval($end)]; if (is_array($options) && !empty($options['withscores'])) $args[] = 'WITHSCORES'; return $this->commandArgs($args); }
-    function zRevRange($key, $start, $end, $options = null) { $args = ['ZREVRANGE', $this->key($key), intval($start), intval($end)]; if (is_array($options) && !empty($options['withscores'])) $args[] = 'WITHSCORES'; return $this->commandArgs($args); }
+    function zRange($key, $start, $end, $options = null) { $args = ['ZRANGE', $this->key($key), intval($start), intval($end)]; $ws = is_array($options) && !empty($options['withscores']); if ($ws) $args[] = 'WITHSCORES'; return $this->decodeZRange($this->commandArgs($args), $ws); }
+    function zRevRange($key, $start, $end, $options = null) { $args = ['ZREVRANGE', $this->key($key), intval($start), intval($end)]; $ws = is_array($options) && !empty($options['withscores']); if ($ws) $args[] = 'WITHSCORES'; return $this->decodeZRange($this->commandArgs($args), $ws); }
     function zIncrBy($key, $by, $member) { return floatval($this->commandArgs(['ZINCRBY', $this->key($key), $by, $this->encodeValue($member)])); }
     function zRemRangeByRank($key, $start, $end) { return intval($this->commandArgs(['ZREMRANGEBYRANK', $this->key($key), intval($start), intval($end)])); }
 
@@ -409,7 +422,7 @@ class Redis {
     function queueCommand($args) {
         if ($this->pipelineMode === 0) return null;
         $this->queued[] = $args;
-        if ($this->pipelineMode === 1) return $this->commandArgs(['' . strtoupper($args[0]) . '']);
+        if ($this->pipelineMode === 1) return $this->commandArgs($args);
         return $this;
     }
     function exec() {
@@ -420,9 +433,22 @@ class Redis {
             else $raw = $this->readReply();
         }
         else {
-            foreach ($this->queued as $args) $this->writeCommand($args);
+            foreach ($this->queued as $args) {
+                if (!$this->writeCommand($args)) {
+                    $this->queued = [];
+                    $this->pipelineMode = 0;
+                    return false;
+                }
+            }
             $raw = [];
-            foreach ($this->queued as $args) $raw[] = $this->readReply();
+            foreach ($this->queued as $args) {
+                $reply = $this->readReply();
+                if ($reply instanceof _AotRedisErrorReply) {
+                    $this->lastErrorValue = $reply->message;
+                    $reply = false;
+                }
+                $raw[] = $reply;
+            }
         }
         $this->queued = [];
         $this->pipelineMode = 0;
@@ -445,11 +471,7 @@ class Redis {
         if ($name === 'DELETE') $name = 'DEL';
         elseif ($name === 'GETSET') $name = 'GETSET';
         elseif ($name === 'HGETALL') {
-            $raw = $this->commandArgs(array_merge([$name], $args));
-            if (!is_array($raw)) return false;
-            $out = [];
-            for ($i = 0; $i + 1 < count($raw); $i = $i + 2) $out[$raw[$i]] = $raw[$i + 1];
-            return $out;
+            return count($args) > 0 ? $this->hGetAll($args[0]) : false;
         }
         $all = [$name];
         foreach ($args as $arg) {
@@ -485,7 +507,9 @@ class Redis {
         if ($value === null || $value === false || is_array($value)) return $value;
         if ($this->serializer === self::SERIALIZER_PHP && is_string($value)) {
             $decoded = @unserialize($value);
-            if ($decoded !== false || $value === 'b:0;') return $decoded;
+            // AOT unserialize() returns null on malformed input (PHP returns
+            // false); only accept null here when the payload is a real 'N;'.
+            if (($decoded !== false && $decoded !== null) || $value === 'b:0;' || $value === 'N;') return $decoded;
         } elseif ($this->serializer === self::SERIALIZER_JSON) {
             $decoded = json_decode($value, true);
             if (json_last_error() === 0) return $decoded;
@@ -493,6 +517,30 @@ class Redis {
         return $value;
     }
 
+    function decodeList($value) {
+        if ($this->pipelineMode !== 0) return $this;
+        if (!is_array($value)) return false;
+        foreach ($value as $i => $item) $value[$i] = $this->decodeValue($item);
+        return $value;
+    }
+    function decodeMaybe($value) {
+        if ($this->pipelineMode !== 0) return $this;
+        if (is_array($value)) return $this->decodeList($value);
+        return $this->decodeValue($value);
+    }
+    function decodeZRange($value, $withScores) {
+        if ($this->pipelineMode !== 0) return $this;
+        if (!is_array($value)) return false;
+        if ($withScores) {
+            for ($i = 0; $i + 1 < count($value); $i = $i + 2) {
+                $value[$i] = $this->decodeValue($value[$i]);
+                $value[$i + 1] = floatval($value[$i + 1]);
+            }
+        } else {
+            foreach ($value as $i => $item) $value[$i] = $this->decodeValue($item);
+        }
+        return $value;
+    }
     function commandArgs($args) {
         if (!$this->connected || !is_array($args) || count($args) === 0) return false;
         if ($this->pipelineMode === 2) {
@@ -714,6 +762,7 @@ class RedisCluster {
     function close() {
         foreach ($this->nodes as $node) $node->close();
         $this->nodes = [];
+        $this->slotOwners = [];
         return true;
     }
     function __destruct() { $this->close(); }
@@ -732,30 +781,55 @@ class RedisCluster {
         return $args[0];
     }
 
+    function setPrefix($prefix) {
+        $this->options[Redis::OPT_PREFIX] = '' . $prefix;
+        foreach ($this->nodes as $node) $node->setPrefix('' . $prefix);
+        return true;
+    }
+    function getPrefix() {
+        return isset($this->options[Redis::OPT_PREFIX]) ? '' . $this->options[Redis::OPT_PREFIX] : '';
+    }
+    function getMasterAddrByKey($key) {
+        $node = $this->getNodeByKey($key);
+        if ($node === false) return false;
+        return [$node->getHost(), $node->getPort()];
+    }
+    function getKeysBySlot($slot, $count = 10) {
+        $node = $this->getNodeBySlot(intval($slot));
+        if ($node === false) return false;
+        return $node->rawCommand('CLUSTER', 'GETKEYSINSLOT', intval($slot), intval($count));
+    }
     function __call($method, $args) {
         $key = $this->commandKey($method, $args);
         $node = $key === null ? $this->getNode($this->seedEndpoints[0]) : $this->getNodeByKey($key);
         if ($node === false) return false;
-        $reply = $node->$method(...$args);
-        if ($reply !== false) {
+        $redirected = 0;
+        while (true) {
+            $reply = $node->$method(...$args);
+            if ($reply !== false) {
+                $this->lastErrorValue = '';
+                return $reply;
+            }
+            $error = $node->getLastError();
+            if (!is_string($error) || preg_match('/^(MOVED|ASK) ([0-9]+) ([^ ]+)$/', $error, $matches) !== 1 || $redirected >= 5) {
+                $this->lastErrorValue = is_string($error) ? $error : '';
+                return false;
+            }
+            $redirect = _aot_redis_endpoint($matches[3]);
+            if ($redirect === false) { $this->lastErrorValue = 'Invalid Redis cluster redirect'; return false; }
             $this->lastErrorValue = '';
-            return $reply;
+            if (strtoupper($matches[1]) === 'MOVED') {
+                $this->slotOwners[intval($matches[2])] = $redirect['endpoint'];
+                // Repeated MOVED redirects indicate a stale slot map: re-read
+                // CLUSTER SLOTS from the seeds before continuing.
+                if ($redirected >= 2) { $this->slotOwners = []; $this->refreshSlots(); }
+            }
+            $target = $this->getNode($redirect['endpoint']);
+            if ($target === false) return false;
+            if (strtoupper($matches[1]) === 'ASK' && $target->rawCommand('ASKING') !== 'OK') return false;
+            $node = $target;
+            $redirected = $redirected + 1;
         }
-        $error = $node->getLastError();
-        if (!is_string($error) || preg_match('/^(MOVED|ASK) ([0-9]+) ([^ ]+)$/', $error, $matches) !== 1) {
-            $this->lastErrorValue = is_string($error) ? $error : '';
-            return false;
-        }
-        $redirect = _aot_redis_endpoint($matches[3]);
-        if ($redirect === false) { $this->lastErrorValue = 'Invalid Redis cluster redirect'; return false; }
-        $this->lastErrorValue = '';
-        if (strtoupper($matches[1]) === 'MOVED') $this->slotOwners[intval($matches[2])] = $redirect['endpoint'];
-        $target = $this->getNode($redirect['endpoint']);
-        if ($target === false) return false;
-        if (strtoupper($matches[1]) === 'ASK' && $target->rawCommand('ASKING') !== 'OK') return false;
-        $reply = $target->$method(...$args);
-        if ($reply === false) $this->lastErrorValue = '' . $target->getLastError();
-        return $reply;
     }
 }
 
