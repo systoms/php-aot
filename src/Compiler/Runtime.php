@@ -14140,7 +14140,7 @@ final class Runtime
         $asm->zero(X64::R8);              // legacy provider handle
         $asm->movImm(X64::R9, 0x28000);   // LOCAL_MACHINE | READONLY
         $asm->leaRip(X64::RAX, '__aot_win_root_store_name');
-        $asm->movMem32FromR(X64::RSP, 32, X64::RAX);
+        $asm->movMemFromR(X64::RSP, 32, X64::RAX);
         $asm->movRFromBp(X64::R10, -64);
         $asm->callReg(X64::R10);
         $asm->testRR(X64::RAX, X64::RAX);
