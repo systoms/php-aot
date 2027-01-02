@@ -2465,7 +2465,7 @@ echo mb_strlen("\xff\xfe"), '|', mb_substr('abc', 5), '|', mb_substr('abc', -5, 
 echo mb_strpos('abcabc', 'bc', 2), '|', mb_strpos('abcabc', 'bc', -3), '|',
     mb_strrpos('abcabc', 'bc', 3), '|', mb_strrpos('abcabc', 'bc', -3), '|',
     mb_stripos('AbCaBc', 'bc'), '|', mb_strripos('AbCaBc', 'bc'), "\n";
-SRC, "UTF-8|19|3|c3a96c6c6f20|αβγ|6|3|F\nhéllo äöü σοφόσ привет abc|HÉLLO ÄÖÜ ΣΟΦΌΣ ПРИВЕТ ABC|SS ŒŒ S\na,世,b|a世,b|1|2|F\nTFTT\nASCII|UTF-8|UTF-8|ISO-8859-1\nHello World|HELLO WORLD|hello|Héllo Wörld\n636166e9|636166c3a9|caf?|636166e9|café\n2||ab|ab|世\n4|4|4|1|1|4\n", 0],
+SRC, "UTF-8|19|3|c3a96c6c6f20|αβγ|6|3|F\nhéllo äöü σοφός привет abc|HÉLLO ÄÖÜ ΣΟΦΌΣ ПРИВЕТ ABC|SS ŒŒ S\na,世,b|a世,b|1|2|F\nTFTT\nASCII|UTF-8|UTF-8|ISO-8859-1\nHello World|HELLO WORLD|hello|Héllo Wörld\n636166e9|636166c3a9|caf?|636166e9|café\n2||ab|ab|世\n4|4|4|1|1|4\n", 0],
     'ini_parse' => [<<<'SRC'
 <?php
 $ini = "; comment\n[sec]\na = 1\nb = hello world\nc = \"quoted value\"\nd = true\ne = On\nf = null\ng = 1.5\n[h]\nx = yes\narr[] = 1\narr[] = 2\npath = \"a=b; c\"\nempty =\nneg = -3\n";
@@ -15611,6 +15611,62 @@ echo 'range=' . json_encode([
 echo 'date=' . gmdate('F l dS Y', 1704164645);
 SRC
 , 'keys=[["a","b","c"],["a"],["a"]]|range=[[1,2,3,4,5],["a","c"],["c","a"],[5,3,1],[1,1.5,2],[1,2,3,4,5]]|date=January Tuesday 02nd 2024', 0],
+
+'stdlib_pack_date_binary_regressions' => [<<<'SRC'
+<?php
+class WakeObj { public $v = 0; function __wakeup() { $this->v = $this->v + 100; } }
+$c = 0;
+echo 'sr=' . json_encode([str_replace(['a','b'], ['x','y'], ['ab', ['ba' => 'ba']], $c), $c]) . '|';
+$c = 0;
+echo 'sir=' . json_encode([str_ireplace('A', 'X', ['aa', ['Aa' => 'Aa']], $c), $c]) . '|';
+echo 'pk=' . json_encode([
+    bin2hex(pack('a5', 'ab')), bin2hex(pack('A5', 'ab')),
+    bin2hex(pack('Z5', 'ab')), bin2hex(pack('Z3', "ab\0c")),
+    bin2hex(pack('x3C', 65)), bin2hex(pack('C2X', 65, 66)),
+    bin2hex(pack('@3C', 65)), bin2hex(pack('H*', '48656c6c6f')),
+    bin2hex(pack('h*', '48656c6c6f')), bin2hex(pack('H3', '414243')),
+    bin2hex(pack('h3', '414243')),
+]) . '|';
+echo 'up=' . json_encode([
+    unpack('Z5/Cn', "ab\0cd\0\x07"), unpack('Z*', "ab\0cd\0"),
+    unpack('a*', "ab\0cd"), unpack('A*', "ab\0cd  "),
+    unpack('H*', "\xAB\xCD"), unpack('h*', "\xAB\xCD"),
+    unpack('q', pack('q', -1234567890123)), unpack('J', pack('J', 1234567890123)),
+]) . '|';
+echo 'us=' . json_encode([
+    unserialize('N;'), unserialize('b:0;'), unserialize('i:123'),
+    unserialize('s:3:"ab";'), unserialize('a:2:{i:0;i:1;}'),
+    unserialize('i:123;extra'), unserialize('a:1:{i:0;i:1;}'),
+    unserialize(serialize(new WakeObj()))->v,
+]) . '|';
+echo 'dt=' . gmdate('B', 0) . ',' . gmdate('B', 1700000000) . ',' . gmdate('B', 86400) . '|';
+echo 'bw=' . bin2hex(~'ab') . ',' . (~5) . ',' . bin2hex(~'5') . '|';
+echo 'done';
+SRC
+, 'sr=[["xy","Arrxy"],3]|sir=[["XX","XrrXy"],4]|pk=["6162000000","6162202020","6162000000","616200","00000041","41","00000041","48656c6c6f","8456c6c6f6","4140","1404"]|up=[{"1":"ab","n":0},{"1":"ab"},{"1":"ab\u0000cd"},{"1":"ab\u0000cd"},{"1":"abcd"},{"1":"badc"},{"1":-1234567890123},{"1":1234567890123}]|us=[null,false,false,false,false,123,[1],100]|dt=041,967,041|bw=9e9d,-6,ca|done', 0],
+
+'stdlib_search_numeric_sigma_regressions' => [<<<'SRC'
+<?php
+echo 'pos=' . json_encode([
+    strpos('abcabc', 'bc', -2), strpos('abcabc', 'bc', -6),
+    stripos('AbCabC', 'BC', -1), stripos('AbCabC', 'BC', -4), strpos('abc', '', -1),
+]) . '|';
+echo 'sum=' . json_encode([
+    array_sum([1, 2.5, '3', '3.5', '1e2', true, false, null]),
+    array_sum([]), array_product([2, 1.5, '3']),
+]) . '|';
+$v = true; $a = $v++;
+$w = false; $b = $w--;
+$x = true; $c = ++$x;
+$y = false; $d = --$y;
+echo 'incdec=' . json_encode([$v, $a, $w, $b, $x, $c, $y, $d]) . '|';
+echo 'sigma=' . json_encode([
+    mb_strtolower('ÉÀΣ'), mb_strtolower('Σ'), mb_strtolower('ΣΑ'),
+    mb_strtolower('ΟΣΟΣ'), mb_strtolower('ΑΣ.'), mb_strtolower("ΑΣ'Α"),
+]) . '|';
+echo 'done';
+SRC
+, 'pos=[4,1,false,4,2]|sum=[111,0,9]|incdec=[true,true,false,false,true,true,false,false]|sigma=["\u00e9\u00e0\u03c2","\u03c3","\u03c3\u03b1","\u03bf\u03c3\u03bf\u03c2","\u03b1\u03c2.","\u03b1\u03c3\'\u03b1"]|done', 0],
 
 'pdo_sqlite_numeric_and_tx' => [<<<'SRC'
 <?php

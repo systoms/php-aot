@@ -431,6 +431,9 @@ final class Compiler
                     $node instanceof Expr\BinaryOp\BitwiseXor) {
                     if (isset($known['_aot_bitwise_str_op'])) $queue['_aot_bitwise_str_op'] = true;
                 }
+                if ($node instanceof Expr\BitwiseNot && isset($known['_aot_bitwise_not_str'])) {
+                    $queue['_aot_bitwise_not_str'] = true;
+                }
                 if ($node instanceof Expr\FuncCall) {
                     if ($node->name instanceof Node\Name) {
                         $name = strtolower(ltrim($node->name->toString(), '\\'));
@@ -7840,8 +7843,34 @@ final class Compiler
             return;
         }
         if ($node instanceof Expr\BitwiseNot) {
+            // PHP applies ~ bytewise when the operand is a string, otherwise
+            // converts to int and inverts all bits.
+            [$slot] = $this->allocTemps(1);
             $this->compileExpr($node->expr);
-            $asm->movRR(X64::RCX, X64::RAX);
+            $asm->movToBp($slot, X64::RAX);
+            $strPath = null;
+            $intPath = null;
+            $bitNotDone = null;
+            if (isset($this->functions['_aot_bitwise_not_str'])) {
+                $strPath = $this->scope->label('bnot_str');
+                $intPath = $this->scope->label('bnot_int');
+                $bitNotDone = $this->scope->label('bnot_done');
+                $asm->movRFromBp(X64::RCX, $slot);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call('rt_type_of');
+                $asm->addImm(X64::RSP, 32);
+                $asm->cmpImm(X64::RAX, Value::encodeInt(3));   // string
+                $asm->jne($intPath);
+                $asm->label($strPath);
+                $asm->movRFromBp(X64::RCX, $slot);
+                $asm->subImm(X64::RSP, 32);
+                $asm->call($this->functions['_aot_bitwise_not_str']);
+                $asm->addImm(X64::RSP, 32);
+                $asm->jmp($bitNotDone);
+                $asm->label($intPath);
+            }
+            $asm->movRFromBp(X64::RCX, $slot);
+            $this->freeTemps(1);
             $asm->subImm(X64::RSP, 32);
             $asm->call('rt_to_int_value');
             $asm->addImm(X64::RSP, 32);
@@ -7849,6 +7878,7 @@ final class Compiler
             $asm->not(X64::RAX);
             $asm->shlImm(X64::RAX, 1);
             $asm->orImm(X64::RAX, 1);
+            if ($bitNotDone !== null) $asm->label($bitNotDone);
             return;
         }
         if ($node instanceof Expr\BooleanNot) {

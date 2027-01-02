@@ -183,11 +183,12 @@ function _aot_str_dec($s) {
     return $s;
 }
 function _aot_num_incdec($v, $isInc) {
+    if (is_bool($v)) return $v;      // PHP leaves booleans unchanged on ++/--.
     if (is_string($v)) return $isInc ? _aot_str_inc($v) : _aot_str_dec($v);
     return $isInc ? ($v + 1) : ($v - 1);
 }
 function _aot_post_incdec($old, $new, $isInc) {
-    if (is_string($old)) return $old;
+    if (is_bool($old) || is_string($old)) return $old;
     return $isInc ? ($new - 1) : ($new + 1);
 }
 function _aot_bitwise_str_op($left, $right, $op) {
@@ -202,6 +203,14 @@ function _aot_bitwise_str_op($left, $right, $op) {
         elseif ($op === 1) $c = $a | $b;
         else $c = $a ^ $b;
         $out .= chr($c);
+    }
+    return $out;
+}
+function _aot_bitwise_not_str($s) {
+    $n = strlen($s);
+    $out = '';
+    for ($i = 0; $i < $n; $i++) {
+        $out .= chr((~ord($s[$i])) & 0xFF);
     }
     return $out;
 }
@@ -889,7 +898,10 @@ function strpos($haystack, $needle, $offset = 0) {
     if (!is_string($haystack)) $haystack = '' . $haystack;
     if (!is_string($needle)) $needle = '' . $needle;
     $n = strlen($haystack);
-    if ($offset < 0) $offset = 0;
+    if ($offset < 0) {
+        $offset = $n + $offset;
+        if ($offset < 0) $offset = 0;
+    }
     if ($offset > $n) return false;
     // PHP 8+: an empty needle matches at $offset.
     if ($needle === '') return $offset;
@@ -1192,8 +1204,11 @@ function _aot_str_replace_one($search, $replace, $subject, &$count = null) {
 
 function _aot_str_replace_counted($search, $replace, $subject, $count) {
     if (is_array($subject)) {
+        // PHP's str_replace is not recursive: array elements are stringified
+        // ("Array" for nested arrays) before replacement.
         $out = [];
         foreach ($subject as $k => $v) {
+            if (is_array($v)) $v = 'Array';
             $r = _aot_str_replace_counted($search, $replace, $v, $count);
             $out[$k] = $r[0];
             $count = $r[1];
@@ -1534,8 +1549,10 @@ function _aot_str_ireplace_one($search, $replace, $subject, &$count = null) {
 
 function _aot_str_ireplace_counted($search, $replace, $subject, $count) {
     if (is_array($subject)) {
+        // PHP's str_ireplace is not recursive: nested array elements become "Array".
         $out = [];
         foreach ($subject as $k => $v) {
+            if (is_array($v)) $v = 'Array';
             $r = _aot_str_ireplace_counted($search, $replace, $v, $count);
             $out[$k] = $r[0];
             $count = $r[1];
@@ -2800,7 +2817,7 @@ function array_sum($array) {
     }
     foreach ($array as $v) {
         if (is_array($v)) continue;
-        $sum = $sum + intval($v);
+        $sum = $sum + $v;
     }
     return $sum;
 }
@@ -3165,7 +3182,7 @@ function array_product($array) {
     }
     foreach ($array as $v) {
         if (is_array($v)) continue;
-        $prod = $prod * intval($v);
+        $prod = $prod * $v;
     }
     return $prod;
 }
@@ -5196,66 +5213,113 @@ function _aot_unserialize($s, &$pos, &$ok = null) {
     $n = strlen($s);
     if ($pos >= $n) { $ok = false; return null; }
     $c = $s[$pos];
-    if ($c === 'N') { $pos = $pos + 2; return null; }
-    if ($c === 'b') { $v = ($s[$pos + 2] === '1'); $pos = $pos + 4; return $v; }
-    if ($c === 'i') {
-        $end = strpos($s, ';', $pos + 2);
-        $v = intval(substr($s, $pos + 2, $end - ($pos + 2)));
-        $pos = $end + 1;
+    if ($c === 'N') {
+        if ($pos + 2 > $n || $s[$pos + 1] !== ';') { $ok = false; $pos = $n; return null; }
+        $pos = $pos + 2;
+        return null;
+    }
+    if ($c === 'b') {
+        if ($pos + 4 > $n || $s[$pos + 1] !== ':' || $s[$pos + 3] !== ';'
+            || ($s[$pos + 2] !== '0' && $s[$pos + 2] !== '1')) {
+            $ok = false; $pos = $n; return null;
+        }
+        $v = ($s[$pos + 2] === '1');
+        $pos = $pos + 4;
         return $v;
     }
-    if ($c === 'd') {
+    if ($c === 'i' || $c === 'd') {
+        if ($pos + 2 > $n || $s[$pos + 1] !== ':') { $ok = false; $pos = $n; return null; }
         $end = strpos($s, ';', $pos + 2);
+        if ($end === false) { $ok = false; $pos = $n; return null; }
         $txt = substr($s, $pos + 2, $end - ($pos + 2));
+        if ($c === 'i') {
+            $digits = $txt;
+            if (strlen($digits) > 0 && ($digits[0] === '-' || $digits[0] === '+')) {
+                $digits = substr($digits, 1);
+            }
+            if ($digits === '' || !ctype_digit($digits)) { $ok = false; $pos = $n; return null; }
+            $pos = $end + 1;
+            return intval($txt);
+        }
+        if ($txt === 'INF') { $pos = $end + 1; return INF; }
+        if ($txt === '-INF') { $pos = $end + 1; return -INF; }
+        if ($txt === 'NAN') { $pos = $end + 1; return NAN; }
+        if (!is_numeric($txt)) { $ok = false; $pos = $n; return null; }
         $pos = $end + 1;
-        if ($txt === 'INF') return INF;
-        if ($txt === '-INF') return -INF;
-        if ($txt === 'NAN') return NAN;
         return (float)$txt;
     }
     if ($c === 's') {
+        if ($pos + 2 > $n || $s[$pos + 1] !== ':') { $ok = false; $pos = $n; return null; }
         $colon = strpos($s, ':', $pos + 2);
-        $len = intval(substr($s, $pos + 2, $colon - ($pos + 2)));
+        if ($colon === false) { $ok = false; $pos = $n; return null; }
+        $lenTxt = substr($s, $pos + 2, $colon - ($pos + 2));
+        if (!ctype_digit($lenTxt)) { $ok = false; $pos = $n; return null; }
+        $len = intval($lenTxt);
         $start = $colon + 2;
+        if ($start + $len + 2 > $n || $s[$colon + 1] !== '"'
+            || $s[$start + $len] !== '"' || $s[$start + $len + 1] !== ';') {
+            $ok = false; $pos = $n; return null;
+        }
         $v = substr($s, $start, $len);
         $pos = $start + $len + 2;
         return $v;
     }
-    if ($c === 'a') {
-        $brace = strpos($s, '{', $pos);
-        if ($brace === false) { $ok = false; $pos = $n; return null; }
-        $colon = strpos($s, ':', $pos + 2);
-        $count = intval(substr($s, $pos + 2, $colon - ($pos + 2)));
-        $pos = $brace + 1;
-        $arr = [];
-        for ($i = 0; $i < $count; $i = $i + 1) {
-            $k = _aot_unserialize($s, $pos, $ok);
-            $val = _aot_unserialize($s, $pos, $ok);
-            $arr[$k] = $val;
+    if ($c === 'a' || $c === 'O') {
+        if ($pos + 2 > $n || $s[$pos + 1] !== ':') { $ok = false; $pos = $n; return null; }
+        if ($c === 'a') {
+            $colon = strpos($s, ':', $pos + 2);
+            if ($colon === false) { $ok = false; $pos = $n; return null; }
+            $countTxt = substr($s, $pos + 2, $colon - ($pos + 2));
+            if (!ctype_digit($countTxt) || $colon + 1 >= $n || $s[$colon + 1] !== '{') {
+                $ok = false; $pos = $n; return null;
+            }
+            $count = intval($countTxt);
+            $pos = $colon + 2;
+            $arr = [];
+            for ($i = 0; $i < $count; $i = $i + 1) {
+                $k = _aot_unserialize($s, $pos, $ok);
+                if (!$ok) return null;
+                $val = _aot_unserialize($s, $pos, $ok);
+                if (!$ok) return null;
+                $arr[$k] = $val;
+            }
+            if ($pos >= $n || $s[$pos] !== '}') { $ok = false; $pos = $n; return null; }
+            $pos = $pos + 1;
+            return $arr;
         }
-        $pos = $pos + 1;
-        return $arr;
-    }
-    if ($c === 'O') {
-        $brace = strpos($s, '{', $pos);
-        $q1 = strpos($s, '"', $pos);
-        if ($brace === false || $q1 === false) { $ok = false; $pos = $n; return null; }
-        $q2 = strpos($s, '"', $q1 + 1);
-        if ($q2 === false) { $ok = false; $pos = $n; return null; }
-        $cls = substr($s, $q1 + 1, $q2 - $q1 - 1);
-        $colon2 = strpos($s, ':', $q2 + 1);
-        if ($colon2 === false) { $ok = false; $pos = $n; return null; }
-        $count = intval(substr($s, $q2 + 2, $colon2 - ($q2 + 2)));
-        $pos = $brace + 1;
+        $colon1 = strpos($s, ':', $pos + 2);
+        $q1 = strpos($s, '"', $pos + 2);
+        if ($colon1 === false || $q1 === false || $q1 !== $colon1 + 1) {
+            $ok = false; $pos = $n; return null;
+        }
+        $lenTxt = substr($s, $pos + 2, $colon1 - ($pos + 2));
+        if (!ctype_digit($lenTxt)) { $ok = false; $pos = $n; return null; }
+        $clen = intval($lenTxt);
+        $q2 = $q1 + 1 + $clen;
+        if ($q2 + 2 > $n || $s[$q2] !== '"' || $s[$q2 + 1] !== ':') {
+            $ok = false; $pos = $n; return null;
+        }
+        $cls = substr($s, $q1 + 1, $clen);
+        $colon2 = strpos($s, ':', $q2 + 2);
+        if ($colon2 === false || $colon2 + 1 >= $n || $s[$colon2 + 1] !== '{') {
+            $ok = false; $pos = $n; return null;
+        }
+        $countTxt = substr($s, $q2 + 2, $colon2 - ($q2 + 2));
+        if (!ctype_digit($countTxt)) { $ok = false; $pos = $n; return null; }
+        $count = intval($countTxt);
+        $pos = $colon2 + 2;
         // Build without running the constructor, then assign serialized props.
         $obj = __aot_new_object_by_name($cls, [], 1);
         if ($obj === null) { $ok = false; $pos = $n; return null; }
         for ($i = 0; $i < $count; $i = $i + 1) {
             $k = _aot_unserialize($s, $pos, $ok);
+            if (!$ok) return null;
             $val = _aot_unserialize($s, $pos, $ok);
+            if (!$ok) return null;
             if (!is_string($k) && !is_int($k)) { $k = '' . $k; }
             $obj->$k = $val;
         }
+        if ($pos >= $n || $s[$pos] !== '}') { $ok = false; $pos = $n; return null; }
         $pos = $pos + 1;
         if (method_exists($obj, '__wakeup')) $obj->__wakeup();
         return $obj;
@@ -5913,6 +5977,11 @@ function _aot_format_date($format, $ts, $offset, $tzname, $isGm = false) {
         }
         elseif ($c === 'U') $out = $out . $ts;
         elseif ($c === 'I') $out = $out . '0';
+        elseif ($c === 'B') {
+            // Swatch Internet Time (Biel Mean Time = UTC+1), 1000 beats/day.
+            $beats = intdiv((((($ts + 3600) % 86400) + 86400) % 86400) * 1000, 86400);
+            $out = $out . substr(_aot_pad4($beats), 1);
+        }
         elseif ($c === 'c') {
             $out = $out . _aot_format_date('Y-m-d\TH:i:sP', $ts, $offset, $tzname);
         }
@@ -6497,11 +6566,19 @@ function _aot_pack_float_le($v) {
     $bits = $sign * 2147483648 + $expField * 8388608 + $mant;
     return _aot_pack_le($bits, 4);
 }
+function _aot_pack_hex_nibble($ch) {
+    $c = ord($ch);
+    if ($c >= 48 && $c <= 57) return $c - 48;
+    if ($c >= 65 && $c <= 70) return $c - 55;
+    if ($c >= 97 && $c <= 102) return $c - 87;
+    return 0;
+}
 function pack($format, ...$args) {
     $out = '';
     $n = strlen($format);
     $i = 0;
     $ai = 0;
+    $argc = count($args);
     while ($i < $n) {
         $code = $format[$i];
         $i = $i + 1;
@@ -6517,53 +6594,101 @@ function pack($format, ...$args) {
             $star = true;
             $i = $i + 1;
         }
-        if ($star) $count = count($args) - $ai;
-        elseif ($count === 0) $count = 1;
+        if ($code === 'x' || $code === 'X' || $code === '@') {
+            $rep = $star ? 0 : ($count === 0 ? 1 : $count);
+            if ($code === 'x') {
+                $j = 0;
+                while ($j < $rep) { $out = $out . "\0"; $j = $j + 1; }
+            } elseif ($code === 'X') {
+                $cur = strlen($out);
+                if ($rep >= $cur) $out = '';
+                else $out = substr($out, 0, $cur - $rep);
+            } else {
+                while (strlen($out) < $rep) $out = $out . "\0";
+            }
+            continue;
+        }
+        if ($code === 'a' || $code === 'A' || $code === 'Z') {
+            if ($ai >= $argc) {
+                throw new ValueError('pack(): too few arguments');
+            }
+            $v = $args[$ai];
+            $ai = $ai + 1;
+            if (!is_string($v)) $v = '' . $v;
+            if ($code === 'Z') {
+                $z = strpos($v, "\0");
+                if ($z !== false) $v = substr($v, 0, $z);
+            }
+            if ($star) {
+                $out = $out . $v;
+            } else {
+                $target = $count === 0 ? 1 : $count;
+                $v = substr($v, 0, $target);
+                $pad = ($code === 'A') ? ' ' : "\0";
+                while (strlen($v) < $target) $v = $v . $pad;
+                $out = $out . $v;
+            }
+            continue;
+        }
+        if ($code === 'H' || $code === 'h') {
+            if ($ai >= $argc) {
+                throw new ValueError('pack(): too few arguments');
+            }
+            $v = $args[$ai];
+            $ai = $ai + 1;
+            if (!is_string($v)) $v = '' . $v;
+            $nibbles = $star ? strlen($v) : ($count === 0 ? 1 : $count);
+            $chars = strlen($v);
+            $j = 0;
+            while ($j < $nibbles) {
+                $hi = 0;
+                if ($j < $chars) $hi = _aot_pack_hex_nibble($v[$j]);
+                $lo = 0;
+                if ($j + 1 < $nibbles && $j + 1 < $chars) {
+                    $lo = _aot_pack_hex_nibble($v[$j + 1]);
+                }
+                if ($code === 'H') $out = $out . chr(($hi << 4) | $lo);
+                else $out = $out . chr(($lo << 4) | $hi);
+                $j = $j + 2;
+            }
+            continue;
+        }
         $bytes = 0;
         $be = false;
         $doubleMode = 0;
         if ($code === 'q' || $code === 'Q' || $code === 'P' || $code === 'p'
             || $code === 'J') {
             $bytes = 8;
-            $raw = false;
             $be = ($code === 'J');
         } elseif ($code === 'v' || $code === 's' || $code === 'S' || $code === 'n') {
             $bytes = 2;
-            $raw = false;
             $be = ($code === 'n');
         } elseif ($code === 'V' || $code === 'l' || $code === 'L' || $code === 'N') {
             $bytes = 4;
-            $raw = false;
             $be = ($code === 'N');
         } elseif ($code === 'C' || $code === 'c') {
             $bytes = 1;
-            $raw = false;
         } elseif ($code === 'e' || $code === 'E' || $code === 'd') {
             $bytes = 8;
-            $raw = false;
             $doubleMode = 8;
             $be = ($code === 'E');
         } elseif ($code === 'g' || $code === 'G' || $code === 'f') {
             $bytes = 4;
-            $raw = false;
             $doubleMode = 4;
             $be = ($code === 'G');
         } else {
-            $bytes = 0;
-            $raw = true;
+            throw new ValueError('pack(): unknown format code ' . $code);
         }
+        if ($star) $count = $argc - $ai;
+        elseif ($count === 0) $count = 1;
         $j = 0;
         while ($j < $count) {
-            if ($ai < count($args)) {
-                $v = $args[$ai];
-                $ai = $ai + 1;
-            } else {
-                $v = 0;
+            if ($ai >= $argc) {
+                throw new ValueError('pack(): too few arguments');
             }
-            if ($raw) {
-                if (!is_string($v)) $v = '' . $v;
-                $out = $out . $v;
-            } elseif ($doubleMode === 8) {
+            $v = $args[$ai];
+            $ai = $ai + 1;
+            if ($doubleMode === 8) {
                 $bits = _aot_pack_double_le($v);
                 if ($be) $bits = strrev($bits);
                 $out = $out . $bits;
@@ -9359,6 +9484,26 @@ function filter_var_array($data, $options = null) {
 function _aot_unpack_int($s, $off, $bytes, $signed, $be) {
     $len = strlen($s);
     if ($off + $bytes > $len) return null;
+    // 64-bit values cannot be accumulated in one tagged integer without
+    // losing low bits to float promotion; split into two 32-bit halves.
+    if ($bytes === 8) {
+        $hi = 0;
+        $lo = 0;
+        if ($be) {
+            for ($i = 0; $i < 4; $i++) $hi = $hi * 256 + ord($s[$off + $i]);
+            for ($i = 4; $i < 8; $i++) $lo = $lo * 256 + ord($s[$off + $i]);
+        } else {
+            for ($i = 7; $i >= 4; $i--) $hi = $hi * 256 + ord($s[$off + $i]);
+            for ($i = 3; $i >= 0; $i--) $lo = $lo * 256 + ord($s[$off + $i]);
+        }
+        $base = 4294967296;
+        $h = $hi;
+        if ($signed && $hi >= 2147483648) $h = $hi - $base;
+        if ($h >= 1073741824 || $h <= -1073741824) {
+            return (float)$h * 4294967296.0 + (float)$lo;
+        }
+        return $h * $base + $lo;
+    }
     $v = 0;
     if ($be) {
         for ($i = 0; $i < $bytes; $i++) $v = $v * 256 + ord($s[$off + $i]);
@@ -9473,8 +9618,12 @@ function unpack($format, $string, $offset = 0) {
             if ($star) $count = $len - $pos;
             if ($pos + $count > $len) return false;
             $v = substr($s, $pos, $count);
-            if ($code === 'A') $v = rtrim($v, " \0");
-            elseif ($code === 'Z') $v = rtrim($v, "\0");
+            // 'Z' is NUL-terminated: value stops at the first NUL, but the
+            // whole field width is consumed.
+            if ($code === 'Z') {
+                $z = strpos($v, "\0");
+                if ($z !== false) $v = substr($v, 0, $z);
+            } elseif ($code === 'A') $v = rtrim($v, " \0");
             $pos = $pos + $count;
             $key = $name === '' ? $idx : $name;
             $res[$key] = $v;
@@ -11348,17 +11497,62 @@ function mb_stripos($haystack, $needle, $offset = 0, $encoding = null) {
 function mb_strripos($haystack, $needle, $offset = 0, $encoding = null) {
     return mb_strrpos(mb_strtolower('' . $haystack, $encoding), mb_strtolower('' . $needle, $encoding), $offset, $encoding);
 }
+function _aot_mb_cased_cp($cp) {
+    if ($cp === 0xD7 || $cp === 0xF7) return false;
+    if ($cp >= 65 && $cp <= 90) return true;
+    if ($cp >= 97 && $cp <= 122) return true;
+    if ($cp >= 0xC0 && $cp <= 0x2FF) return true;
+    if ($cp >= 0x370 && $cp <= 0x52F) return true;
+    if ($cp >= 0x1E00 && $cp <= 0x1EFF) return true;
+    return false;
+}
+function _aot_mb_case_ignorable_cp($cp) {
+    if ($cp >= 0x300 && $cp <= 0x36F) return true;
+    if ($cp === 0x27 || $cp === 0x2019 || $cp === 0x2BC || $cp === 0x1FBD) return true;
+    return false;
+}
+function _aot_mb_prev_cased($cps, $k) {
+    $i = $k - 1;
+    while ($i >= 0) {
+        if (_aot_mb_cased_cp($cps[$i])) return true;
+        if (!_aot_mb_case_ignorable_cp($cps[$i])) return false;
+        $i = $i - 1;
+    }
+    return false;
+}
+function _aot_mb_next_cased($cps, $k) {
+    $n = count($cps);
+    $i = $k + 1;
+    while ($i < $n) {
+        if (_aot_mb_cased_cp($cps[$i])) return true;
+        if (!_aot_mb_case_ignorable_cp($cps[$i])) return false;
+        $i = $i + 1;
+    }
+    return false;
+}
 function mb_strtolower($string, $encoding = null) {
     $enc = _aot_enc_name($encoding);
     $s = '' . $string;
     if ($enc === 'UTF-8') {
         $out = '';
         $n = strlen($s);
+        $cps = [];
         $i = 0;
         while ($i < $n) {
             $r = _aot_utf8_cp($s, $i);
-            $out = $out . _aot_utf8_encode_cp(_aot_lower_cp($r[0]));
+            $cps[] = $r[0];
             $i = $i + $r[1];
+        }
+        $m = count($cps);
+        for ($k = 0; $k < $m; $k++) {
+            $cp = $cps[$k];
+            // Unicode final sigma: uppercase sigma at the end of a cased run.
+            if ($cp === 0x3A3 && _aot_mb_prev_cased($cps, $k) && !_aot_mb_next_cased($cps, $k)) {
+                $cp = 0x3C2;
+            } else {
+                $cp = _aot_lower_cp($cp);
+            }
+            $out = $out . _aot_utf8_encode_cp($cp);
         }
         return $out;
     }
