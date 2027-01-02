@@ -14228,6 +14228,7 @@ final class Runtime
         $asm->movRFromBp(X64::R11, -80);
         $asm->callReg(X64::R11);
         $asm->zero(X64::R10);
+        $asm->movMemFromR(X64::RBP, -8, X64::R10); // machine store is now closed
         $asm->movMemFromR(X64::RBP, -16, X64::R10);
         $asm->zero(X64::RCX);
         $asm->leaRip(X64::RDX, '__aot_win_root_store_name');
@@ -14242,9 +14243,12 @@ final class Runtime
 
         $asm->label('rt_win_root_finish');
         $asm->movRFromBp(X64::RCX, -8);
+        $asm->testRR(X64::RCX, X64::RCX);
+        $asm->je('rt_win_root_finish_buffer');
         $asm->zero(X64::RDX);
         $asm->movRFromBp(X64::R10, -80);
         $asm->callReg(X64::R10);
+        $asm->label('rt_win_root_finish_buffer');
         $asm->movRFromBp(X64::RCX, -48);
         $asm->movRFromBp(X64::RDX, -40);
         $asm->call('rt_new_string');
