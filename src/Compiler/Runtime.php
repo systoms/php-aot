@@ -14078,14 +14078,16 @@ final class Runtime
         }
         $data->add("R\0O\0O\0T\0\0\0", '__aot_win_root_store_name');
         $data->addCString('crypt32.dll', '__aot_win_crypt32_dll');
-        $data->addCString('CertOpenSystemStoreW', '__aot_win_cert_open');
+        $data->addCString('CertOpenStore', '__aot_win_cert_open_machine');
+        $data->addCString('CertOpenSystemStoreW', '__aot_win_cert_open_user');
         $data->addCString('CertEnumCertificatesInStore', '__aot_win_cert_enum');
         $data->addCString('CertCloseStore', '__aot_win_cert_close');
         $asm->push(X64::RBP);
         $asm->movRR(X64::RBP, X64::RSP);
-        $asm->subImm(X64::RSP, 160); // 16-aligned; [rsp..rsp+31] call shadow
+        $asm->subImm(X64::RSP, 160); // 32-byte shadow space plus fifth argument and locals
         // -8 hStore, -16 pPrevCert, -32 capacity, -40 length, -48 buffer,
-        // -56 scratch/hDll, -64 pOpen, -72 pEnum, -80 pClose, -88 new capacity
+        // -56 scratch/hDll, -64 machine-open, -72 enum, -80 close,
+        // -88 new capacity, -96 user-open.
         $asm->movImm(X64::RCX, 65536);
         $asm->call('rt_alloc');
         $asm->testRR(X64::RAX, X64::RAX);
@@ -14101,12 +14103,20 @@ final class Runtime
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->je('rt_win_root_fail');
         $asm->movToBp(-56, X64::RAX); // hDll
+
         $asm->movRFromBp(X64::RCX, -56);
-        $asm->leaRip(X64::RDX, '__aot_win_cert_open');
+        $asm->leaRip(X64::RDX, '__aot_win_cert_open_machine');
         $asm->callIndirectRip('GetProcAddress');
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->je('rt_win_root_fail');
         $asm->movMemFromR(X64::RBP, -64, X64::RAX);
+
+        $asm->movRFromBp(X64::RCX, -56);
+        $asm->leaRip(X64::RDX, '__aot_win_cert_open_user');
+        $asm->callIndirectRip('GetProcAddress');
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_win_root_fail');
+        $asm->movMemFromR(X64::RBP, -96, X64::RAX);
 
         $asm->movRFromBp(X64::RCX, -56);
         $asm->leaRip(X64::RDX, '__aot_win_cert_enum');
@@ -14122,15 +14132,34 @@ final class Runtime
         $asm->je('rt_win_root_fail');
         $asm->movMemFromR(X64::RBP, -80, X64::RAX);
 
+        // CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0,
+        //   CERT_SYSTEM_STORE_LOCAL_MACHINE | CERT_STORE_READONLY_FLAG, L"ROOT").
+        // The fifth Win64 argument is at [rsp+32], after the 32-byte shadow area.
+        $asm->movImm(X64::RCX, 10);       // CERT_STORE_PROV_SYSTEM_W
+        $asm->zero(X64::RDX);             // encoding type is ignored for system stores
+        $asm->zero(X64::R8);              // legacy provider handle
+        $asm->movImm(X64::R9, 0x28000);   // LOCAL_MACHINE | READONLY
+        $asm->leaRip(X64::RAX, '__aot_win_root_store_name');
+        $asm->movMem32FromR(X64::RSP, 32, X64::RAX);
+        $asm->movRFromBp(X64::R10, -64);
+        $asm->callReg(X64::R10);
+        $asm->testRR(X64::RAX, X64::RAX);
+        $asm->je('rt_win_root_open_user');
+        $asm->movMemFromR(X64::RBP, -8, X64::RAX);
+        $asm->jmp('rt_win_root_next');
+
+        // CurrentUser ROOT is also trusted by Windows and may contain
+        // administrator/user-managed anchors not present in LocalMachine.
+        $asm->label('rt_win_root_open_user');
         $asm->zero(X64::RCX);
         $asm->leaRip(X64::RDX, '__aot_win_root_store_name');
-        $asm->movRFromBp(X64::R10, -64);
+        $asm->movRFromBp(X64::R10, -96);
         $asm->callReg(X64::R10);
         $asm->testRR(X64::RAX, X64::RAX);
         $asm->je('rt_win_root_fail');
         $asm->movMemFromR(X64::RBP, -8, X64::RAX);
-        $asm->label('rt_win_root_next');
 
+        $asm->label('rt_win_root_next');
         $asm->movRFromBp(X64::RCX, -8);
         $asm->movRFromBp(X64::RDX, -16);
         $asm->movRFromBp(X64::R10, -72);
@@ -14148,11 +14177,10 @@ final class Runtime
         $asm->cmpRR(X64::R9, X64::R11);
         $asm->jbe('rt_win_root_copy');
         $asm->label('rt_win_root_grow');
-
         $asm->shlImm(X64::R11, 1);
         $asm->cmpRR(X64::R9, X64::R11);
         $asm->ja('rt_win_root_grow');
-        $asm->movToBp(-88, X64::R11); // save new capacity across calls
+        $asm->movToBp(-88, X64::R11);
         $asm->movRR(X64::RCX, X64::R11);
         $asm->call('rt_alloc');
         $asm->testRR(X64::RAX, X64::RAX);
@@ -14184,8 +14212,8 @@ final class Runtime
         $asm->addRR(X64::R11, X64::R8);
         $asm->movMemFromR(X64::RBP, -40, X64::R11);
         $asm->jmp('rt_win_root_next');
-        $asm->label('rt_win_root_done');
 
+        $asm->label('rt_win_root_done');
         $asm->movRFromBp(X64::RCX, -8);
         $asm->zero(X64::RDX);
         $asm->movRFromBp(X64::R10, -80);
@@ -14194,6 +14222,7 @@ final class Runtime
         $asm->movRFromBp(X64::RDX, -40);
         $asm->call('rt_new_string');
         $asm->jmp('rt_win_root_ret');
+
         $asm->label('rt_win_root_close_fail');
         $asm->movRFromBp(X64::RCX, -8);
         $asm->zero(X64::RDX);
